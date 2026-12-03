@@ -50,6 +50,9 @@ class Dates(unittest.TestCase):
         self.assertEqual(when("Samstag abends Party"), ("2026-12-05", "19:00", "Party"))
         self.assertEqual(when("in 2 Stunden Wäsche aufhängen"), ("2026-12-03", "17:00", "Wäsche aufhängen"))
         self.assertEqual(when("in 30 Minuten Pizza")[1], "15:30")
+        picked = dt.date(2026, 12, 20)
+        self.assertEqual(planner.parse_when("Arzt 9 Uhr", NOW, picked)[:2], (picked, "09:00"), "a bare time goes on the picked day")
+        self.assertEqual(planner.parse_when("Arzt morgen 9 Uhr", NOW, picked)[0], dt.date(2026, 12, 4))
 
     def test_no_date(self):
         self.assertEqual(when("Logo zeichnen"), (None, None, "Logo zeichnen"))
@@ -66,6 +69,11 @@ class Commands(unittest.TestCase):
                          {"action": "task", "title": "Referat fertig machen", "project": None, "date": "2026-12-04", "time": None})
         found = cmd("Aufgabe Logo machen für Projekt Courseify")
         self.assertEqual((found["title"], found["project"]), ("Logo machen", "Courseify"))
+        found = cmd("Aufgabe: Vokabeln lernen für Projekt Englisch nächste Woche")
+        self.assertEqual((found["title"], found["project"], found["date"]), ("Vokabeln lernen", "Englisch", "2026-12-07"))
+        found = cmd("Aufgabe Folien für Projekt Neue Webseite Freitag 14 Uhr")
+        self.assertEqual((found["project"], found["date"], found["time"]), ("Neue Webseite", "2026-12-04", "14:00"))
+        self.assertEqual(planner.take_project("Logo für Projekt Courseify")[0], "Courseify")
         found = cmd("Füg Milch kaufen zu meinen Aufgaben hinzu") or cmd("Pack Milch kaufen auf die Aufgabenliste")
         self.assertEqual(found["title"], "Milch kaufen")
         self.assertEqual(cmd("todo: Fahrrad flicken morgen")["date"], "2026-12-04")

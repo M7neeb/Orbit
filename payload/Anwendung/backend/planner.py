@@ -156,8 +156,10 @@ _TIME = re.compile(r"\b(?:um\s+)?(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?\s*uhr\b|\bu
 _DAY_PART = re.compile(r"\b(" + "|".join(sorted(DAY_PARTS, key=len, reverse=True)) + r")\b", re.I)
 
 
-def parse_when(text: str, now: dt.datetime) -> tuple[Optional[dt.date], Optional[str], str]:
-    """Find a date and a time in German text. Returns (date, "HH:MM", text without them)."""
+def parse_when(text: str, now: dt.datetime, day_for_time: Optional[dt.date] = None) -> tuple[Optional[dt.date], Optional[str], str]:
+    """Find a date and a time in German text. Returns (date, "HH:MM", text without them).
+
+    day_for_time is the day a bare time belongs to (the day picked in the calendar)."""
     rest, day, clock = text, None, None
     for pattern, rule in _DATE_RULES:
         m = pattern.search(rest)
@@ -181,7 +183,9 @@ def parse_when(text: str, now: dt.datetime) -> tuple[Optional[dt.date], Optional
         if clock is None:
             clock = DAY_PARTS[m[1].lower()]
         rest = rest[:m.start()] + " " + rest[m.end():]
-    if clock and day is None:
+    if clock and day is None and day_for_time:
+        day = day_for_time
+    elif clock and day is None:
         # Only a time: today if it is still ahead, else tomorrow.
         hour, minute = map(int, clock.split(":"))
         day = now.date() if (hour, minute) > (now.hour, now.minute) else now.date() + dt.timedelta(days=1)
@@ -204,11 +208,23 @@ def clean_title(text: str) -> str:
 _PROJECT_IN = re.compile(r"\s*\(?\b(?:für|im|zum|ins|in\s+das|zu|zum|beim)\s+(?:das\s+|dem\s+)?projekt\s+(?P<p>[^,.;:()]+?)\)?(?=$|[,.;:]|\s+(?:am|um|bis|heute|morgen|übermorgen)\b)", re.I)
 
 
+_ANY_TIME = dt.datetime(2000, 1, 3, 12, 0)
+
+
 def take_project(text: str) -> tuple[Optional[str], str]:
     m = _PROJECT_IN.search(text)
     if not m:
         return None, text
-    return m["p"].strip(), text[:m.start()] + " " + text[m.end():]
+    name, after = m["p"].strip(), text[m.end():]
+    # "für Projekt Englisch nächste Woche": the date words after the name are not part of it.
+    words = name.split()
+    for i in range(1, len(words)):
+        tail = " ".join(words[i:])
+        day, clock, rest = parse_when(tail, _ANY_TIME)
+        if (day or clock) and not rest.strip().lower().startswith(words[i].lower()):
+            name, after = " ".join(words[:i]), " " + tail + after
+            break
+    return name, text[:m.start()] + " " + after
 
 
 # chat commands ------------------------------------------------------------------------------------
