@@ -187,7 +187,7 @@ def test_chat_updates_open_panels_and_reminder_settings(orbit, tmp_path):
         page.fill("#remMorning", "07:30")
         page.select_option("#remLead", "30")
         page.click("#remSave")
-        page.get_by_text("Gespeichert.").wait_for()
+        page.locator("#remInfo").get_by_text("Gespeichert.", exact=True).wait_for()
         page.reload()
         page.wait_for_function("document.querySelector('#remMorning')?.value === '07:30'")
         assert page.input_value("#remLead") == "30"
