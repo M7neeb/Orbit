@@ -9,7 +9,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -19,16 +19,21 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import hardware
+from . import guard, hardware, idle
+from .workshop import Workshop
 
 APP_DIR = Path(__file__).resolve().parents[1]
-ROOT = APP_DIR.parent
-CONFIG_PATH = APP_DIR / "config" / "settings.json"
+# The workshop's start probe runs a second ORBIT with its own data folder and settings.
+ROOT = Path(os.environ.get("ORBIT_DATA_ROOT") or APP_DIR.parent)
+CONFIG_PATH = Path(os.environ.get("ORBIT_CONFIG") or APP_DIR / "config" / "settings.json")
 DB_PATH = ROOT / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db"
 FRONTEND = APP_DIR / "frontend"
 OLLAMA_URL = "http://127.0.0.1:11434"
 MODEL_LOCK = asyncio.Lock()  # One inference at a time, shared by chat and self-development.
 BACKGROUND_TASKS: set[asyncio.Task] = set()
+EXTENSION_ERRORS: list[str] = []
+SCHEDULER: dict = {"task": None, "last": None}
+STOP_REASON = {"status": "stopped", "summary": "Auf Nutzerwunsch gestoppt."}
 
 
 def load_settings() -> dict:
@@ -46,7 +51,8 @@ UNLOAD_TIMEOUT_S = 30
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))
 INFERENCE_TIMEOUT_S = int(settings.get("inference_timeout_s", 600))
-VERSION = "0.4.0"
+VERSION = "0.5.0"
+WORKSHOP = Workshop(ROOT, APP_DIR, settings.get("dev_git_remote"))
 
 app = FastAPI(title="ORBIT", version=VERSION, description="Lokaler ORBIT-Assistent mit kontrollierter Selbstentwicklung")
 app.mount("/static", StaticFiles(directory=str(FRONTEND)), name="static")
@@ -124,6 +130,10 @@ def init_db() -> None:
         con.execute("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id)")
         con.execute("CREATE TABLE IF NOT EXISTS dev_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, cycles_completed INTEGER NOT NULL DEFAULT 0, summary TEXT, next_focus TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, model_claimed_done INTEGER NOT NULL DEFAULT 0, last_error TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS dev_cycles (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, cycle_no INTEGER NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, summary TEXT, changes_json TEXT, test_report TEXT, error TEXT, FOREIGN KEY(run_id) REFERENCES dev_runs(id))")
+        # Columns added in 0.5.0; older databases get them here.
+        for table, column, kind in (("dev_runs", "started_by", "TEXT"), ("dev_cycles", "commit_hash", "TEXT"), ("dev_cycles", "pushed", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -274,9 +284,39 @@ async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_b
         return text
 
 
+def check_last_change() -> Optional[dict]:
+    """A start that gets this far means the last self-made change is fine; guard.py may have undone one."""
+    guard.pending_path(ROOT).unlink(missing_ok=True)
+    marker = guard.rolled_back_path(ROOT)
+    if not marker.exists():
+        return None
+    info = json.loads(marker.read_text(encoding="utf-8"))
+    marker.unlink()
+    reason = "ORBIT startete mit dieser Änderung nicht; die vorherige Fassung wurde automatisch wiederhergestellt."
+    with db() as con:
+        con.execute("UPDATE dev_cycles SET status='rolled_back', error=? WHERE run_id=? AND cycle_no=?", (reason, info.get("run_id"), info.get("cycle_no")))
+        con.execute("UPDATE dev_runs SET status='paused_rolled_back', finished_at=?, summary=? WHERE id=?", (now_iso(), f"Zyklus {info.get('cycle_no')} zurückgenommen: {reason}", info.get("run_id")))
+    log(f"Selbstaenderung aus Zyklus {info.get('cycle_no')} zurueckgenommen: {', '.join(info.get('restored', []))}")
+    return info
+
+
+async def revert_in_workshop(commit: str) -> None:
+    from .self_development import mark_pushed
+    try:
+        await asyncio.to_thread(WORKSHOP.revert, commit, "ORBIT did not start with this change")
+        pushed, _ = await asyncio.to_thread(WORKSHOP.push)
+        if pushed:
+            mark_pushed(DB_PATH)
+    except Exception as exc:
+        log(f"Zuruecknahme in der Werkstatt fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+
 @app.on_event("startup")
 async def startup() -> None:
     init_db()
+    rolled_back = check_last_change()
+    if rolled_back and rolled_back.get("commit") and WORKSHOP.git_exe:
+        spawn_background(revert_in_workshop(rolled_back["commit"]))
     # Recover an interrupted autonomous run after an intentional code-reload or restart.
     with db() as con:
         # A run still 'running' at startup was ended from outside (window closed, Stop_ORBIT, crash): do NOT resume it.
@@ -288,6 +328,16 @@ async def startup() -> None:
     load_extensions()
     if resume:
         spawn_dev_task(str(resume['id']))
+    SCHEDULER["task"] = asyncio.create_task(idle_scheduler())
+
+
+OTHER_TASKS: set[asyncio.Task] = set()
+
+
+def spawn_background(coro) -> None:
+    task = asyncio.create_task(coro)
+    OTHER_TASKS.add(task)
+    task.add_done_callback(OTHER_TASKS.discard)
 
 
 def load_extensions() -> None:
@@ -308,6 +358,7 @@ def load_extensions() -> None:
             if router is not None:
                 app.include_router(router)
         except Exception as exc:
+            EXTENSION_ERRORS.append(f"{path.name}: {type(exc).__name__}: {exc}"[:300])
             log(f"Erweiterung {path.name} defekt, uebersprungen und deaktiviert: {type(exc).__name__}: {exc}")
             try:
                 path.rename(path.with_suffix(".py.defekt"))
@@ -336,6 +387,8 @@ async def find_problems() -> list[dict]:
     if not settings.get("default_model"):
         return [{"code": "no_model", "level": "error", "text": "Es ist noch kein Modell ausgewählt.", "fix": "Unter Einstellungen ein installiertes Modell wählen."}]
     problems = []
+    if not WORKSHOP.git_exe:
+        problems.append({"code": "git_missing", "level": "warning", "text": "Git fehlt, deshalb kann ORBIT sich nicht selbst weiterentwickeln.", "fix": "INSTALL-ORBIT.bat erneut ausführen oder im Terminal 'winget install Git.Git' eingeben, danach ORBIT neu starten."})
     names = {m.get("name") for m in await installed_models()}
     for key, label in (("default_model", "Standardmodell"), ("advanced_model", "Zusatzmodell")):
         wanted = settings.get(key)
@@ -353,7 +406,7 @@ async def find_problems() -> list[dict]:
 
 @app.get("/api/health")
 async def health():
-    result = {"app": "online", "version": VERSION, "ollama": "offline", "root": str(ROOT), "default_model": settings.get("default_model"), "advanced_model": settings.get("advanced_model"), "max_loaded_models": 1}
+    result = {"app": "online", "version": VERSION, "ollama": "offline", "root": str(ROOT), "default_model": settings.get("default_model"), "advanced_model": settings.get("advanced_model"), "max_loaded_models": 1, "extension_errors": EXTENSION_ERRORS}
     try:
         result["problems"] = await find_problems()
     except HTTPException as exc:
@@ -435,6 +488,7 @@ async def system():
         "context_choices": list(CONTEXT_CHOICES),
         "default_model": settings.get("default_model"),
         "advanced_model": settings.get("advanced_model"),
+        "selfdev": selfdev_info(),
         "models": [],
         "loaded": [],
     }
@@ -460,7 +514,7 @@ def is_self_dev_command(message: str) -> bool:
     return len(lower) <= 60 and any(command in lower for command in SELF_DEV_COMMANDS)
 
 
-def create_dev_run() -> str:
+def create_dev_run(started_by: str = "user") -> str:
     run_id = str(uuid.uuid4())
     with db() as con:
         active = con.execute("SELECT id FROM dev_runs WHERE status='running' LIMIT 1").fetchone()
@@ -469,10 +523,15 @@ def create_dev_run() -> str:
         resumable = con.execute("SELECT id FROM dev_runs WHERE status LIKE 'paused%' OR status='restarting' ORDER BY started_at DESC LIMIT 1").fetchone()
         if resumable:
             run_id = str(resumable["id"])
-            con.execute("UPDATE dev_runs SET status='running',finished_at=NULL,stop_requested=0,last_error=NULL WHERE id=?", (run_id,))
+            con.execute("UPDATE dev_runs SET status='running',finished_at=NULL,stop_requested=0,last_error=NULL,started_by=? WHERE id=?", (started_by, run_id))
             return run_id
-        con.execute("INSERT INTO dev_runs(id,status,started_at,summary,next_focus) VALUES(?,?,?,?,?)", (run_id, "running", now_iso(), "Selbstentwicklung gestartet.", "Lies den Entwicklungsauftrag und beginne beim wichtigsten offenen Ziel."))
+        con.execute("INSERT INTO dev_runs(id,status,started_at,summary,next_focus,started_by) VALUES(?,?,?,?,?,?)", (run_id, "running", now_iso(), "Selbstentwicklung gestartet.", "Lies den Entwicklungsauftrag und beginne beim wichtigsten offenen Ziel.", started_by))
     return run_id
+
+
+def require_git() -> None:
+    if not WORKSHOP.git_exe:
+        raise HTTPException(status_code=400, detail="Git fehlt. INSTALL-ORBIT.bat erneut ausführen oder 'winget install Git.Git' eingeben und ORBIT neu starten.")
 
 
 async def ask_dev_model(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False) -> str:
@@ -483,9 +542,13 @@ async def _run_dev_and_restart(run_id: str, step_limit: Optional[int] = None) ->
     from .self_development import run_self_development
     try:
         while True:
-            result = await run_self_development(run_id, ROOT, APP_DIR, DB_PATH, ask_dev_model, step_limit)
+            result = await run_self_development(run_id, ROOT, APP_DIR, DB_PATH, ask_dev_model, step_limit, workshop=WORKSHOP)
             log(f"Entwicklungslauf {run_id}: {result.get('status')}")
             if result.get("restart_required"):
+                if result.get("pending"):
+                    pending = guard.pending_path(ROOT)
+                    pending.parent.mkdir(parents=True, exist_ok=True)
+                    pending.write_text(json.dumps(result["pending"]), encoding="utf-8")
                 with db() as con:
                     con.execute("UPDATE dev_runs SET status='restarting' WHERE id=? AND stop_requested=0", (run_id,))
                 flag = ROOT / "Zwischenspeicher" / "ORBIT_RESTART.flag"
@@ -501,10 +564,12 @@ async def _run_dev_and_restart(run_id: str, step_limit: Optional[int] = None) ->
                 continue
             return
     except asyncio.CancelledError:
-        # /api/dev/stop also cancels a model request that is still running.
+        # /api/dev/stop and the idle scheduler also cancel a model request that is still running.
+        reason = dict(STOP_REASON)
+        STOP_REASON.update(status="stopped", summary="Auf Nutzerwunsch gestoppt.")
         with db() as con:
-            con.execute("UPDATE dev_runs SET status='stopped', finished_at=?, summary='Auf Nutzerwunsch gestoppt.' WHERE id=?", (now_iso(), run_id))
-        log(f"Entwicklungslauf {run_id} gestoppt")
+            con.execute("UPDATE dev_runs SET status=?, finished_at=?, summary=? WHERE id=?", (reason["status"], now_iso(), reason["summary"], run_id))
+        log(f"Entwicklungslauf {run_id}: {reason['status']}")
         raise
     except Exception as exc:  # nie still sterben
         with db() as con:
@@ -522,12 +587,81 @@ def spawn_dev_task(run_id: str, step_limit: Optional[int] = None) -> None:
     task.add_done_callback(BACKGROUND_TASKS.discard)
 
 
+def active_run() -> Optional[sqlite3.Row]:
+    if not dev_task_alive():
+        return None
+    with db() as con:
+        return con.execute("SELECT * FROM dev_runs WHERE status='running' ORDER BY started_at DESC LIMIT 1").fetchone()
+
+
+def idle_run_active() -> bool:
+    run = active_run()
+    return bool(run and run["started_by"] == "idle")
+
+
+async def pause_dev(status: str, summary: str) -> None:
+    STOP_REASON.update(status=status, summary=summary)
+    tasks = [task for task in BACKGROUND_TASKS if not task.done()]
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+USER_BACK_SUMMARY = "Pausiert, weil du wieder am PC bist. ORBIT macht weiter, sobald der PC wieder ruht."
+
+
+async def auto_dev_ready() -> bool:
+    if not settings.get("default_model") or not WORKSHOP.git_exe:
+        return False
+    try:
+        if any(str(m.get("name")) not in own_models() for m in await loaded_models()):
+            return False  # another program uses the graphics card
+    except HTTPException:
+        return False  # Ollama is not running
+    since = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    with db() as con:
+        failed = con.execute("SELECT 1 FROM dev_runs WHERE status IN ('paused_errors','paused_rolled_back','error','paused_model_error') AND finished_at>=? LIMIT 1", (since,)).fetchone()
+    return not failed
+
+
+async def scheduler_step() -> Optional[str]:
+    state = idle.idle_state()
+    idle_minutes = int(settings.get("auto_dev_idle_min", 15))
+    enabled = bool(settings.get("auto_dev", True))
+    by_idle = idle_run_active()
+    could_start = enabled and not dev_task_alive() and state["idle_s"] is not None and state["idle_s"] >= idle_minutes * 60 and not state["busy"]
+    action = idle.decide(idle_s=state["idle_s"], busy=state["busy"], enabled=enabled, idle_minutes=idle_minutes,
+                         idle_run_active=by_idle, other_run_active=dev_task_alive() and not by_idle,
+                         ready=await auto_dev_ready() if could_start else False)
+    SCHEDULER["last"] = {**state, "action": action, "at": now_iso()}
+    if action == "start":
+        run_id = create_dev_run("idle")
+        spawn_dev_task(run_id)
+        log(f"PC ruht seit {round(state['idle_s'] / 60)} min: Selbstentwicklung {run_id} gestartet")
+    elif action == "stop":
+        await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+    return action
+
+
+async def idle_scheduler() -> None:
+    while True:
+        await asyncio.sleep(max(1, int(settings.get("auto_dev_check_s", 30))))
+        try:
+            await scheduler_step()
+        except Exception as exc:  # the scheduler must keep running
+            log(f"Ruhezeit-Pruefung fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+
 @app.post("/api/chat")
 async def chat(body: ChatRequest):
     conversation_id = body.conversation_id or "main"
     model = settings.get("default_model")
     save_message(conversation_id, "user", body.message, model)
     if is_self_dev_command(body.message):
+        if model and not WORKSHOP.git_exe:
+            answer = "Für die Selbstentwicklung fehlt Git. Bitte INSTALL-ORBIT.bat erneut ausführen oder im Terminal 'winget install Git.Git' eingeben und ORBIT neu starten."
+            save_message(conversation_id, "assistant", answer, model)
+            return {"conversation_id": conversation_id, "model": model, "response": answer, "self_development_started": False}
         if not model:
             answer = "Bitte wähle zuerst unter Einstellungen ein lokal installiertes Ollama-Modell aus. Danach reicht der Befehl ‚Entwickle dich selbst‘."
             save_message(conversation_id, "assistant", answer, model)
@@ -553,6 +687,9 @@ async def chat(body: ChatRequest):
             "wenn sie nicht im Entwicklungsprotokoll stehen. Du hast keinen freien Zugriff auf Windows oder beliebige Dateien."
         ),
     }
+    if idle_run_active():
+        # The user is back: work done at night must never make them wait.
+        await pause_dev("paused_user_back", USER_BACK_SUMMARY)
     answer = await ask_ollama([system, *history], fail_if_busy=True)
     save_message(conversation_id, "assistant", answer, model)
     return {"conversation_id": conversation_id, "model": model, "response": answer}
@@ -625,7 +762,66 @@ async def dev_status():
         if run:
             cycles = con.execute("SELECT cycle_no,status,started_at,finished_at,summary,test_report,error FROM dev_cycles WHERE run_id=? ORDER BY cycle_no DESC LIMIT 30", (run["id"],)).fetchall()
     alive = dev_task_alive()
-    return {"active": bool(run and run["status"] == "running" and alive), "task_alive": alive, "run": dict(run) if run else None, "cycles": [dict(c) for c in cycles], "max_loaded_models": 1}
+    return {"active": bool(run and run["status"] == "running" and alive), "task_alive": alive, "run": dict(run) if run else None, "cycles": [dict(c) for c in cycles], "max_loaded_models": 1, "idle": SCHEDULER["last"]}
+
+
+@app.get("/api/dev/summary")
+async def dev_summary(hours: int = 24):
+    """What self-development did recently, for the dashboard card."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(hours, 24 * 14)))).isoformat()
+    with db() as con:
+        rows = [dict(r) for r in con.execute("SELECT cycle_no,status,summary,error,commit_hash,pushed,changes_json,finished_at FROM dev_cycles WHERE started_at>=? ORDER BY id", (since,))]
+    kept = [
+        {"summary": r["summary"], "commit": r["commit_hash"], "pushed": bool(r["pushed"]), "url": WORKSHOP.commit_url(r["commit_hash"]) if r["commit_hash"] and r["pushed"] else None,
+         "files": [c.get("path") for c in json.loads(r["changes_json"] or "[]")], "at": r["finished_at"]}
+        for r in rows if r["status"] == "accepted"
+    ]
+    rejected = [r for r in rows if r["status"] == "rejected"]
+    rolled_back = [{"summary": r["summary"], "commit": r["commit_hash"], "at": r["finished_at"]} for r in rows if r["status"] == "rolled_back"]
+    return {
+        "hours": hours, "since": since, "kept": kept, "rejected": len(rejected),
+        "reasons": [r["error"] for r in rejected[-3:]], "rolled_back": rolled_back,
+        "unpushed": sum(1 for k in kept if k["commit"] and not k["pushed"]), "remote": WORKSHOP.remote,
+    }
+
+
+class SelfDevSettings(BaseModel):
+    auto_dev: Optional[bool] = None
+    idle_minutes: Optional[int] = Field(default=None, ge=1, le=240)
+    git_remote: Optional[str] = Field(default=None, max_length=300)
+
+
+@app.post("/api/settings/selfdev")
+async def select_selfdev(body: SelfDevSettings):
+    if body.auto_dev is not None:
+        settings["auto_dev"] = body.auto_dev
+    if body.idle_minutes is not None:
+        settings["auto_dev_idle_min"] = body.idle_minutes
+    if "git_remote" in body.model_fields_set:
+        remote = (body.git_remote or "").strip() or None
+        if remote and not (remote.startswith(("https://", "git@")) or Path(remote).is_dir()):
+            raise HTTPException(status_code=400, detail="Bitte eine GitHub-Adresse wie https://github.com/name/Orbit.git eingeben.")
+        changed = settings.get("dev_git_remote") != remote
+        settings["dev_git_remote"] = remote
+        WORKSHOP.remote = remote
+        if changed and remote and WORKSHOP.git_exe and not dev_task_alive():
+            spawn_background(prepare_workshop())  # GitHub_Anmelden.bat needs the workshop to exist
+    save_settings()
+    return {"ok": True, **selfdev_info()}
+
+
+async def prepare_workshop() -> None:
+    try:
+        log(await asyncio.to_thread(WORKSHOP.prepare))
+    except Exception as exc:
+        log(f"Werkstatt konnte nicht vorbereitet werden: {type(exc).__name__}: {exc}")
+
+
+def selfdev_info() -> dict:
+    return {
+        "auto_dev": bool(settings.get("auto_dev", True)), "idle_minutes": int(settings.get("auto_dev_idle_min", 15)),
+        "git_remote": settings.get("dev_git_remote"), "git": bool(WORKSHOP.git_exe), "idle_supported": idle.idle_state()["idle_s"] is not None,
+    }
 
 
 class DevStart(BaseModel):
@@ -636,6 +832,7 @@ class DevStart(BaseModel):
 async def dev_start(body: Optional[DevStart] = None):
     if not settings.get("default_model"):
         raise HTTPException(status_code=400, detail="Bitte zuerst unter Einstellungen ein lokal installiertes Modell auswählen.")
+    require_git()
     if dev_task_alive():
         with db() as con:
             row = con.execute("SELECT id FROM dev_runs WHERE status='running' ORDER BY started_at DESC LIMIT 1").fetchone()

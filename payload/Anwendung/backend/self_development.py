@@ -10,7 +10,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
+
+if TYPE_CHECKING:
+    from .workshop import Workshop
 
 MAX_CYCLES_PER_RUN = 30
 MAX_CHANGES_PER_CYCLE = 3
@@ -51,7 +54,7 @@ Antworte ausschließlich als gültiges JSON-Objekt mit dieser Struktur:
 Regeln:
 - Maximal 3 Änderungen pro Zyklus.
 - Jede Änderung muss einen exakten, im Kontext vorhandenen before-Text haben. Für eine neue Datei ist before ein leerer String und after enthält die vollständige neue Datei.
-- Erfinde keine Tests und behaupte nicht, dass du Tests ausgeführt hast. Der Controller führt statische Tests separat aus.
+- Erfinde keine Tests und behaupte nicht, dass du Tests ausgeführt hast. Der Controller prüft jede Änderung in der Werkstatt (statische Prüfungen, ORBITs eigene Tests, Startprobe) und verwirft sie, wenn etwas fehlschlägt.
 - Keine Shell-Befehle, keine Unterprozesse, keine System-/Admin-Befehle, keine externen Netzwerkaufrufe, keine Datei-/Betriebssystemzugriffe, keine fremden Dateipfade, keine Modell-Downloads, keine Paketinstallationen.
 - Keine Geheimnisse, Tokens oder Zugangsdaten speichern.
 - Keine Löschungen, keine Umbenennungen, keine Änderungen an Installer-Skripten, Konfiguration, Datenbankdateien oder Modellgewichten.
@@ -99,13 +102,32 @@ def _stop_requested(db_path: Path, run_id: str) -> bool:
     return bool(row and row["stop_requested"])
 
 
-def _insert_cycle(db_path: Path, run_id: str, cycle_no: int, status: str, summary: str = "", changes_json: str = "[]", test_report: str = "", error: str = "") -> None:
+def _insert_cycle(db_path: Path, run_id: str, cycle_no: int, status: str, summary: str = "", changes_json: str = "[]", test_report: str = "", error: str = "", commit: str | None = None) -> None:
     with _db(db_path) as con:
-        con.execute(
-            "INSERT INTO dev_cycles(run_id,cycle_no,status,started_at,finished_at,summary,changes_json,test_report,error) VALUES(?,?,?,?,?,?,?,?,?)",
-            (run_id, cycle_no, status, _now(), _now(), summary[:2000], changes_json[:12000], test_report[:4000], error[:4000]),
-        )
-        con.commit()
+        if commit:
+            con.execute(
+                "INSERT INTO dev_cycles(run_id,cycle_no,status,started_at,finished_at,summary,changes_json,test_report,error,commit_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (run_id, cycle_no, status, _now(), _now(), summary[:2000], changes_json[:12000], test_report[:4000], error[:4000], commit),
+            )
+        else:
+            con.execute(
+                "INSERT INTO dev_cycles(run_id,cycle_no,status,started_at,finished_at,summary,changes_json,test_report,error) VALUES(?,?,?,?,?,?,?,?,?)",
+                (run_id, cycle_no, status, _now(), _now(), summary[:2000], changes_json[:12000], test_report[:4000], error[:4000]),
+            )
+
+
+def mark_pushed(db_path: Path) -> None:
+    with _db(db_path) as con:
+        con.execute("UPDATE dev_cycles SET pushed=1 WHERE commit_hash IS NOT NULL AND pushed=0")
+
+
+class ChecksFailed(ValueError):
+    pass
+
+
+def _commit_message(cycle_no: int, run_id: str, summary: str, report: str) -> str:
+    title = " ".join(summary.split())[:72] or "Kleine Verbesserung"
+    return f"Cycle {cycle_no}: {title}\n\n{summary}\n\nRun: {run_id}\n\n{report}"
 
 
 def _allowed_target(app_dir: Path, relative: str) -> Path:
@@ -230,8 +252,12 @@ def _static_tests(app_dir: Path, changed: list[tuple[Path, Path, str]]) -> str:
     return f"Bestanden: {len(py_files)} Python-Dateien syntaktisch geprüft; {len(changed)} Änderung(en) im Staging geprüft. Keine generierten Programme oder Shell-Befehle ausgeführt."
 
 
+def backup_dir(root: Path, run_id: str, cycle_no: int) -> Path:
+    return root / "Backups_und_Versionen" / "Selbstentwicklung" / run_id / f"Zyklus_{cycle_no:02d}"
+
+
 def _commit_changes(root: Path, run_id: str, cycle_no: int, changed: list[tuple[Path, Path, str]]) -> bool:
-    backup_root = root / "Backups_und_Versionen" / "Selbstentwicklung" / run_id / f"Zyklus_{cycle_no:02d}"
+    backup_root = backup_dir(root, run_id, cycle_no)
     backup_root.mkdir(parents=True, exist_ok=True)
     committed: list[tuple[Path, Path]] = []
     restart_required = False
@@ -261,7 +287,7 @@ def _commit_changes(root: Path, run_id: str, cycle_no: int, changed: list[tuple[
 
 
 def _source_context(app_dir: Path, root: Path) -> str:
-    mission = app_dir / "docs" / "ENTWICKLUNGSZIEL.md"
+    mission = app_dir / "docs" / "DEVELOPMENT_GOALS.md"
     chunks = ["## VERBINDLICHER ENTWICKLUNGSAUFTRAG\n" + (mission.read_text(encoding="utf-8") if mission.exists() else "Entwickle ORBIT nach seiner Projektvision weiter.")]
     files = [
         app_dir / "backend" / "main.py",
@@ -292,7 +318,23 @@ def _parse_response(raw: str) -> dict:
     return data
 
 
-async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: Path, ask_model: Callable[..., Awaitable[str]], step_limit: int | None = None) -> dict:
+async def _keep_tested_change(workshop: "Workshop", root: Path, app_dir: Path, run_id: str, cycle_no: int, changes: list[dict], summary: str) -> tuple[list, str, str, bool]:
+    """Change the workshop, test it there, then commit it and copy it into the running app."""
+    changed = _apply_changes(workshop.app, workshop.project, changes)
+    report = _static_tests(workshop.app, changed)
+    passed, checks = await asyncio.to_thread(workshop.run_checks)
+    report = f"{report}\n{checks}"
+    if not passed:
+        raise ChecksFailed(report)
+    # No await from here on: a stop must not land between the commit and the copy into the app.
+    commit = workshop.keep(_commit_message(cycle_no, run_id, summary, report))
+    project = workshop.project.resolve()
+    live = [(app_dir.parent / target.resolve().relative_to(project), staged, rel) for target, staged, rel in changed]
+    needs_restart = _commit_changes(root, run_id, cycle_no, live)
+    return live, report, commit, needs_restart
+
+
+async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: Path, ask_model: Callable[..., Awaitable[str]], step_limit: int | None = None, workshop: "Workshop | None" = None) -> dict:
     # Resolve once: otherwise short names (RUNNER~1) or linked folders don't match the resolved
     # target paths and every change gets rejected.
     root, app_dir = root.resolve(), app_dir.resolve()
@@ -306,6 +348,9 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
             row = con.execute("SELECT cycles_completed,next_focus,summary FROM dev_runs WHERE id=?", (run_id,)).fetchone()
         cycle_no = int(row["cycles_completed"] if row else 0)
         previous_context = f"Vorheriger Stand: {row['summary'] if row else 'Neuer Lauf'}\nNächster Fokus: {row['next_focus'] if row else 'Wichtigstes offenes Ziel'}"
+        if workshop is not None:
+            await asyncio.to_thread(workshop.prepare)
+            await _push(workshop, db_path)
 
         for _ in range(MAX_CYCLES_PER_RUN):
             if step_limit is not None and steps_this_call >= step_limit:
@@ -340,22 +385,29 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
                         return {"status": "model_reported_done", "restart_required": restart_required}
                     raise ValueError("Das Modell hat keine konkrete Änderung vorgeschlagen und meldet das Ziel nicht als erreicht.")
 
-                stage_root = root / "Zwischenspeicher" / "Selbstentwicklung" / run_id / f"Zyklus_{cycle_no:02d}" / "Staging"
-                if stage_root.exists():
-                    shutil.rmtree(stage_root)
-                stage_root.mkdir(parents=True, exist_ok=True)
-                changed = _apply_changes(app_dir, stage_root, changes)
-                test_report = _static_tests(app_dir, changed)
-                needs_restart = _commit_changes(root, run_id, cycle_no, changed)
+                commit = None
+                if workshop is not None:
+                    changed, test_report, commit, needs_restart = await _keep_tested_change(workshop, root, app_dir, run_id, cycle_no, changes, summary)
+                else:
+                    stage_root = root / "Zwischenspeicher" / "Selbstentwicklung" / run_id / f"Zyklus_{cycle_no:02d}" / "Staging"
+                    if stage_root.exists():
+                        shutil.rmtree(stage_root)
+                    stage_root.mkdir(parents=True, exist_ok=True)
+                    changed = _apply_changes(app_dir, stage_root, changes)
+                    test_report = _static_tests(app_dir, changed)
+                    needs_restart = _commit_changes(root, run_id, cycle_no, changed)
                 restart_required = restart_required or needs_restart
                 changes_meta = [{"path": rel, "bytes": staged.stat().st_size} for _, staged, rel in changed]
-                _insert_cycle(db_path, run_id, cycle_no, "accepted", summary, json.dumps(changes_meta, ensure_ascii=False), test_report)
+                _insert_cycle(db_path, run_id, cycle_no, "accepted", summary, json.dumps(changes_meta, ensure_ascii=False), test_report, commit=commit)
+                if workshop is not None:
+                    await _push(workshop, db_path)
                 _update_run(db_path, run_id, status="running", cycles_completed=cycle_no, summary=summary, next_focus=next_focus, last_error=None)
                 previous_context = f"Erfolgreich umgesetzt: {summary}\nTests: {test_report}\nNächster Fokus: {next_focus}"
                 consecutive_errors = 0
                 # Python backend modules must be loaded by a fresh process after a successful update.
                 if needs_restart:
-                    return {"status": "restart_required", "restart_required": True}
+                    pending = {"run_id": run_id, "cycle_no": cycle_no, "commit": commit, "backup": str(backup_dir(root, run_id, cycle_no)), "starts": 0}
+                    return {"status": "restart_required", "restart_required": True, "pending": pending}
                 if model_done:
                     _update_run(db_path, run_id, status="model_reported_done", finished_at=_now(), model_claimed_done=1, summary=summary, next_focus=next_focus)
                     return {"status": "model_reported_done", "restart_required": restart_required}
@@ -367,9 +419,14 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
                     _update_run(db_path, run_id, status="paused_model_error", finished_at=_now(), cycles_completed=cycle_no, last_error=error, summary="Pausiert: das Modell hat nicht korrekt geantwortet. Details im letzten Zyklus und in Protokolle/orbit.log.")
                     return {"status": "paused_model_error", "restart_required": restart_required}
                 consecutive_errors += 1
-                _insert_cycle(db_path, run_id, cycle_no, "rejected", "Änderung nicht übernommen.", "[]", "Staging-Prüfung nicht bestanden.", error)
+                report = "Staging-Prüfung nicht bestanden."
+                if workshop is not None:
+                    await asyncio.to_thread(workshop.discard)
+                    if isinstance(exc, ChecksFailed):
+                        report, error = str(exc)[:4000], "Tests in der Werkstatt fehlgeschlagen; Änderung verworfen."
+                _insert_cycle(db_path, run_id, cycle_no, "rejected", "Änderung nicht übernommen.", "[]", report, error)
                 _update_run(db_path, run_id, status="running", cycles_completed=cycle_no, last_error=error, next_focus="Fehler aus dem letzten Zyklus berücksichtigen und einen kleineren, sicheren Schritt versuchen.")
-                previous_context = f"Der letzte Vorschlag wurde NICHT übernommen. Fehler: {error}. Versuche einen kleineren und sichereren Schritt."
+                previous_context = f"Der letzte Vorschlag wurde NICHT übernommen. Fehler: {error}\n{report[-1500:]}\nVersuche einen kleineren und sichereren Schritt."
                 if consecutive_errors >= 3:
                     _update_run(db_path, run_id, status="paused_errors", finished_at=_now(), summary="Automatisch pausiert: drei aufeinanderfolgende Änderungen wurden abgelehnt.")
                     return {"status": "paused_errors", "restart_required": restart_required}
@@ -380,3 +437,11 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
     except Exception as exc:
         _update_run(db_path, run_id, status="error", finished_at=_now(), last_error=str(exc)[:2000])
         return {"status": "error", "restart_required": restart_required}
+
+
+async def _push(workshop: "Workshop", db_path: Path) -> None:
+    if not workshop.remote:
+        return
+    pushed, _ = await asyncio.to_thread(workshop.push)
+    if pushed:
+        mark_pushed(db_path)

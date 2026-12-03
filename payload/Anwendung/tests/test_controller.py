@@ -31,7 +31,7 @@ def make_project(td: str):
     db = root / "test.db"
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE dev_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, cycles_completed INTEGER NOT NULL DEFAULT 0, summary TEXT, next_focus TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, model_claimed_done INTEGER NOT NULL DEFAULT 0, last_error TEXT)")
-    con.execute("CREATE TABLE dev_cycles (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, cycle_no INTEGER NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, summary TEXT, changes_json TEXT, test_report TEXT, error TEXT)")
+    con.execute("CREATE TABLE dev_cycles (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, cycle_no INTEGER NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, summary TEXT, changes_json TEXT, test_report TEXT, error TEXT, commit_hash TEXT, pushed INTEGER NOT NULL DEFAULT 0)")
     con.execute("INSERT INTO dev_runs(id,status,started_at) VALUES('r1','running','2026-01-01')")
     con.commit()
     con.close()

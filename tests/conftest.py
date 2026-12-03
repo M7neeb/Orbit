@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -35,12 +36,12 @@ def wait_for(url: str, proc: subprocess.Popen, log: Path, seconds: float = 30) -
     raise TimeoutError(url)
 
 
-def start(args: list[str], cwd: Path, url: str, log: Path) -> subprocess.Popen:
+def start(args: list[str], cwd: Path, url: str, log: Path, env: dict | None = None) -> subprocess.Popen:
     # Log to a file, not a pipe: nobody reads the pipe, and on Windows it fills after ~4 KB and
     # then blocks the server.
     with log.open("w") as out:
         proc = subprocess.Popen([sys.executable, "-m", "uvicorn", *args], cwd=cwd,
-                                stdout=out, stderr=subprocess.STDOUT, text=True)
+                                stdout=out, stderr=subprocess.STDOUT, text=True, env={**os.environ, **(env or {})})
     wait_for(url, proc, log)
     return proc
 
@@ -68,6 +69,14 @@ class Orbit:
     def fake(self, data: dict | None = None):
         return call(self.ollama + "/test/state", data)[1]
 
+    def idle(self, state: dict | None) -> None:
+        """Tell ORBIT how long nobody has touched the PC (None: unknown, as on Linux)."""
+        path = self.root / "idle.json"
+        if state is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(json.dumps(state), encoding="utf-8")
+
 
 @pytest.fixture(scope="session")
 def orbit(tmp_path_factory):
@@ -77,10 +86,12 @@ def orbit(tmp_path_factory):
     (root / "Anwendung" / "config").mkdir(parents=True, exist_ok=True)
     (root / "Anwendung" / "config" / "settings.json").write_text(json.dumps({
         "ollama_url": f"http://127.0.0.1:{o_port}", "default_model": "testmodell:latest", "max_loaded_models": 1,
+        "auto_dev": False, "auto_dev_check_s": 1,
     }), encoding="utf-8")
     procs = [start(["fake_ollama:app", "--port", str(o_port)], REPO / "tests", f"http://127.0.0.1:{o_port}/api/version", root / "fake_ollama.log")]
     try:
-        procs.append(start(["backend.main:app", "--port", str(a_port)], root / "Anwendung", f"http://127.0.0.1:{a_port}/api/health", root / "orbit_server.log"))
+        procs.append(start(["backend.main:app", "--port", str(a_port)], root / "Anwendung", f"http://127.0.0.1:{a_port}/api/health", root / "orbit_server.log",
+                           env={"ORBIT_IDLE_FILE": str(root / "idle.json")}))
         yield Orbit(f"http://127.0.0.1:{a_port}", f"http://127.0.0.1:{o_port}", root)
     finally:
         for p in procs:
