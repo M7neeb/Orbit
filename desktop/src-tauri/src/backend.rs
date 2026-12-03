@@ -70,6 +70,7 @@ pub struct Backend {
     pub paths: Paths,
     child: Mutex<Option<Child>>,
     stopping: AtomicBool,
+    supervising: AtomicBool,
     #[cfg(windows)]
     job: Option<job::Job>,
 }
@@ -80,6 +81,7 @@ impl Backend {
             paths,
             child: Mutex::new(None),
             stopping: AtomicBool::new(false),
+            supervising: AtomicBool::new(false),
             #[cfg(windows)]
             job: job::Job::new(),
         }
@@ -130,6 +132,13 @@ impl Backend {
 
     /// Runs until the app quits or the backend keeps crashing. Returns an error text for the window.
     pub fn supervise(&self) -> Option<String> {
+        self.supervising.store(true, Ordering::SeqCst);
+        let result = self.keep_running();
+        self.supervising.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn keep_running(&self) -> Option<String> {
         let mut crashes = 0;
         loop {
             self.run_guard();
@@ -179,6 +188,20 @@ impl Backend {
         if let Some(child) = self.child.lock().unwrap().as_mut() {
             kill_tree(child);
         }
+    }
+
+    /// Stops the backend and waits until it is gone, so its files can be replaced.
+    pub fn stop_and_wait(&self, limit: Duration) {
+        self.stop();
+        let deadline = Instant::now() + limit;
+        while self.supervising.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Undo stop(): the next supervise() runs the backend again.
+    pub fn resume(&self) {
+        self.stopping.store(false, Ordering::SeqCst);
     }
 
     pub fn log_tail(&self) -> String {
