@@ -87,7 +87,7 @@ def orbit(tmp_path_factory):
     (root / "Anwendung" / "config").mkdir(parents=True, exist_ok=True)
     (root / "Anwendung" / "config" / "settings.json").write_text(json.dumps({
         "ollama_url": f"http://127.0.0.1:{o_port}", "default_model": "testmodell:latest", "max_loaded_models": 1,
-        "auto_dev": False, "auto_dev_check_s": 1,
+        "auto_dev": False, "auto_dev_check_s": 1, "memory_auto": False,
     }), encoding="utf-8")
     procs = [start(["fake_ollama:app", "--port", str(o_port)], REPO / "tests", f"http://127.0.0.1:{o_port}/api/version", root / "fake_ollama.log")]
     try:
