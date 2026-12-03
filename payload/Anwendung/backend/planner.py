@@ -156,10 +156,27 @@ _TIME = re.compile(r"\b(?:um\s+)?(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?\s*uhr\b|\bu
 _DAY_PART = re.compile(r"\b(" + "|".join(sorted(DAY_PARTS, key=len, reverse=True)) + r")\b", re.I)
 
 
+# Keyboards without umlauts: "fuer", "naechste", "loesche" mean the same. Only these words change,
+# so "neue" or "Steuer" in a title stay as they are.
+_SPELLED = {"fuer": "für", "ueber": "über", "uebermorgen": "übermorgen", "frueh": "früh", "maerz": "märz", "fuenf": "fünf",
+            "faellig": "fällig", "aendern": "ändern", "aendere": "ändere", "fueg": "füg", "fuege": "füge",
+            "loesch": "lösch", "loesche": "lösche", "loeschen": "löschen"}
+_SPELLED.update({f"naechste{e}": f"nächste{e}" for e in ("", "n", "r", "s", "m")})
+_SPELLED_RE = re.compile(r"\b(" + "|".join(sorted(_SPELLED, key=len, reverse=True)) + r")\b", re.I)
+
+
+def spell(text: str) -> str:
+    def same_case(m: re.Match) -> str:
+        word = _SPELLED[m[1].lower()]
+        return word[:1].upper() + word[1:] if m[1][:1].isupper() else word
+    return _SPELLED_RE.sub(same_case, text)
+
+
 def parse_when(text: str, now: dt.datetime, day_for_time: Optional[dt.date] = None) -> tuple[Optional[dt.date], Optional[str], str]:
     """Find a date and a time in German text. Returns (date, "HH:MM", text without them).
 
     day_for_time is the day a bare time belongs to (the day picked in the calendar)."""
+    text = spell(text)
     rest, day, clock = text, None, None
     for pattern, rule in _DATE_RULES:
         m = pattern.search(rest)
@@ -212,6 +229,7 @@ _ANY_TIME = dt.datetime(2000, 1, 3, 12, 0)
 
 
 def take_project(text: str) -> tuple[Optional[str], str]:
+    text = spell(text)
     m = _PROJECT_IN.search(text)
     if not m:
         return None, text
@@ -246,7 +264,7 @@ _QUESTION = re.compile(r"^\s*(?:wann|wo|was|welche[mnrs]?|wie|wer|habe?\s+ich|gi
 
 def parse_command(message: str, now: dt.datetime) -> Optional[dict]:
     """A planner command in a chat message, or None for ordinary chat."""
-    text = message.strip()
+    text = spell(message.strip())
     for kind, pattern in _COMMANDS:
         m = pattern.match(text)
         if not m:
@@ -292,12 +310,13 @@ def parse_command(message: str, now: dt.datetime) -> Optional[dict]:
 
 def needs_model(message: str) -> bool:
     """Planner words but no clear command: let the model decide. Plain questions go to the chat."""
+    message = spell(message)
     return bool(_HINT.search(message)) and not _QUESTION.match(message)
 
 
 def list_range(text: str, now: dt.datetime) -> dict:
     today = now.date()
-    low = text.lower()
+    low = spell(text).lower()
     if "morgen" in low and "übermorgen" not in low:
         start = end = today + dt.timedelta(days=1)
         label = "morgen"

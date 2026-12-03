@@ -105,6 +105,14 @@ class Commands(unittest.TestCase):
         self.assertEqual(cmd("Was steht diese Woche an?")["end"], "2026-12-06")
         self.assertEqual(cmd("Was habe ich morgen vor?")["start"], "2026-12-04")
 
+    def test_without_umlauts(self):
+        self.assertEqual(cmd("Notiz fuer Projekt Mathe: Kapitel 4"), {"action": "note", "body": "Kapitel 4", "project": "Mathe"})
+        self.assertEqual(cmd("Aufgabe: Bericht naechste Woche")["date"], "2026-12-07")
+        self.assertEqual(cmd("Aufgabe: Wäsche uebermorgen")["date"], "2026-12-05")
+        self.assertEqual(cmd("Loesche den Termin Zahnarzt"), {"action": "delete", "kind": "event", "query": "Zahnarzt"})
+        self.assertEqual(cmd("Aufgabe: Steuer und neue Reifen")["title"], "Steuer und neue Reifen", "other words stay")
+        self.assertEqual(planner.spell("Fuer naechsten Montag"), "Für nächsten Montag")
+
     def test_ordinary_chat_is_left_alone(self):
         for text in ("Wie wird das Wetter?", "Merk dir, dass ich Kaffee mag", "Ich habe heute frei",
                      "Erzähl mir was über Projekte in der Schule", "Vergiss den Termin"):
