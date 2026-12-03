@@ -217,7 +217,8 @@ class Workshop:
     @staticmethod
     def _get(url: str) -> str | None:
         try:
-            with urllib.request.urlopen(url, timeout=5) as resp:
+            # The probe's Ollama address is closed on purpose; Windows takes ~2 s to say so.
+            with urllib.request.urlopen(url, timeout=20) as resp:
                 return resp.read().decode("utf-8", errors="replace")
         except Exception:
             return None

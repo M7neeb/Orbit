@@ -29,7 +29,8 @@ def wait_for(url: str, proc: subprocess.Popen, log: Path, seconds: float = 30) -
         if proc.poll() is not None:
             raise RuntimeError(f"server exited: {log.read_text(errors='replace')}")
         try:
-            urllib.request.urlopen(url, timeout=1)
+            # Generous: with Ollama off, Windows needs ~2 s to report a refused connection.
+            urllib.request.urlopen(url, timeout=10)
             return
         except Exception:
             time.sleep(0.2)
