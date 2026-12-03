@@ -36,9 +36,18 @@ SCHEDULER: dict = {"task": None, "last": None}
 STOP_REASON = {"status": "stopped", "summary": "Auf Nutzerwunsch gestoppt."}
 
 
+DEFAULT_SETTINGS = {
+    "app_name": "ORBIT", "ollama_url": OLLAMA_URL, "default_model": None, "advanced_model": None,
+    "max_loaded_models": 1, "max_parallel_inference": 1, "num_ctx": "auto", "num_predict_chat": 4096,
+    "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
+}
+
+
 def load_settings() -> dict:
     if not CONFIG_PATH.exists():
-        raise RuntimeError(f"ORBIT-Konfiguration fehlt: {CONFIG_PATH}")
+        # First start after installing from the setup .exe: the model is chosen later in the settings.
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_PATH.write_text(json.dumps(DEFAULT_SETTINGS, indent=2), encoding="utf-8")
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
 
 
