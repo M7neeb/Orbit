@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod reminders;
 mod tray;
 mod updater;
 
@@ -64,6 +65,7 @@ fn main() {
             let backend = Arc::new(Backend::new(Paths::find(&install)));
             app.manage(backend.clone());
             updater::start(app.handle().clone());
+            reminders::start(app.handle().clone());
 
             if backend::is_up() {
                 // Already running, e.g. still started from Start_ORBIT.bat: use that one.

@@ -119,7 +119,7 @@ fn install(app: &AppHandle, update: &Update) {
     app.restart();
 }
 
-fn wait_until_up() {
+pub fn wait_until_up() {
     let deadline = Instant::now() + Duration::from_secs(180);
     while Instant::now() < deadline && !crate::backend::is_up() {
         std::thread::sleep(Duration::from_millis(500));
