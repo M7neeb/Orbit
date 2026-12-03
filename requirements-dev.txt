@@ -1,0 +1,4 @@
+-r payload/Anwendung/requirements.txt
+pytest==9.2.0
+playwright==1.63.0
+ruff==0.17.6

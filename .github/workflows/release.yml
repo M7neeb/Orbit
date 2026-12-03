@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version prüfen
+        shell: bash
+        run: |
+          v=$(tr -d '\r\n' < VERSION)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME passt nicht zu VERSION $v"; exit 1; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m playwright install chromium
+      - name: Tests
+        run: python -m pytest tests payload/Anwendung/tests -q
+      - name: Paket bauen
+        run: python tools/build_release.py dist
+      - name: Release veröffentlichen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "dist/ORBIT_${VERSION}.zip" --title "ORBIT ${VERSION}" --generate-notes

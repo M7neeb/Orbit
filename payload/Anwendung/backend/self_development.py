@@ -6,7 +6,6 @@ import json
 import re
 import shutil
 import sqlite3
-import uuid
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -313,7 +312,6 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
                 f"## AUFGABE FÜR ZYKLUS {cycle_no}\nWähle die wichtigste noch offene Verbesserung. Liefere genau einen kleinen, testbaren Entwicklungsschritt. "
                 "Verwende nur erlaubte relative Pfade und exakte before/after-Textblöcke. Wenn das Gesamtziel nachweisbar vollständig umgesetzt ist, setze done=true."
             )
-            started = _now()
             try:
                 raw = await ask_model([{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_prompt}], json_mode=True)
                 if _stop_requested(db_path, run_id):  # Stopp kam waehrend der Modellantwort: nichts mehr uebernehmen

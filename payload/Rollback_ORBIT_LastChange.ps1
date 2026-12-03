@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backupBase = Join-Path $root 'Backups_und_Versionen\Selbstentwicklung'
 if (-not (Test-Path $backupBase)) { throw 'Es wurden noch keine Selbstentwicklungs-Backups gefunden.' }

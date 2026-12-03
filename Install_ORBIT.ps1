@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $Host.UI.RawUI.WindowTitle = 'ORBIT - Installation und Selbstentwicklung'
 
 function Step([string]$Text) { Write-Host "`n==> $Text" -ForegroundColor Cyan }
