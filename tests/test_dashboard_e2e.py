@@ -179,6 +179,20 @@ def test_update_bar_and_settings(orbit):
         orbit.api("/api/settings/update", {"auto_update": True})
 
 
+def test_hidden_parts_stay_hidden(orbit):
+    # The update bar and other rows use display:flex; that must not override the hidden attribute.
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+        page.goto(orbit.url)
+        page.wait_for_function("document.querySelector('#orbitChatState')?.textContent !== 'Verbinde …'")
+        page.wait_for_timeout(500)
+        assert page.locator("#orbitUpdate").get_attribute("hidden") is not None
+        assert not page.is_visible("#orbitUpdate")
+        browser.close()
+
+
 def test_memory_screen(orbit, tmp_path):
     orbit.api("/api/memory/forget-all", {"confirm": "ALLES LÖSCHEN"})
     with playwright.sync_playwright() as pw:
@@ -194,6 +208,7 @@ def test_memory_screen(orbit, tmp_path):
             assert set(ids) == set(page.evaluate("NAV.map(n => n[0])")), ids
             page.locator(".nav[data-id='gedaechtnis']").first.click(force=True)
             page.wait_for_function("document.querySelector('#memState')?.textContent.includes('Suche nach Bedeutung ist an')")
+            assert not page.is_visible("#memSetupRow"), "meaning search is on, nothing to set up"
             if width == 1440:
                 page.fill("#memNew", "Der Nutzer schreibt am 12.12. eine Klausur in Mathe.")
                 page.press("#memNew", "Enter")
