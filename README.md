@@ -25,7 +25,7 @@ python tools/build_release.py
 
 Die Tests starten ORBIT mit einem Ersatz für Ollama und bedienen das Dashboard im Browser
 (Desktop- und Handybreite). `tools/build_release.py` baut das Installationspaket nach `dist/`.
-Ein Tag `v<Version>` (passend zur Datei `VERSION`) veröffentlicht das Paket automatisch als Release.
+Der Workflow „Release“ (von Hand gestartet oder durch einen Tag `v<Version>`) baut das Paket und veröffentlicht es als Release `v<Version>` passend zur Datei `VERSION`.
 
 ## Lizenz
 

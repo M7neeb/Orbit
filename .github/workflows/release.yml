@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,7 +20,7 @@ jobs:
         shell: bash
         run: |
           v=$(tr -d '\r\n' < VERSION)
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME passt nicht zu VERSION $v"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME passt nicht zu VERSION $v"; exit 1; fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Abhängigkeiten installieren
         run: |
@@ -33,4 +34,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "dist/ORBIT_${VERSION}.zip" --title "ORBIT ${VERSION}" --generate-notes
+        run: gh release create "v${VERSION}" "dist/ORBIT_${VERSION}.zip" --target "$GITHUB_SHA" --title "ORBIT ${VERSION}" --generate-notes
