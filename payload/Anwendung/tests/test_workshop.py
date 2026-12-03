@@ -214,6 +214,14 @@ class IdleTests(unittest.TestCase):
         for kw in ({"enabled": False}, {"busy": True}, {"ready": False}, {"other_run_active": True}, {"idle_s": None}):
             self.assertIsNone(self.decide(**kw), kw)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_real_windows_calls_work(self):
+        seconds = idle._windows_idle_seconds()
+        self.assertGreaterEqual(seconds, 0)
+        self.assertLess(seconds, 50 * 24 * 3600)
+        self.assertIsInstance(idle._windows_busy(), bool)
+        print("idle seconds:", seconds, "busy:", idle._windows_busy())
+
     def test_stops_when_the_user_is_back(self):
         self.assertEqual(self.decide(idle_run_active=True, idle_s=5), "stop")
         self.assertEqual(self.decide(idle_run_active=True, busy=True), "stop")
