@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
+import os
+import re
 import secrets
+import shutil
 import sqlite3
-from typing import Mapping, Optional
+import subprocess
+from typing import Callable, Mapping, Optional
 
 CODE_VALID = dt.timedelta(minutes=10)
 CODE_TRIES = 5
@@ -87,3 +92,74 @@ def is_remote(host: str, headers: Mapping[str, str]) -> bool:
     else:
         name = name.split(":")[0]
     return name not in LOCAL_HOSTS
+
+
+# Tailscale ----------------------------------------------------------------------------------------
+# ORBIT stays on 127.0.0.1; "tailscale serve" puts the PC's https://<name>.<tailnet>.ts.net address in
+# front of it, reachable only from the owner's own devices.
+WINDOWS_EXE = r"C:\Program Files\Tailscale\tailscale.exe"
+_ENABLE_URL = re.compile(r"https://login\.tailscale\.com/\S+")
+
+
+def find_exe() -> Optional[str]:
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    return WINDOWS_EXE if os.path.exists(WINDOWS_EXE) else None
+
+
+def _run(exe: str, args: list[str]) -> tuple[int, str]:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        done = subprocess.run([exe, *args], capture_output=True, text=True, timeout=20, creationflags=flags)
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+    except subprocess.TimeoutExpired as exc:
+        # "serve" waits when HTTPS is not allowed yet and prints the page that allows it.
+        out = exc.output or ""
+        return 124, out if isinstance(out, str) else out.decode(errors="replace")
+    except OSError as exc:
+        return 127, str(exc)
+
+
+def _state(**kw) -> dict:
+    return {"installed": True, "running": False, "url": None, "problem": None, "enable_url": None, **kw}
+
+
+def _fake() -> Optional[dict]:
+    raw = os.environ.get("ORBIT_TAILSCALE_FAKE")  # tests only
+    return json.loads(raw) if raw else None
+
+
+def tailscale_state(run: Optional[Callable] = None, exe: Optional[str] = "") -> dict:
+    if (fake := _fake()) is not None:
+        return fake
+    exe = find_exe() if exe == "" else exe
+    if not exe:
+        return _state(installed=False, problem="missing")
+    run = run or (lambda args: _run(exe, args))
+    code, out = run(["status", "--json"])
+    try:
+        status = json.loads(out) if code == 0 else {}
+    except ValueError:
+        status = {}
+    if status.get("BackendState") != "Running":
+        return _state(problem="stopped")
+    name = (status.get("Self") or {}).get("DNSName", "").rstrip(".")
+    return _state(running=True, url=f"https://{name}" if name else None)
+
+
+def tailscale_serve(port: int, run: Optional[Callable] = None, exe: Optional[str] = "") -> dict:
+    if (fake := _fake()) is not None:
+        return fake
+    exe = find_exe() if exe == "" else exe
+    run = run or (lambda args: _run(exe, args))
+    state = tailscale_state(run=run, exe=exe)
+    if not state["running"]:
+        return state
+    code, out = run(["serve", "--bg", f"http://127.0.0.1:{port}"])
+    if code == 0:
+        return state
+    link = _ENABLE_URL.search(out)
+    if link:
+        return {**state, "problem": "https_off", "enable_url": link[0]}
+    return {**state, "problem": "failed"}

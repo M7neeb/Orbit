@@ -80,3 +80,16 @@ def test_phone_cannot_manage_phones(orbit, tmp_path):
         assert ask(api, "/api/phone", host=PHONE, cookie=cookie)[0] == 403
         assert ask(api, "/api/phone/code", {}, host=PHONE, cookie=cookie)[0] == 403
         assert ask(api, "/api/phone/devices/1", method="DELETE", host=PHONE, cookie=cookie)[0] == 403
+
+
+def test_connect_shows_address_code_and_qr(orbit, tmp_path, monkeypatch):
+    fake = {"installed": True, "running": True, "url": "https://orbit-pc.tail1a2b.ts.net", "problem": None, "enable_url": None}
+    monkeypatch.setenv("ORBIT_TAILSCALE_FAKE", json.dumps(fake))
+    with server(orbit, tmp_path) as api:
+        found = api("/api/phone/connect", {})[1]
+        assert found["tailscale"] == fake and len(found["pairing"]["code"]) == 6
+        assert api("/api/phone")[1]["tailscale"] == fake
+        status, svg, headers = ask(api, "/api/phone/qr.svg")
+        assert status == 200 and headers.get_content_type() == "image/svg+xml" and b"<svg" in svg
+        cookie = pair(api)
+        assert ask(api, "/api/phone/connect", {}, host=PHONE, cookie=cookie)[0] == 403

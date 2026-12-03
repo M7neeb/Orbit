@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from typing import Literal, Optional
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -423,7 +424,30 @@ def pc_only(request: Request) -> None:
 async def phone_overview(request: Request):
     pc_only(request)
     with db() as con:
-        return {"devices": phone.devices(con), "pairing": phone.current_code(con, local_now())}
+        found = {"devices": phone.devices(con), "pairing": phone.current_code(con, local_now())}
+    return {**found, "tailscale": await asyncio.to_thread(phone.tailscale_state)}
+
+
+@app.post("/api/phone/connect")
+async def phone_connect(request: Request):
+    """Turns on Tailscale's address for ORBIT and shows a fresh pairing code."""
+    pc_only(request)
+    state = await asyncio.to_thread(phone.tailscale_serve, request.scope["server"][1])
+    with db() as con:
+        phone.new_code(con, local_now())
+        return {"tailscale": state, "pairing": phone.current_code(con, local_now())}
+
+
+@app.get("/api/phone/qr.svg")
+async def phone_qr(request: Request):
+    pc_only(request)
+    import segno
+    url = (await asyncio.to_thread(phone.tailscale_state)).get("url")
+    if not url:
+        raise HTTPException(status_code=404, detail="Tailscale ist noch nicht verbunden.")
+    svg = io.BytesIO()
+    segno.make(url, error="m").save(svg, kind="svg", scale=6, border=2, dark="#1d1f24", light="#ffffff")
+    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/phone/code")
