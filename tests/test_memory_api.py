@@ -74,7 +74,7 @@ def test_the_same_fact_twice_is_kept_once(orbit, tmp_path):
 def test_forget_removes_the_fact_and_keeps_old_chats_from_bringing_it_back(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
         status, body = api("/api/chat", {"message": "Merk dir, dass ich Espresso liebe.", "conversation_id": "a"})
-        assert status == 200 and body["response"] == "Gemerkt: ich Espresso liebe"
+        assert status == 200 and body["response"] == "Gemerkt: „ich Espresso liebe“"
         api("/api/chat", {"message": "Was trinke ich gern? Kaffee?", "conversation_id": "b"})
         assert "Espresso" in chat_prompt(orbit)
         status, body = api("/api/chat", {"message": "Vergiss, dass ich Espresso liebe!", "conversation_id": "b"})
