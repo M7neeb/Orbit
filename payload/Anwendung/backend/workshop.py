@@ -193,7 +193,8 @@ class Workshop:
             env = {**os.environ, "ORBIT_DATA_ROOT": str(data), "ORBIT_CONFIG": str(config), "PYTHONDONTWRITEBYTECODE": "1"}
             log_path = data / "probe.log"
             with open(log_path, "w", encoding="utf-8") as log:
-                proc = subprocess.Popen([self.python, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
+                proc = subprocess.Popen([self.python, "-m", "uvicorn", "backend.main:app", "--app-dir", str(self.app),
+                                         "--host", "127.0.0.1", "--port", str(port)],
                                         cwd=self.app, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 health = self._wait_for(f"http://127.0.0.1:{port}/api/health", proc)
