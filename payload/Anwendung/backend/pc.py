@@ -258,3 +258,12 @@ def describe(action: dict) -> str:
     if name == "install":
         return f"„{action['name']}“ mit winget installieren?"
     return "Ausführen?"
+
+
+def split_path(path: str) -> tuple[str, str]:
+    """Folder and name of a Windows or posix path, whichever system ORBIT runs on."""
+    cut = max(path.rfind("\\"), path.rfind("/"))
+    folder = path[:cut]
+    if not folder or folder.endswith(":"):
+        folder = path[:cut + 1]
+    return folder, path[cut + 1:]

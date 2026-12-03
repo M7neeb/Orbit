@@ -121,6 +121,11 @@ class Risk(unittest.TestCase):
         for action in (act("open_app", name="x"), act("volume", mode="up"), act("screenshot"), act("cancel_power")):
             self.assertFalse(pc.is_risky(action, area))
 
+    def test_split_path(self):
+        self.assertEqual(pc.split_path(r"C:\Users\M\Referat.docx"), (r"C:\Users\M", "Referat.docx"))
+        self.assertEqual(pc.split_path("/home/m/a b.txt"), ("/home/m", "a b.txt"))
+        self.assertEqual(pc.split_path("D:\\Alt"), ("D:\\", "Alt"))
+
     def test_questions(self):
         self.assertEqual(pc.describe(act("power", mode="shutdown")), "PC in 30 Sekunden herunterfahren?")
         self.assertEqual(pc.describe(act("power", mode="restart")), "PC in 30 Sekunden neu starten?")

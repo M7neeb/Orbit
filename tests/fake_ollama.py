@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "plan": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
+         "facts": [], "plan": None, "pc": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
@@ -89,6 +89,8 @@ async def chat(body: dict):
         state["plan_asks"] += 1
         state["plan_messages"] = [m["content"] for m in body["messages"]]
         prefix, last = "", json.dumps(state["plan"] or {"aktion": "keine"})
+    elif body.get("format") == "json" and "PC-Aktion von ORBIT" in system:
+        prefix, last = "", json.dumps(state["pc"] or {"action": "none"})
     elif body.get("format") == "json":
         # Self-development asks for JSON: answer with what the test set up, after "thinking" a while.
         await asyncio.sleep(state["dev_delay"])
@@ -111,7 +113,7 @@ async def set_state(body: dict):
         state["vram_share"] = body["vram_share"]
     if "tg_update" in body:
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "push_status", "tg_token", "tg_status"):
+    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if body.get("reset"):
@@ -119,7 +121,7 @@ async def set_state(body: dict):
         state["chats"].clear()
         state["dev_answer"], state["dev_delay"] = None, 0
         state["facts"], state["embed_missing"] = [], False
-        state["plan"], state["plan_asks"] = None, 0
+        state["plan"], state["plan_asks"], state["pc"] = None, 0, None
         state["prompts"].clear()
         state["pulls"].clear()
         state["pushes"].clear()

@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import notify, phone, push, secrets_store, telegram
+from . import notify, pc, pc_driver, phone, push, secrets_store, telegram
 from . import planner as plan
 from .workshop import Workshop
 
@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
     "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
     "telegram_enabled": False, "telegram_chat_id": None, "telegram_user": None,
+    "pc_control": True, "pc_remote": True,
 }
 
 
@@ -154,6 +155,10 @@ def init_db() -> None:
         plan.init(con)
         phone.init(con)
         push.init(con)
+        con.execute("CREATE TABLE IF NOT EXISTS pc_pending (id TEXT PRIMARY KEY, action TEXT NOT NULL, origin TEXT NOT NULL, conversation_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL)")
+        con.execute("CREATE TABLE IF NOT EXISTS pc_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, origin TEXT NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL, result TEXT NOT NULL)")
+        # A question from before a restart is not answered any more.
+        con.execute("UPDATE pc_pending SET used_at=? WHERE used_at IS NULL", (time.time(),))
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -1008,7 +1013,7 @@ async def backup_step(force: bool = False) -> list[str]:
 
 @app.post("/api/chat")
 async def chat(body: ChatRequest, request: Request):
-    reply = await answer_chat(body)
+    reply = await answer_chat(body, origin_of(request))
     device = request.state.device
     if device is not None and not phone_in_front(device["id"]):
         # The phone that asked gets a buzz, unless ORBIT is open in front on it.
@@ -1017,7 +1022,7 @@ async def chat(body: ChatRequest, request: Request):
     return reply
 
 
-async def answer_chat(body: ChatRequest) -> dict:
+async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
     conversation_id = body.conversation_id or "main"
     model = settings.get("default_model")
     save_message(conversation_id, "user", body.message, model)
@@ -1059,6 +1064,16 @@ async def answer_chat(body: ChatRequest) -> dict:
         # This reply repeats what was forgotten: it must not reach the model again either.
         save_message(conversation_id, "assistant", answer, model, forgotten=True)
         return {"conversation_id": conversation_id, "model": model, "response": answer, "forgotten": facts, "messages_hidden": messages}
+
+    action = pc.parse(body.message)
+    if action is None and model and pc.needs_model(body.message) and not plan.needs_model(body.message):
+        if idle_run_active():
+            await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+        action = await pc_from_model(body.message)
+    if action:
+        done = await run_pc(action, origin, conversation_id)
+        save_message(conversation_id, "assistant", done["response"], model)
+        return {"conversation_id": conversation_id, "model": model, **done}
 
     found = plan.parse_command(body.message, local_now())
     if found is None and model and plan.needs_model(body.message):
@@ -1806,7 +1821,7 @@ async def telegram_act(action: tuple) -> None:
         except telegram.TelegramError:
             pass
         try:
-            reply = (await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main")))["response"]
+            reply = (await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main"), "telegram"))["response"]
         except Exception as exc:
             log(f"Telegram-Nachricht nicht beantwortet: {type(exc).__name__}: {exc}")
             reply = TELEGRAM_FAILED
@@ -2138,6 +2153,382 @@ async def run_plan_command(found: dict, message: str, conversation_id: str) -> O
                 text += f"\n\nDazu {undated} Aufgabe{'n' if undated != 1 else ''} ohne Datum."
             return {"text": text}
     return None
+
+
+# PC control ----------------------------------------------------------------------------------------
+PC_CONFIRM_SECONDS = 120
+PC_OFF = "Die PC-Steuerung ist aus. Einschalten unter Einstellungen → PC-Steuerung."
+PC_REMOTE_OFF = "PC-Steuerung vom Handy und aus Telegram ist aus. Einschalten unter Einstellungen → PC-Steuerung."
+PC_EXPIRED = "Diese Anfrage ist abgelaufen. Sag es bitte noch einmal."
+PC_ELSEWHERE = "Bestätigen geht nur dort, wo du gefragt hast."
+PC_CANCELLED = "Abgebrochen. Nichts passiert."
+PC_SYSTEM = "Das fasse ich nicht an: Systemordner."
+PC_FULL_PATH = "Schreib bitte den ganzen Pfad, zum Beispiel C:\\Users\\Name\\Desktop\\Datei.txt."
+USER_FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")
+SCREENSHOT_NAME = re.compile(r"^[0-9A-Za-z_-]+\.png$")
+# origin -> the last file search there; "Öffnen" names the search, so an old list opens nothing.
+PC_FOUND: dict[str, dict] = {}
+
+
+def origin_of(request: Request) -> str:
+    device = request.state.device
+    return f"phone:{device['id']}" if device is not None else "pc"
+
+
+def pc_blocked(origin: str) -> Optional[str]:
+    if not settings.get("pc_control", True):
+        return PC_OFF
+    if origin != "pc" and not settings.get("pc_remote", True):
+        return PC_REMOTE_OFF
+    return None
+
+
+def pc_area() -> Path:
+    return Path(pc.orbit_area(Path(os.path.abspath(ROOT)), os.environ.get("SystemDrive", "")))
+
+
+def pc_own_files(path: Path) -> bool:
+    """ORBIT's program and its database sit inside its own area, but deleting them still asks."""
+    for folder in (APP_DIR, DB_PATH.parent.parent):
+        try:
+            if path == Path(os.path.abspath(folder)) or path.is_relative_to(os.path.abspath(folder)) or Path(os.path.abspath(folder)).is_relative_to(path):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def pc_what(action: dict) -> str:
+    """One line for the log."""
+    name = action["action"]
+    if name == "open_app":
+        return f"Programm öffnen: {action.get('app', action['name'])}"
+    if name == "open_site":
+        return f"Website öffnen: {action['url']}"
+    if name == "find_files":
+        return f"Dateien suchen: {action['query']}"
+    if name == "open_path":
+        return f"Datei öffnen: {action['path']}"
+    if name == "volume":
+        return {"up": "Lauter", "down": "Leiser", "mute": "Ton aus", "unmute": "Ton an"}.get(action["mode"]) or f"Lautstärke auf {action['value']} %"
+    if name == "media":
+        return {"playpause": "Wiedergabe/Pause", "next": "Nächstes Lied", "prev": "Vorheriges Lied"}[action["key"]]
+    if name == "screenshot":
+        return "Screenshot"
+    if name == "power":
+        return {"shutdown": "Herunterfahren", "restart": "Neu starten", "sleep": "Ruhezustand", "signout": "Abmelden"}[action["mode"]]
+    if name == "cancel_power":
+        return "Herunterfahren abbrechen"
+    if name == "close_app":
+        return f"Programm schließen: {action['name']}"
+    if name == "delete_path":
+        return f"In den Papierkorb: {action['path']}"
+    if name == "move_path":
+        return f"Verschieben: {action['path']} → {action['to']}"
+    if name == "rename_path":
+        return f"Umbenennen: {action['path']} → {action['to']}"
+    if name == "install":
+        return f"Installieren: {action.get('package', action['name'])}"
+    return name
+
+
+def pc_record(origin: str, action: dict, result: str) -> None:
+    with db() as con:
+        con.execute("INSERT INTO pc_log(at,origin,action,text,result) VALUES(?,?,?,?,?)",
+                    (now_iso(), origin, json.dumps(action, ensure_ascii=False), pc_what(action), result))
+        con.execute("DELETE FROM pc_log WHERE id <= (SELECT MAX(id) FROM pc_log) - 1000")
+
+
+async def pc_from_model(message: str) -> Optional[dict]:
+    answer = await ask_ollama([{"role": "system", "content": pc.model_prompt()}, {"role": "user", "content": message}],
+                              json_mode=True, fail_if_busy=True)
+    return pc.parse_model_answer(answer)
+
+
+def pc_find_app(query: str, apps: list[dict]) -> tuple[Optional[dict], Optional[str]]:
+    """The one Start menu entry the name means, or the reply when it means none or several."""
+    want = pc_driver.fold(query)
+    exact = [a for a in apps if pc_driver.fold(a["name"]) == want]
+    if len(exact) == 1:
+        return exact[0], None
+    found = {pc_driver.fold(a["name"]): a for a in apps if want in pc_driver.fold(a["name"])}
+    if not found:
+        # "Notepad" is "Editor" in a German Start menu; its id still says Notepad.
+        found = {pc_driver.fold(a["name"]): a for a in apps if want in pc_driver.fold(a["id"])}
+    if len(found) == 1:
+        return next(iter(found.values())), None
+    if not found:
+        return None, f"Kein Programm namens „{query}“ gefunden."
+    names = sorted((a["name"] for a in found.values()), key=str.casefold)[:5]
+    listed = ", ".join(f"„{n}“" for n in names[:-1]) + f" oder „{names[-1]}“"
+    return None, f"Meinst du {listed}? Schreib den genauen Namen."
+
+
+def pc_path_problem(action: dict) -> Optional[str]:
+    """Why a file action cannot run at all, or None."""
+    paths = [action["path"]] + ([action["to"]] if action["action"] == "move_path" else [])
+    for raw in paths:
+        if not Path(raw).is_absolute():
+            return PC_FULL_PATH
+        if pc.forbidden(Path(raw), os.environ):
+            return PC_SYSTEM
+    if action["action"] == "rename_path" and (re.search(r"[\\/:]", action["to"]) or action["to"].strip(" .") == ""):
+        return "Der neue Name darf keinen Ordner enthalten."
+    if not os.path.lexists(action["path"]):
+        return f"„{action['path']}“ gibt es nicht."
+    return None
+
+
+def pc_search_folders() -> list[Path]:
+    home = Path.home()
+    folders = [home / name for name in USER_FOLDERS]
+    folders += [home / "OneDrive" / name for name in ("Desktop", "Documents", "Pictures")]
+    return [f for f in folders if f.is_dir()] + [pc_area()]
+
+
+def pc_screenshot_path() -> Path:
+    folder = ROOT / "Screenshots"
+    stamp = local_now().strftime("%Y-%m-%d_%H-%M-%S")
+    path, n = folder / f"Screenshot_{stamp}.png", 1
+    while path.exists():
+        n += 1
+        path = folder / f"Screenshot_{stamp}_{n}.png"
+    return path
+
+
+def pc_notify(origin: str, text: str) -> None:
+    """Tells the place a command came from how something that ran in the background ended."""
+    try:
+        if origin.startswith("phone:"):
+            push_now({"title": "ORBIT", "body": text[:140], "tag": "pc", "url": "/"}, int(origin.split(":", 1)[1]))
+        elif origin == "telegram" and telegram_ready():
+            telegram_send(text)
+    except Exception as exc:
+        log(f"PC-Meldung nicht zugestellt: {type(exc).__name__}: {exc}")
+
+
+async def pc_install(action: dict, origin: str, conversation_id: str) -> None:
+    driver = pc_driver.get_driver()
+    try:
+        ok, detail = await asyncio.to_thread(driver.install, action["id"])
+    except Exception as exc:
+        ok, detail = False, str(exc)
+    name = action["package"]
+    text = f"„{name}“ ist installiert." if ok else f"„{name}“ ließ sich nicht installieren." + (f" Windows meldet: {detail}" if detail else "")
+    pc_record(origin, action, "done" if ok else "failed")
+    save_message(conversation_id, "assistant", text, settings.get("default_model"))
+    await asyncio.to_thread(pc_notify, origin, text)
+
+
+async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
+    """Carries out an action that is allowed to run now. Returns the chat reply."""
+    driver = pc_driver.get_driver()
+    name = action["action"]
+    extra: dict = {}
+    try:
+        if name == "open_app":
+            await asyncio.to_thread(driver.open_app, action["id"])
+            text = f"Ich öffne „{action['app']}“."
+        elif name == "open_site":
+            await asyncio.to_thread(driver.open_url, action["url"])
+            text = f"Ich öffne {action['url']} im Browser."
+        elif name == "open_path":
+            await asyncio.to_thread(driver.open_path, action["path"])
+            text = f"Ich öffne „{Path(action['path']).name}“."
+        elif name == "find_files":
+            hits = await asyncio.to_thread(driver.find_files, action["query"], pc_search_folders())
+            if not hits:
+                text = f"Keine Datei mit „{action['query']}“ im Namen gefunden."
+            else:
+                search = uuid.uuid4().hex[:8]
+                PC_FOUND[origin] = {"search": search, "paths": hits}
+                files = [{"index": i, "name": pc.split_path(h)[1], "folder": pc.split_path(h)[0]} for i, h in enumerate(hits)]
+                lines = "\n".join(f"{f['index'] + 1}. {f['name']} ({f['folder']})" for f in files)
+                text = f"Gefunden ({len(files)}):\n{lines}"
+                extra = {"search": search, "files": files}
+        elif name == "volume":
+            await asyncio.to_thread(driver.volume, action["mode"], action.get("value"))
+            text = pc_what(action) + "."
+        elif name == "media":
+            await asyncio.to_thread(driver.media, action["key"])
+            text = pc_what(action) + "."
+        elif name == "screenshot":
+            path = await asyncio.to_thread(driver.screenshot, pc_screenshot_path())
+            text = f"Hier ist der Screenshot. Gespeichert unter {path}."
+            extra = {"image": f"/api/pc/screenshot/{path.name}"}
+        elif name == "power":
+            await asyncio.to_thread(driver.power, action["mode"], 30)
+            text = {"shutdown": "Der PC fährt in 30 Sekunden herunter.", "restart": "Der PC startet in 30 Sekunden neu.",
+                    "sleep": "Der PC geht in den Ruhezustand.", "signout": "Du wirst von Windows abgemeldet."}[action["mode"]]
+            if action["mode"] in ("shutdown", "restart"):
+                extra = {"cancel_power": True}
+        elif name == "cancel_power":
+            stopped = await asyncio.to_thread(driver.cancel_power)
+            text = "Herunterfahren abgebrochen. Der PC bleibt an." if stopped else "Es war kein Herunterfahren geplant."
+        elif name == "close_app":
+            closed = await asyncio.to_thread(driver.close_app, action["name"])
+            text = f"„{action['name']}“ wird geschlossen." if closed else f"Kein offenes Fenster von „{action['name']}“ gefunden."
+        elif name == "delete_path":
+            await asyncio.to_thread(driver.recycle, action["path"])
+            text = f"„{action['path']}“ liegt im Papierkorb."
+        elif name == "move_path":
+            await asyncio.to_thread(driver.move, action["path"], action["to"])
+            text = f"„{action['path']}“ ist jetzt in „{action['to']}“."
+        elif name == "rename_path":
+            target = str(Path(action["path"]).with_name(action["to"]))
+            await asyncio.to_thread(driver.move, action["path"], target)
+            text = f"Umbenannt in „{action['to']}“."
+        elif name == "install":
+            spawn_background(pc_install(action, origin, conversation_id))
+            text = f"Ich installiere „{action['package']}“. Das kann ein paar Minuten dauern, ich sage Bescheid, wenn es fertig ist."
+            pc_record(origin, action, "started")
+            return {"response": text}
+        else:
+            raise ValueError(name)
+    except Exception as exc:
+        log(f"PC-Aktion fehlgeschlagen ({pc_what(action)}): {type(exc).__name__}: {exc}")
+        pc_record(origin, action, "failed")
+        detail = str(exc) if isinstance(exc, (RuntimeError, FileExistsError)) else ""
+        return {"response": "Das hat nicht geklappt." + (f" {detail}" if detail else "")}
+    pc_record(origin, action, "done")
+    return {"response": text, **({"pc": extra} if extra else {})}
+
+
+async def run_pc(action: dict, origin: str, conversation_id: str = "main") -> dict:
+    """A PC command from the chat: runs it, asks first, or says why not."""
+    blocked = pc_blocked(origin)
+    if blocked:
+        pc_record(origin, action, "refused")
+        return {"response": blocked}
+    name = action["action"]
+    driver = pc_driver.get_driver()
+    try:
+        if name == "open_app":
+            app_found, problem = pc_find_app(action["name"], await asyncio.to_thread(driver.list_apps))
+            if problem:
+                return {"response": problem}
+            action = {**action, "app": app_found["name"], "id": app_found["id"]}
+        if name == "install":
+            package = await asyncio.to_thread(driver.find_package, action["name"])
+            if not package:
+                return {"response": f"Kein Programm namens „{action['name']}“ bei winget gefunden."}
+            action = {**action, "package": package["name"], "id": package["id"]}
+    except RuntimeError as exc:
+        return {"response": str(exc)}
+    if name in pc.PATH_ACTIONS:
+        problem = pc_path_problem(action)
+        if problem:
+            pc_record(origin, action, "refused")
+            return {"response": problem}
+    risky = pc.is_risky(action, pc_area()) or (name in pc.PATH_ACTIONS and pc_own_files(Path(os.path.abspath(action["path"]))))
+    if not risky:
+        return await pc_execute(action, origin, conversation_id)
+    question = (f"„{action['package']}“ ({action['id']}) mit winget installieren?" if name == "install" else pc.describe(action))
+    pending = uuid.uuid4().hex[:16]
+    with db() as con:
+        con.execute("INSERT INTO pc_pending(id,action,origin,conversation_id,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+                    (pending, json.dumps(action), origin, conversation_id, time.time(), time.time() + PC_CONFIRM_SECONDS))
+        con.execute("DELETE FROM pc_pending WHERE expires_at < ?", (time.time() - 86400,))
+    pc_record(origin, action, "asked")
+    return {"response": question, "pc": {"confirm": {"id": pending, "text": question}}}
+
+
+async def pc_confirm(pending: str, yes: bool, origin: str) -> dict:
+    with db() as con:
+        row = con.execute("SELECT * FROM pc_pending WHERE id=?", (pending,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=410, detail=PC_EXPIRED)
+        if row["origin"] != origin:
+            raise HTTPException(status_code=403, detail=PC_ELSEWHERE)
+        # Marking it used and checking the clock in one statement: two quick presses run it once.
+        taken = con.execute("UPDATE pc_pending SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>=?",
+                            (time.time(), pending, time.time())).rowcount
+    if not taken:
+        raise HTTPException(status_code=410, detail=PC_EXPIRED)
+    action = json.loads(row["action"])
+    if not yes:
+        pc_record(origin, action, "cancelled")
+        reply = {"response": PC_CANCELLED}
+    else:
+        blocked = pc_blocked(origin)
+        if blocked:
+            pc_record(origin, action, "refused")
+            reply = {"response": blocked}
+        else:
+            reply = await pc_execute(action, origin, row["conversation_id"])
+    save_message(row["conversation_id"], "assistant", reply["response"], settings.get("default_model"))
+    return reply
+
+
+class PcConfirm(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    yes: bool
+
+
+@app.post("/api/pc/confirm")
+async def pc_confirm_route(body: PcConfirm, request: Request):
+    return await pc_confirm(body.id, body.yes, origin_of(request))
+
+
+class PcOpen(BaseModel):
+    search: str = Field(min_length=1, max_length=32)
+    index: int = Field(ge=0, lt=1000)
+
+
+@app.post("/api/pc/open")
+async def pc_open(body: PcOpen, request: Request):
+    origin = origin_of(request)
+    blocked = pc_blocked(origin)
+    if blocked:
+        raise HTTPException(status_code=403, detail=blocked)
+    found = PC_FOUND.get(origin)
+    if not found or found["search"] != body.search or body.index >= len(found["paths"]):
+        raise HTTPException(status_code=404, detail="Diese Liste ist veraltet. Such bitte noch einmal.")
+    return await pc_execute({"action": "open_path", "path": found["paths"][body.index]}, origin, "main")
+
+
+@app.post("/api/pc/cancel-power")
+async def pc_cancel_power(request: Request):
+    origin = origin_of(request)
+    blocked = pc_blocked(origin)
+    if blocked:
+        raise HTTPException(status_code=403, detail=blocked)
+    return await pc_execute({"action": "cancel_power"}, origin, "main")
+
+
+@app.get("/api/pc/screenshot/{name}")
+async def pc_screenshot(name: str):
+    path = ROOT / "Screenshots" / name
+    if not SCREENSHOT_NAME.match(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Diesen Screenshot gibt es nicht.")
+    return FileResponse(path, media_type="image/png")
+
+
+@app.get("/api/pc/log")
+async def pc_log(request: Request):
+    pc_only(request)
+    with db() as con:
+        rows = con.execute("SELECT at,origin,text,result FROM pc_log ORDER BY id DESC LIMIT 100").fetchall()
+    return {"entries": [dict(r) for r in rows]}
+
+
+class PcSettings(BaseModel):
+    enabled: bool
+    remote: bool
+
+
+@app.get("/api/settings/pc")
+async def pc_settings_get(request: Request):
+    pc_only(request)
+    return {"enabled": bool(settings.get("pc_control", True)), "remote": bool(settings.get("pc_remote", True))}
+
+
+@app.post("/api/settings/pc")
+async def pc_settings(body: PcSettings, request: Request):
+    pc_only(request)
+    settings.update(pc_control=body.enabled, pc_remote=body.remote)
+    save_settings()
+    return {"enabled": body.enabled, "remote": body.remote}
 
 
 @app.get("/api/dev/status")
