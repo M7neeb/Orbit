@@ -57,6 +57,13 @@ jobs:
           workspaces: desktop/src-tauri
       - name: Bundled Python
         run: python tools/prepare_runtime.py
+      - name: Bundled Python reaches the credential manager and sends push
+        working-directory: desktop/runtime/python
+        run: >
+          ./python.exe -c "import keyring, pywebpush, segno;
+          keyring.set_password('ORBIT-check', 'x', 'ok');
+          assert keyring.get_password('ORBIT-check', 'x') == 'ok', type(keyring.get_keyring()).__name__;
+          keyring.delete_password('ORBIT-check', 'x'); print(type(keyring.get_keyring()).__name__)"
       - name: Build the signed setup
         working-directory: desktop
         env:

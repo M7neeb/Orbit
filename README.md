@@ -17,6 +17,12 @@ The app's interface is currently in German. An English interface is planned.
   move and list them by chat too
 - Reminders as Windows notifications, also while the window is closed, with "done" and "snooze"
   buttons. Missed reminders arrive as one summary
+- ORBIT on your phone, at home and on the go, through [Tailscale](https://tailscale.com): add it to
+  the Home Screen, pair it once with a six-digit code, and it opens with chat and tasks. Reminders
+  and replies arrive as notifications. Only paired phones get in, and the PC opens no port to the
+  internet
+- An optional Telegram bot: chat with ORBIT and get reminders with "done" and "snooze" buttons.
+  It answers only the one Telegram account you link
 - Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
@@ -57,6 +63,13 @@ telemetry and no account. It goes online only in these cases:
   embedding model from ollama.com once.
 - **Self-development on GitHub:** only if you enter a GitHub address in the settings, ORBIT pushes
   its own code changes there. Without it, they stay on your PC.
+- **Phone access:** goes through Tailscale, an encrypted network between your own devices.
+  Tailscale's servers help your phone find the PC; the traffic itself stays encrypted end to end.
+- **Phone notifications:** once you allow notifications on a paired phone, reminders and replies go
+  to that phone through Apple's or Google's push service. Their content is encrypted on the PC, so
+  the push service cannot read it.
+- **Telegram:** off until you turn it on. Then your messages to the bot and ORBIT's answers and
+  reminders pass through Telegram's servers. The bot key stays in the Windows Credential Manager.
 
 ## Code signing policy
 

@@ -1,11 +1,11 @@
-HINWEIS 0.9.0: ORBIT gibt es jetzt als Windows-Programm. Am einfachsten: ORBIT_0.9.0_x64-setup.exe von der GitHub-Seite (Releases) starten und deinen bisherigen ORBIT-Ordner als Ziel wählen. Chats und Einstellungen bleiben. Ab dann kommen Updates in der App. Details: ERSTE_SCHRITTE_0.9.0.txt.
+HINWEIS 0.10.0: ORBIT gibt es jetzt als Windows-Programm. Am einfachsten: ORBIT_0.10.0_x64-setup.exe von der GitHub-Seite (Releases) starten und deinen bisherigen ORBIT-Ordner als Ziel wählen. Chats und Einstellungen bleiben. Ab dann kommen Updates in der App. Details: ERSTE_SCHRITTE_0.10.0.txt.
 Ohne Setup geht es weiter wie bisher: UPDATE-ORBIT.bat für ein bestehendes ORBIT, INSTALL-ORBIT.bat für ein neues.
 
 ORBIT – EIN-KLICK-INSTALLATION
 ==============================
 
 1. ZIP-Datei vollständig entpacken (nicht direkt aus der ZIP starten).
-2. Den Ordner „ORBIT_Selbstentwicklungs_Installer_0.9.0“ öffnen.
+2. Den Ordner „ORBIT_Selbstentwicklungs_Installer_0.10.0“ öffnen.
 3. „INSTALL-ORBIT.bat“ doppelklicken.
 4. Installationsort bestätigen oder einen leeren Zielordner auf der ORBIT-SSD wählen.
 5. Falls Ollama bereits lokale Modelle hat, das gewünschte Modell auswählen. Gemma/Heretic wird bevorzugt erkannt.

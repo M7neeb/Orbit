@@ -1,0 +1,91 @@
+ORBIT 0.10.0 - ERSTE SCHRITTE (kurz)
+====================================
+
+Neu: ORBIT auf dem Handy, zu Hause und unterwegs. Erinnerungen kommen dann auch aufs Handy.
+Wer will, schreibt ORBIT außerdem über Telegram.
+Der PC muss dafür an sein, und ORBIT muss laufen (Fenster zu reicht).
+
+A) Du hast schon die ORBIT-App (0.6 bis 0.9.0)
+ Oben im Dashboard steht "ORBIT 0.10.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
+ 1. Stop_ORBIT.bat ausführen, das ORBIT-Server-Fenster schließen. Ollama läuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.10.0" die Datei ORBIT_0.10.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschützt":
+    "Weitere Informationen" -> "Trotzdem ausführen".
+ 4. Als Zielordner deinen ORBIT-Ordner wählen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher.
+
+TEIL 1 - Tailscale einrichten (einmal, etwa 10 Minuten)
+ Tailscale verbindet Handy und PC sicher miteinander, auch über mobile Daten. Kein Router muss
+ dafür geändert werden, und außer deinen eigenen Geräten kommt niemand an ORBIT.
+ 1. Am PC: tailscale.com/download öffnen, Tailscale für Windows installieren und anmelden
+    (ein Google-, Microsoft- oder Apple-Konto reicht).
+ 2. Auf dem iPhone: "Tailscale" aus dem App Store laden, mit demselben Konto anmelden und das
+    VPN erlauben. Der Schalter in der Tailscale-App muss an sein.
+ 3. In ORBIT am PC: Alt + 0 (Einstellungen) -> Abschnitt "Handy" -> "Handy verbinden".
+    Steht dort ein Link zu login.tailscale.com: Link öffnen, bestätigen (Tailscale erlaubt damit
+    die sichere Adresse), dann noch einmal "Handy verbinden".
+ Erwartet: ein QR-Code, eine Adresse wie https://dein-pc.tailXXXX.ts.net und ein sechsstelliger Code.
+
+TEIL 2 - ORBIT aufs iPhone
+ 1. Mit der iPhone-Kamera den QR-Code scannen und die Adresse in Safari öffnen.
+ 2. ORBIT zeigt "Erst auf den Home-Bildschirm": unten auf Teilen tippen ->
+    "Zum Home-Bildschirm" -> "Hinzufügen".
+ 3. ORBIT auf dem Home-Bildschirm öffnen. Den Code vom PC eingeben, den Namen lassen oder
+    ändern, "Koppeln".
+ 4. "Benachrichtigungen erlauben" tippen, dann bei der Frage des iPhones "Erlauben".
+ Erwartet: ORBIT zeigt Chat und Aufgaben. Am PC steht dein iPhone unter Einstellungen -> Handy.
+ Android: Die Adresse in Chrome öffnen und gleich dort koppeln. Über das Chrome-Menü ->
+ "Zum Startbildschirm hinzufügen" liegt ORBIT danach wie eine App bereit.
+ Der Code gilt 10 Minuten. Abgelaufen: am PC noch einmal "Handy verbinden".
+
+TEST 1 - Chat vom Handy über mobile Daten
+ Am iPhone das WLAN ausschalten. ORBIT vom Home-Bildschirm öffnen und schreiben:
+ Neue Aufgabe: Milch kaufen
+ Erwartet: "Aufgabe gespeichert: Milch kaufen". Am PC steht sie auch unter Aufgaben (Alt + 3).
+
+TEST 2 - Erinnerung bei gesperrtem Handy (das Wichtigste)
+ Auf dem Handy in ORBIT schreiben: Erinner mich in 2 Minuten an den Tee
+ Dann das Handy sperren.
+ Erwartet nach etwa 2 Minuten: die Mitteilung "Tee" auf dem Sperrbildschirm.
+ Antippen: ORBIT öffnet sich mit einer Leiste "Erledigt" / "In 1 Stunde". "Erledigt" tippen.
+ Am PC ist "Tee" unter Aufgaben abgehakt.
+ Kommt nichts: iPhone-Einstellungen -> Mitteilungen -> ORBIT muss erlaubt sein.
+
+TEST 3 - Antwort als Mitteilung
+ Auf dem Handy ORBIT etwas fragen, z. B. Was steht diese Woche an?
+ und gleich zum Home-Bildschirm wechseln.
+ Erwartet: eine Mitteilung mit dem Anfang der Antwort. Solange ORBIT offen ist, kommt keine.
+
+TEST 4 - PC aus
+ ORBIT am PC ganz beenden (Tray -> Beenden). ORBIT auf dem Handy öffnen.
+ Erwartet: "PC nicht erreichbar". ORBIT am PC wieder starten, auf dem Handy "Nochmal versuchen".
+
+TEIL 3 - Telegram (freiwillig)
+ Gut zu wissen: Nachrichten und Antworten laufen dann über die Server von Telegram.
+ Für Telegram braucht das Handy kein Tailscale.
+ 1. In Telegram nach @BotFather suchen und /newbot schicken. Einen Namen wählen und einen
+    Benutzernamen, der auf "bot" endet.
+ 2. BotFather antwortet mit einem Schlüssel (eine lange Zeile mit Doppelpunkt). Kopieren.
+ 3. Am PC: Einstellungen -> Telegram, Schlüssel einfügen, "Einschalten".
+ 4. ORBIT zeigt eine Nachricht wie /start 123456. Genau diese deinem neuen Bot in Telegram schicken.
+ Erwartet: Der Bot antwortet "Verbunden. ..." und am PC steht "Verbunden mit <dein Name>".
+ Andere Telegram-Konten bekommen vom Bot keine Antwort.
+
+TEST 5 - Telegram
+ Dem Bot schreiben: Neue Aufgabe: Brot kaufen
+ Erwartet: "Aufgabe gespeichert: Brot kaufen".
+ Dem Bot schreiben: Erinner mich in 2 Minuten an das Brot
+ Erwartet nach etwa 2 Minuten: eine Nachricht vom Bot mit "Erledigt" und "In 1 Stunde".
+ "Erledigt" drücken: Die Knöpfe verschwinden, am PC ist die Aufgabe abgehakt.
+ Die Erinnerung kommt auf jedem Weg einmal (PC, Handy, Telegram). "Erledigt" an einer Stelle reicht.
+
+TEST 6 - Bleibt alles?
+ ORBIT am PC ganz beenden und neu starten. Handy und Telegram gehen weiter, ohne neu zu koppeln.
+ Ein Handy abmelden: Einstellungen -> Handy -> "Entfernen". Telegram lösen: Einstellungen -> Telegram -> "Trennen".
+
+Kürzel: Alt + 1 Chat, 2 Termine, 3 Aufgaben, 4 Notizen, 8 Gedächtnis, 0 Einstellungen.
+
+Wenn etwas schiefgeht: Foto vom Bildschirm schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log

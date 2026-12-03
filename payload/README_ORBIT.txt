@@ -1,5 +1,13 @@
-ORBIT 0.9.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.10.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.10.0
+- ORBIT auf dem Handy, zu Hause und unterwegs: Über Tailscale öffnest du ORBIT auf dem iPhone oder einem Android-Handy. Einstellungen → Handy → „Handy verbinden“ zeigt einen QR-Code und einen Code zum Koppeln. Nur gekoppelte Geräte kommen hinein; unter Einstellungen → Handy lassen sie sich wieder entfernen.
+- Auf dem Handy startet ORBIT mit Chat und Aufgaben, alles andere ist einen Tipp entfernt. PC, Handy und Telegram schreiben in denselben Chat.
+- Als App auf dem Home-Bildschirm meldet sich das Handy bei Erinnerungen und bei Antworten auf Fragen, die du dort gestellt hast, solange ORBIT gerade nicht offen ist.
+- Jede Erinnerung kommt auf jedem Weg einmal: als Windows-Nachricht, aufs Handy und nach Telegram. „Erledigt“ an einer Stelle hakt sie überall ab.
+- Telegram, freiwillig und am Anfang aus: einen eigenen Bot bei @BotFather anlegen, den Schlüssel unter Einstellungen → Telegram einfügen. Danach schreibst du ORBIT auch über Telegram, und Erinnerungen kommen mit „Erledigt“ und „In 1 Stunde“. Nachrichten laufen dabei über die Server von Telegram. Den Schlüssel bewahrt Windows in der Anmeldeinformationsverwaltung auf.
+- Ist der PC aus, sagt das Handy „PC nicht erreichbar“.
 
 NEU IN 0.9.0
 - Aufgaben, Projekte, Notizen und Termine. Sag es im Chat („Neue Aufgabe: Referat bis Freitag“, „Notiz für Projekt Mathe: …“, „Termin am 12.12. um 10 Uhr Zahnarzt“), ORBIT trägt es ein.
