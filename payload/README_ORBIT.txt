@@ -1,5 +1,18 @@
-ORBIT 0.6.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.7.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.7.0
+- Gedächtnis: ORBIT merkt sich aus euren Gesprächen, was wichtig bleibt (Termine, Pläne, Vorlieben, Menschen), und nutzt es später von selbst.
+- Neuer Bereich „Gedächtnis“: alles ansehen, suchen, ändern und löschen, Chats einzeln löschen, Lernen aus Gesprächen abschalten.
+- Im Chat: „Merk dir, …“ speichert sofort. „Vergiss, …“ löscht es wieder, und ORBIT holt es auch aus alten Chats nicht mehr hervor.
+- Suche nach Bedeutung: „Prüfung“ findet auch „Klausur“. Einmal im Bereich Gedächtnis einrichten (lädt etwa 1,2 GB). Ohne sie sucht ORBIT nach genauen Wörtern.
+- Tägliche Sicherung aller Chats und Erinnerungen in einen Ordner auf einem anderen Laufwerk und auf Wunsch in einen Cloud-Ordner. ORBIT behält 14 Tage.
+
+NEU IN 0.6.2 (Fehlerbehebung)
+- Oben im Dashboard stand eine leere grüne Leiste. Sie erscheint jetzt nur noch, wenn es ein Update gibt.
+
+NEU IN 0.6.1 (Fehlerbehebung)
+- Einstellungen → Updates sagt jetzt richtig, wann kleine Fehlerbehebungen von selbst kommen: wenn der PC 15 Minuten ruht.
 
 NEU IN 0.6.0
 - ORBIT ist jetzt ein eigenes Windows-Programm: Setup-Datei, eigenes Fenster und ein Symbol neben der Uhr. Python wird mitgeliefert.

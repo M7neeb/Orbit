@@ -1,44 +1,48 @@
-ORBIT 0.6.0 - ERSTE SCHRITTE (kurz)
+ORBIT 0.7.0 - ERSTE SCHRITTE (kurz)
 ===================================
 
-Neu: ORBIT ist ein Windows-Programm mit eigenem Setup. Kein Server-Fenster mehr, Updates kommen in der App.
+Neu: ORBIT hat ein Gedaechtnis. Es merkt sich, was in Gespraechen wichtig ist, und vergisst es,
+wenn du es sagst.
 
-A) Umstieg, ORBIT ist schon installiert (behaelt alles)
+A) Du hast schon die ORBIT-App (0.6.x)
+ Oben im Dashboard steht "ORBIT 0.7.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
  1. Stop_ORBIT.bat ausfuehren, das ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
- 2. Auf GitHub unter Releases bei "ORBIT 0.6.0" die Datei ORBIT_0.6.0_x64-setup.exe laden und starten.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.7.0" die Datei ORBIT_0.7.0_x64-setup.exe laden und starten.
  3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschuetzt":
-    "Weitere Informationen" -> "Trotzdem ausfuehren". (Das Setup hat noch keine gekaufte Signatur.)
- 4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats, Gedaechtnis und
-    Einstellungen bleiben, wo sie sind.
- 5. ORBIT startet und zeigt das Dashboard im eigenen Fenster.
- Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher (dann aber ohne Updates in der App).
+    "Weitere Informationen" -> "Trotzdem ausfuehren".
+ 4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher (es laedt dabei ein neues Python-Paket).
 
-B) Neuinstallation: Setup starten, einen leeren Ordner waehlen. Ollama und Git installiert das
+C) Neuinstallation: Setup starten, einen leeren Ordner waehlen. Ollama und Git installiert das
    Setup nicht; wer sie noch nicht hat: INSTALL-ORBIT.bat oder ollama.com und git-scm.com.
 
-TEST 1 - Fenster und Symbol
- Das ORBIT-Fenster schliessen. Unten rechts neben der Uhr (evtl. hinter dem Pfeil ^) ist das
- ORBIT-Symbol. Rechtsklick: "ORBIT oeffnen", "Selbstentwicklung anhalten",
- "Mit Windows starten" (mit Haken), "Beenden". "ORBIT oeffnen" holt das Fenster zurueck.
+TEST 1 - Suche nach Bedeutung einrichten
+ Links "Gedaechtnis" oeffnen -> "Suche nach Bedeutung einrichten". Das laedt einmal etwa 1,2 GB.
+ Erwartet nach ein paar Minuten: oben steht "Suche nach Bedeutung ist an".
 
-TEST 2 - Nur ein ORBIT
- ORBIT im Startmenue ein zweites Mal starten. Erwartet: kein zweites Fenster, das vorhandene
- kommt nach vorne.
+TEST 2 - Merken
+ Im Chat schreiben: Merk dir, dass meine Mathe-Klausur am 12.12. ist.
+ Erwartet: Gemerkt: "meine Mathe-Klausur am 12.12. ist". Unter Gedaechtnis steht der Eintrag.
 
-TEST 3 - Start mit Windows
- PC neu starten und anmelden. Erwartet: das ORBIT-Symbol ist da (ohne Fenster), und
- http://127.0.0.1:8765 zeigt das Dashboard.
+TEST 3 - Bleibt es nach einem Neustart?
+ ORBIT-Symbol neben der Uhr -> Rechtsklick -> "Beenden". ORBIT wieder starten.
+ Im Chat fragen: Wann ist meine Pruefung?
+ Erwartet: ORBIT nennt den 12.12.
 
-TEST 4 - Updates
- Einstellungen -> Updates: "Installiert: ORBIT 0.6.0". Sobald es eine neuere Version gibt, steht
- oben im Dashboard "ORBIT x.y.z ist da." mit der Liste, was neu ist, und "Jetzt aktualisieren".
- Klicken: ORBIT laedt, schliesst sich kurz und startet neu. Danach steht unter Updates die neue Nummer.
+TEST 4 - Von selbst lernen
+ Im Chat etwas ueber dich erzaehlen, z. B. "Am Samstag spiele ich mit Ali Fussball."
+ Nach etwa einer Minute steht unter Gedaechtnis ein neuer Eintrag "aus einem Chat".
 
-TEST 5 - Spricht ORBIT mit Ollama?
- Browser: http://127.0.0.1:8765/api/ollama/test
- Erwartet: "ok": true und "answer" enthaelt "bereit".
+TEST 5 - Vergessen
+ Im Chat: Vergiss meine Mathe-Klausur
+ Erwartet: "Vergessen: ..." und der Eintrag ist unter Gedaechtnis weg.
+ Dann fragen: Wann ist meine Pruefung? -> ORBIT weiss es nicht mehr.
+
+TEST 6 - Sicherung
+ Gedaechtnis -> Sicherung -> Ordner auf einem anderen Laufwerk eintragen (z. B. D:\ORBIT-Sicherung)
+ -> Uebernehmen. Erwartet: "1 Sicherungen, zuletzt heute". Im Ordner liegt ORBIT_Sicherung_<Datum>.db.
 
 Wenn etwas schiefgeht: Foto vom Fenster schicken und dazu die letzten Zeilen aus
 <ORBIT-Ordner>\Protokolle\server.log
-Notfalls ohne das Programm (nur beim Umstieg A): ORBIT ueber das Symbol -> "Beenden" schliessen und
-Start_ORBIT.bat wie frueher starten. Nicht deinstallieren, das entfernt auch die Dateien, die Start_ORBIT.bat braucht.
