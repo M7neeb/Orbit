@@ -271,6 +271,20 @@ li.editing{display:block;padding:0}li.editing .pform{border-top:0}
 .orbit-chat-compose textarea:focus{border-bottom-color:var(--cu)}
 .orbit-chat-compose .btn{flex:none}
 .orbit-chat-note,.orbit-dev-note{font-size:12px;color:var(--faint);line-height:1.5}
+/* PC control: question, found files, screenshot */
+.orbit-chat-msg.wide{width:min(78%,68ch)}
+.pc-x{display:flex;flex-direction:column;gap:12px;margin-top:12px;white-space:normal}
+.pc-ask{display:flex;flex-wrap:wrap;gap:10px}
+.pc-said{margin:0;padding-left:12px;border-left:2px solid var(--cu)}
+.pc-said.no{border-left-color:var(--line2);color:var(--mute)}
+.pc-shot{display:block;line-height:0;border:1px solid var(--line)}.pc-shot img{width:100%;height:auto;max-height:420px;object-fit:contain;background:var(--well)}
+.pc-shot:hover{border-color:var(--line2)}
+.pc-files li{padding:8px 0}.pc-files .f{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pc-files small,.pc-log small{font:500 12px var(--mono);color:var(--mute);overflow-wrap:anywhere}
+.pc-files .btn{min-height:32px;padding:4px 12px}
+.pc-log li{align-items:flex-start}.pc-log .when{flex:none;width:92px;font:500 12px var(--mono);color:var(--cu-txt);padding-top:2px}
+.pc-log .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.pc-log .r-failed,.pc-log .r-refused{color:var(--warn)}
 
 /* self-development */
 .orbit-dev{display:flex;flex-direction:column;gap:16px;min-height:260px}
@@ -565,6 +579,7 @@ einstellungen:()=>`<div class="orbit-settings">
 <section class="set ex"><h3>Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p></section>
 <section class="set pc-only" id="phoneSection"><h3>Handy</h3><p class="mu">Mit Tailscale erreichst du ORBIT auch unterwegs, über WLAN oder mobile Daten. Nur deine eigenen, gekoppelten Geräte kommen hinein.</p><p class="mu" id="phoneTs">Prüfe Tailscale …</p><div class="orbit-settings-row"><button class="btn pri" id="phoneConnectBtn">Handy verbinden</button><button class="btn muted" id="phoneReload">Aktualisieren</button></div><div id="phoneConnect"></div><h3 class="orbit-settings-sub">Gekoppelte Geräte</h3><ul class="list" id="phoneList"></ul></section>
 <section class="set pc-only" id="tgSection"><h3>Telegram</h3><p class="mu">Schreib ORBIT auch über Telegram und bekomm Erinnerungen dorthin. Dafür braucht das Handy kein Tailscale. Am Anfang ist das aus.</p><p class="tg-note">Nachrichten und Antworten laufen über die Server von Telegram.</p><div id="tgBody"><p class="mu">Prüfe Telegram …</p></div><p class="mu" id="tgInfo"></p></section>
+<section class="set pc-only" id="pcSection"><h3>PC-Steuerung</h3><p class="mu">Sag ORBIT im Chat, was es am PC tun soll: Programme und Websites öffnen, Dateien suchen, Lautstärke, Musik, Screenshots. Herunterfahren, Programme schließen, Installieren und Dateien außerhalb von ORBITs Laufwerk fragt ORBIT vorher. Systemordner fasst es nie an.</p><label class="orbit-check"><input type="checkbox" id="pcOn"> PC-Steuerung an</label><label class="orbit-check"><input type="checkbox" id="pcRemote"> Vom Handy und aus Telegram erlauben</label><div class="orbit-settings-row"><button class="btn" id="pcSave">Übernehmen</button></div><p id="pcInfo" class="mu"></p><h3 class="orbit-settings-sub">Zuletzt gemacht</h3><ul class="list pc-log" id="pcLog"><li class="mu">Wird geladen …</li></ul></section>
 <section class="set phone-only" id="pushSection"><h3>Dieses Handy</h3><p class="mu" id="pushName"></p><p class="mu" id="pushInfo">Prüfe Benachrichtigungen …</p><div class="orbit-settings-row"><button class="btn pri" id="pushOn" hidden>Benachrichtigungen erlauben</button></div></section>
 <section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
@@ -904,6 +919,7 @@ async function wireSettings(){
   wireReminderSettings(root);
   wirePhoneSettings(root);
   wireTelegramSettings(root);
+  wirePcSettings(root);
   wirePushSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
@@ -917,6 +933,22 @@ async function wireSettings(){
   }catch(e){select.innerHTML='<option value="">Ollama nicht erreichbar</option>';save.disabled=true;info.textContent=e.message}
   wireSystemSettings(root);
 }
+const PC_RESULT={done:'erledigt',failed:'fehlgeschlagen',refused:'abgelehnt',cancelled:'abgebrochen',asked:'gefragt',started:'läuft'};
+async function wirePcSettings(root){
+  const box=root.querySelector('#pcSection');if(!box||ON_PHONE)return;
+  const on=box.querySelector('#pcOn'),remote=box.querySelector('#pcRemote'),btn=box.querySelector('#pcSave'),info=box.querySelector('#pcInfo'),list=box.querySelector('#pcLog');
+  const show=d=>{on.checked=d.enabled;remote.checked=d.remote;remote.disabled=!d.enabled};
+  on.onchange=()=>{remote.disabled=!on.checked};
+  const when=iso=>{const t=new Date(iso),p=n=>String(n).padStart(2,'0');return `${p(t.getDate())}.${p(t.getMonth()+1)}. ${p(t.getHours())}:${p(t.getMinutes())}`};
+  async function loadLog(){
+    let entries,phones={};
+    try{entries=(await orbitApi('/api/pc/log')).entries;(await orbitApi('/api/phone')).devices.forEach(d=>{phones['phone:'+d.id]=d.name})}catch(e){if(!entries){list.innerHTML=`<li class="mu">${orbitEscape(e.message)}</li>`;return}}
+    if(!entries.length){list.innerHTML='<li class="mu">Noch nichts. Probier im Chat zum Beispiel „Mach einen Screenshot“.</li>';return}
+    const where=o=>o==='pc'?'PC':o==='telegram'?'Telegram':phones[o]||'Handy';
+    list.innerHTML=entries.map(e=>`<li><span class="when">${when(e.at)}</span><span class="w">${orbitEscape(e.text)}<small class="r-${orbitEscape(e.result)}">${orbitEscape(where(e.origin))} · ${PC_RESULT[e.result]||orbitEscape(e.result)}</small></span></li>`).join('')}
+  try{show(await orbitApi('/api/settings/pc'))}catch(e){info.textContent=e.message;return}
+  btn.onclick=async()=>{btn.disabled=true;try{show(await orbitApi('/api/settings/pc',{method:'POST',body:JSON.stringify({enabled:on.checked,remote:remote.checked})}));info.textContent='Gespeichert.'}catch(e){info.textContent='Nicht gespeichert: '+e.message}finally{btn.disabled=false}};
+  loadLog()}
 async function wireReminderSettings(root){
   const on=root.querySelector('#remOn'),morning=root.querySelector('#remMorning'),lead=root.querySelector('#remLead'),btn=root.querySelector('#remSave'),info=root.querySelector('#remInfo');
   const show=d=>{on.checked=d.enabled;morning.value=d.morning;lead.value=String(d.event_lead_min);if(lead.value!==String(d.event_lead_min)){lead.add(new Option(d.event_lead_min+' Minuten vorher',d.event_lead_min));lead.value=String(d.event_lead_min)}morning.disabled=lead.disabled=!d.enabled};
@@ -987,24 +1019,56 @@ async function refreshProblems(){
   const p=list.find(x=>x.level==='error')||list[0];box.hidden=false;box.className='orbit-alert'+(p.level==='error'?' error':'');
   box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
 }
-function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;return d}
-function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();log.appendChild(orbitMakeBubble(role,text));log.scrollTop=log.scrollHeight}
+function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;d.dataset.text=text;return d}
+function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();const d=orbitMakeBubble(role,text);log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+// Panels are redrawn from the chat history, which has no buttons: keep them here for this visit.
+const PC_EXTRAS=new Map();
+function pcRemember(text,pc){PC_EXTRAS.set(text,pc);if(pc.confirm)setTimeout(()=>{if(PC_EXTRAS.get(text)===pc)PC_EXTRAS.delete(text)},120000)}
+function pcReattach(log){const seen=new Set();
+  for(const b of [...log.querySelectorAll('.orbit-chat-msg.assistant')].reverse()){const t=b.dataset.text;if(seen.has(t))continue;
+    if(b.querySelector('.pc-x')){seen.add(t);continue}const pc=PC_EXTRAS.get(t);if(pc){seen.add(t);pcExtras(b,pc)}}}
+function pcSaid(text,yes=true){const p=document.createElement('p');p.className='pc-said'+(yes?'':' no');p.textContent=text;return p}
+// Buttons under a reply that did something on the PC: the question, found files, the screenshot.
+function pcExtras(bubble,pc){
+  const log=bubble.closest('.orbit-chat-log'),box=document.createElement('div');box.className='pc-x';
+  const button=(label,cls)=>{const b=document.createElement('button');b.className='btn '+cls;b.textContent=label;return b};
+  const post=(path,body)=>orbitApi(path,{method:'POST',body:JSON.stringify(body)});
+  if(pc.confirm){
+    const row=document.createElement('div');row.className='pc-ask';const yes=button('Ja, ausführen','pri'),no=button('Abbrechen','muted');row.append(yes,no);box.append(row);
+    const answer=async ok=>{yes.disabled=no.disabled=true;
+      PC_EXTRAS.delete(bubble.dataset.text);
+      try{const d=await post('/api/pc/confirm',{id:pc.confirm.id,yes:ok});row.replaceWith(pcSaid(d.response,ok));if(d.pc){pcRemember(d.response,d.pc);pcExtras(bubble,d.pc)}}
+      catch(e){row.replaceWith(pcSaid(e.message,false))}
+      log.scrollTop=log.scrollHeight};
+    yes.onclick=()=>answer(true);no.onclick=()=>answer(false)}
+  if(pc.image){const a=document.createElement('a');a.className='pc-shot';a.href=pc.image;a.target='_blank';a.rel='noopener';a.title='In voller Größe öffnen';
+    const img=document.createElement('img');img.src=pc.image;img.alt='Screenshot vom PC';img.onload=()=>{log.scrollTop=log.scrollHeight};a.append(img);box.append(a);bubble.classList.add('wide')}
+  if(pc.files){const ul=document.createElement('ul');ul.className='list pc-files';
+    // The reply text lists the files for history and Telegram; here the rows below show them.
+    if(bubble.firstChild?.nodeType===3)bubble.firstChild.textContent=bubble.firstChild.textContent.split('\n')[0];
+    for(const f of pc.files){const li=document.createElement('li'),t=document.createElement('span'),n=document.createElement('span'),folder=document.createElement('small'),b=button('Öffnen','muted');
+      t.className='f';n.textContent=f.name;folder.textContent=f.folder;t.append(n,folder);li.append(t,b);ul.append(li);
+      b.onclick=async()=>{b.disabled=true;try{orbitBubble(log,'assistant',(await post('/api/pc/open',{search:pc.search,index:f.index})).response)}catch(e){orbitBubble(log,'assistant',e.message)}finally{b.disabled=false}}}
+    box.append(ul);bubble.classList.add('wide')}
+  if(pc.cancel_power){const b=button('Herunterfahren abbrechen','');box.append(b);
+    b.onclick=async()=>{b.disabled=true;try{b.replaceWith(pcSaid((await post('/api/pc/cancel-power',{})).response))}catch(e){b.disabled=false;b.after(pcSaid(e.message,false))}}}
+  bubble.append(box);log.scrollTop=log.scrollHeight}
 function orbitShowHistory(log,messages){
   // Messages sent while the history was loading are already on screen: put the history above them,
   // without the ones the server already has from this very exchange.
-  const live=[...log.querySelectorAll('.orbit-chat-msg')].map(e=>e.textContent);
+  const live=[...log.querySelectorAll('.orbit-chat-msg')].map(e=>e.dataset.text??e.textContent);
   let older=messages.map(m=>m.content);
   for(let n=Math.min(live.length,older.length);n>0;n--){if(older.slice(-n).every((t,i)=>t===live[i])){older=older.slice(0,-n);break}}
   const keep=messages.slice(0,older.length);
   if(!keep.length&&!live.length){log.innerHTML='<div class="orbit-chat-empty">ORBIT ist bereit für deine Aufgaben.</div>';return}
   log.querySelector('.orbit-chat-empty')?.remove();
-  const frag=document.createDocumentFragment();keep.forEach(m=>frag.append(orbitMakeBubble(m.role,m.content)));log.prepend(frag);log.scrollTop=log.scrollHeight;
+  const frag=document.createDocumentFragment();keep.forEach(m=>frag.append(orbitMakeBubble(m.role,m.content)));log.prepend(frag);pcReattach(log);log.scrollTop=log.scrollHeight;
 }
 async function wireOrbitChat(){
   const root=ws.querySelector('[data-orbit-chat]');if(!root)return;
   const log=root.querySelector('#orbitChatLog'),input=root.querySelector('#orbitChatInput'),send=root.querySelector('#orbitChatSend'),state=root.querySelector('#orbitChatState'),model=root.querySelector('#orbitChatModel');
   const submit=async()=>{const message=input.value.trim();if(!message||send.disabled)return;orbitBubble(log,'user',message);input.value='';send.disabled=true;send.textContent='…';state.textContent='ORBIT arbeitet …';
-    try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});orbitBubble(log,'assistant',d.response);if(d.plan)refreshPlan();model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
+    try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});const reply=orbitBubble(log,'assistant',d.response);if(d.pc){pcRemember(d.response,d.pc);pcExtras(reply,d.pc)}if(d.plan)refreshPlan();model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
   // Wired before anything loads: a message typed while the history is still coming must not be lost.
   send.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
   try{const h=await orbitApi('/api/health');if(!send.disabled&&state.textContent!=='Bereit')state.textContent=h.ollama==='online'?'Lokal verbunden':'Ollama nicht erreichbar';model.textContent=h.default_model||'Noch kein Modell ausgewählt';

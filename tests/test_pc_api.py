@@ -86,7 +86,7 @@ def test_screenshots_and_found_files(orbit, data, calls):
         found = chat(api, "Such die Datei Referat")["pc"]
         assert [(f["index"], f["name"], f["folder"]) for f in found["files"]] == [
             (0, "Referat.docx", r"C:\Users\M\Desktop"), (1, "Referat alt.docx", r"C:\Users\M\Schule")]
-        assert ask(api, "/api/pc/open", {"search": found["search"], "index": 1})[0] == 200
+        assert ask(api, "/api/pc/open", {"search": found["search"], "index": 1})[:2] == (200, {"response": "Ich öffne „Referat alt.docx“."})
         assert done(calls, "open_path") == [["open_path", [FILES[1]]]]
         assert ask(api, "/api/pc/open", {"search": found["search"], "index": 0}, host=PHONE, cookie=cookie)[0] == 404, "another device's list"
         assert ask(api, "/api/pc/open", {"search": found["search"], "index": 7})[0] == 404

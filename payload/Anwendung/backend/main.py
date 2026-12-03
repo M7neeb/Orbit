@@ -2334,7 +2334,7 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
             text = f"Ich öffne {action['url']} im Browser."
         elif name == "open_path":
             await asyncio.to_thread(driver.open_path, action["path"])
-            text = f"Ich öffne „{Path(action['path']).name}“."
+            text = f"Ich öffne „{pc.split_path(action['path'])[1]}“."
         elif name == "find_files":
             hits = await asyncio.to_thread(driver.find_files, action["query"], pc_search_folders())
             if not hits:
