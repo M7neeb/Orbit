@@ -87,12 +87,14 @@ def test_calendar_panel_and_old_browser_data(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url)
         page.evaluate("""() => {
-            localStorage.setItem('orbit.appts.v1', JSON.stringify([{id: 1, t: 'Messe', d: '2030-05-01', h: '10:00', p: 'München'}]));
-            localStorage.setItem('orbit.tasks', JSON.stringify([{t: 'Backup prüfen', d: true}]));
+            localStorage.setItem('orbit.appts.v1', JSON.stringify([{id: 1, t: 'Team-Check-in', d: '2030-05-01', h: '09:30', p: 'Köln'},
+                {id: 1733000000000, t: 'Messe', d: '2030-05-01', h: '10:00', p: 'München'}]));
+            localStorage.setItem('orbit.tasks', JSON.stringify([{t: 'Projektidee skizzieren', d: false}, {t: 'Steuer machen', d: true}]));
         }""")
         page.reload()
         page.wait_for_function("localStorage.getItem('orbit.appts.v1') === null && localStorage.getItem('orbit.tasks') === null")
-        assert [e["title"] for e in api("/api/plan")[1]["events"]] == ["Messe"]
+        assert [e["title"] for e in api("/api/plan")[1]["events"]] == ["Messe"], "the old examples stay out"
+        assert [t["title"] for t in api("/api/plan")[1]["tasks"]] == ["Steuer machen"]
 
         page.keyboard.press("Alt+2")
         tile = page.locator(".tile[data-id=kalender]")

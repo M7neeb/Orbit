@@ -544,7 +544,10 @@ BODY.kalender=planBody('kalender');BODY.aufgaben=planBody('aufgaben');BODY.notiz
 // Older versions kept appointments and tasks in the browser only: move them into the database once.
 async function importOldPlan(){
   const keys=['orbit.appts.v1','orbit.tasks'];if(!keys.some(k=>localStorage.getItem(k)!==null))return;
-  try{await orbitApi('/api/plan/import',{method:'POST',body:JSON.stringify({events:store.get('orbit.appts.v1',[]),tasks:store.get('orbit.tasks',[])})});keys.forEach(k=>localStorage.removeItem(k))}catch(e){}}
+  // The examples older versions showed were saved together with the first own entry; leave them out.
+  const demoEvents=['1 Team-Check-in','2 Projekt-Review','3 Zahnarzt','4 Messe-Besuch'],demoTasks=['Projektidee skizzieren','E-Mails durchsehen','Backup prüfen'];
+  const events=store.get('orbit.appts.v1',[]).filter(a=>!demoEvents.includes(a.id+' '+a.t)),tasks=store.get('orbit.tasks',[]).filter(t=>!demoTasks.includes(t.t));
+  try{await orbitApi('/api/plan/import',{method:'POST',body:JSON.stringify({events,tasks})});keys.forEach(k=>localStorage.removeItem(k))}catch(e){}}
 BODY.karte=()=>'<div class="map"></div>';
 function wireMap(){
   const host=ws.querySelector('.map');if(!host)return;
