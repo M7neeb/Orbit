@@ -1,0 +1,450 @@
+"""ORBIT's own planner: tasks, projects, notes and appointments, and reading them out of German sentences.
+
+Everything here is plain functions; main.py owns the database connection and the API. Dates and times
+are the PC's local time, stored as "YYYY-MM-DD" and "HH:MM".
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import sqlite3
+from typing import Optional
+
+PLAN_MARKER = "ORBIT-Planer"
+MISSED_AFTER = dt.timedelta(minutes=30)  # a reminder this late counts as missed (PC was off)
+FORGET_AFTER = dt.timedelta(days=3)  # older reminders that never fired are dropped quietly
+EVENT_LEAD_MIN = 15
+
+WEEKDAYS = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"]
+MONTHS = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober",
+          "november", "dezember"]
+DAY_PARTS = {"früh": "08:00", "morgens": "08:00", "vormittags": "10:00", "mittags": "12:00",
+             "nachmittags": "15:00", "abends": "19:00", "am abend": "19:00", "nachts": "22:00"}
+NUMBER_WORDS = {"einem": 1, "einer": 1, "einen": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5,
+                "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10}
+
+_WD = "|".join(WEEKDAYS)
+_MO = "|".join(MONTHS)
+_NUM = r"\d+|" + "|".join(NUMBER_WORDS)
+
+LEARN_PROMPT = f"""{PLAN_MARKER}. Heute ist {{today}} ({{weekday}}), es ist {{time}} Uhr.
+Entscheide, ob die letzte Nachricht des Nutzers ORBIT bittet, etwas im Planer anzulegen oder zu ändern.
+Aktionen: "aufgabe" (etwas zu erledigen, auch Erinnerungen), "termin" (Ereignis zu einer Zeit), "notiz",
+"erledigt" (eine bestehende Aufgabe ist fertig), "keine" (normale Frage oder Unterhaltung).
+Beziehe dich auf den Gesprächsverlauf, wenn der Nutzer "daran" oder "das" sagt.
+Antworte nur mit JSON: {{{{"aktion": "...", "titel": "kurzer Titel", "datum": "YYYY-MM-DD oder null",
+"uhrzeit": "HH:MM oder null", "projekt": "Name oder null", "rueckfrage": "Frage, wenn unklar, sonst null"}}}}"""
+
+
+def init(con: sqlite3.Connection) -> None:
+    con.execute("CREATE TABLE IF NOT EXISTS plan_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '', due_date TEXT, "
+                "archived_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS plan_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+                "project_id INTEGER REFERENCES plan_projects(id) ON DELETE SET NULL, due_date TEXT, due_time TEXT, "
+                "remind_at TEXT, snooze_until TEXT, reminded_at TEXT, done_at TEXT, source TEXT NOT NULL DEFAULT 'user', "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS plan_events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+                "date TEXT NOT NULL, time TEXT, place TEXT NOT NULL DEFAULT '', remind_before INTEGER, "
+                "snooze_until TEXT, reminded_at TEXT, source TEXT NOT NULL DEFAULT 'user', "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS plan_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', "
+                "body TEXT NOT NULL DEFAULT '', project_id INTEGER REFERENCES plan_projects(id) ON DELETE SET NULL, "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_plan_tasks_open ON plan_tasks(done_at, due_date)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_plan_events_date ON plan_events(date)")
+
+
+# dates and times ----------------------------------------------------------------------------------
+def _number(word: str) -> int:
+    return int(word) if word.isdigit() else NUMBER_WORDS[word]
+
+
+def _next_weekday(today: dt.date, index: int) -> dt.date:
+    """The next such weekday after today: on a Thursday, "Donnerstag" means next week's."""
+    return today + dt.timedelta(days=(index - today.weekday() - 1) % 7 + 1)
+
+
+def _year_for(today: dt.date, month: int, day: int, year: Optional[str]) -> Optional[dt.date]:
+    try:
+        if year:
+            y = int(year)
+            return dt.date(y + 2000 if y < 100 else y, month, day)
+        found = dt.date(today.year, month, day)
+        # "am 3.1." in December means next January.
+        return found if found >= today - dt.timedelta(days=30) else dt.date(today.year + 1, month, day)
+    except ValueError:
+        return None
+
+
+def _hhmm(hour: int, minute: int = 0) -> Optional[str]:
+    return f"{hour:02d}:{minute:02d}" if 0 <= hour <= 23 and 0 <= minute <= 59 else None
+
+
+_DATE_RULES: list[tuple[re.Pattern, object]] = []
+
+
+def _date_rule(pattern: str):
+    def wrap(fn):
+        _DATE_RULES.append((re.compile(pattern, re.I), fn))
+        return fn
+    return wrap
+
+
+@_date_rule(r"\bin\s+(?P<n>" + _NUM + r")\s+(?P<u>minuten?|stunden?)\b")
+def _in_clock(m, now):
+    delta = dt.timedelta(minutes=_number(m["n"].lower())) if m["u"].lower().startswith("min") else dt.timedelta(hours=_number(m["n"].lower()))
+    at = now + delta
+    return at.date(), _hhmm(at.hour, at.minute)
+
+
+@_date_rule(r"\bübermorgen\b")
+def _overmorrow(m, now):
+    return now.date() + dt.timedelta(days=2), None
+
+
+@_date_rule(r"\bmorgen\b")
+def _tomorrow(m, now):
+    return now.date() + dt.timedelta(days=1), None
+
+
+@_date_rule(r"\bheute\b")
+def _today(m, now):
+    return now.date(), None
+
+
+@_date_rule(r"\bin\s+(?P<n>" + _NUM + r")\s+(?P<u>tag(?:en)?|wochen?)\b")
+def _in_days(m, now):
+    n = _number(m["n"].lower())
+    return now.date() + dt.timedelta(days=n * (7 if m["u"].lower().startswith("woch") else 1)), None
+
+
+@_date_rule(r"\b(?:nächste|kommende)\s+woche\b")
+def _next_week(m, now):
+    return now.date() + dt.timedelta(days=7 - now.weekday()), None
+
+
+@_date_rule(r"\bende\s+der\s+woche\b")
+def _end_of_week(m, now):
+    today = now.date()
+    return today + dt.timedelta(days=(4 - today.weekday()) % 7), None
+
+
+@_date_rule(r"\b(?:am\s+)?wochenende\b")
+def _weekend(m, now):
+    today = now.date()
+    return today + dt.timedelta(days=(5 - today.weekday()) % 7), None
+
+
+@_date_rule(r"\b(?:am\s+)?(?P<d>\d{1,2})\.\s*(?P<mo>" + _MO + r")(?:\s+(?P<y>\d{4}))?")
+def _day_month_name(m, now):
+    return _year_for(now.date(), MONTHS.index(m["mo"].lower()) + 1, int(m["d"]), m["y"]), None
+
+
+@_date_rule(r"\b(?:am\s+)?(?P<d>\d{1,2})\.(?P<mo>\d{1,2})\.(?P<y>\d{2,4})?(?!\d)")
+def _day_month(m, now):
+    return _year_for(now.date(), int(m["mo"]), int(m["d"]), m["y"]), None
+
+
+@_date_rule(r"\b(?:(?:am|nächsten|nächster|kommenden|diesen)\s+)?(?P<wd>" + _WD + r")\b")
+def _weekday(m, now):
+    return _next_weekday(now.date(), WEEKDAYS.index(m["wd"].lower())), None
+
+
+_TIME = re.compile(r"\b(?:um\s+)?(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?\s*uhr\b|\bum\s+(?P<h2>\d{1,2})(?:[:.](?P<m2>\d{2}))?\b", re.I)
+_DAY_PART = re.compile(r"\b(" + "|".join(sorted(DAY_PARTS, key=len, reverse=True)) + r")\b", re.I)
+
+
+def parse_when(text: str, now: dt.datetime) -> tuple[Optional[dt.date], Optional[str], str]:
+    """Find a date and a time in German text. Returns (date, "HH:MM", text without them)."""
+    rest, day, clock = text, None, None
+    for pattern, rule in _DATE_RULES:
+        m = pattern.search(rest)
+        if not m:
+            continue
+        found_day, found_clock = rule(m, now)
+        if found_day is None:
+            continue
+        day, clock = found_day, found_clock
+        rest = rest[:m.start()] + " " + rest[m.end():]
+        break
+    if clock is None:
+        m = _TIME.search(rest)
+        if m:
+            hour, minute = m["h"] or m["h2"], m["m"] or m["m2"] or "0"
+            clock = _hhmm(int(hour), int(minute))
+            if clock:
+                rest = rest[:m.start()] + " " + rest[m.end():]
+    m = _DAY_PART.search(rest)
+    if m:
+        if clock is None:
+            clock = DAY_PARTS[m[1].lower()]
+        rest = rest[:m.start()] + " " + rest[m.end():]
+    if clock and day is None:
+        # Only a time: today if it is still ahead, else tomorrow.
+        hour, minute = map(int, clock.split(":"))
+        day = now.date() if (hour, minute) > (now.hour, now.minute) else now.date() + dt.timedelta(days=1)
+    return day, clock, rest
+
+
+_LEAD = re.compile(r"^(?:\s|,|:|-|an\b|daran\b|dass\b|zu\b|bis\b|am\b|um\b|für\b|mit\b)+", re.I)
+_TAIL = re.compile(r"(?:\s|,|:|-|\bbis\b|\bam\b|\bum\b|\ban\b|\bzu\b)+$", re.I)
+_ARTICLE = re.compile(r"^(?:den|die|das|dem|der|meine[mnrs]?|mein)\s+(?=\S)", re.I)
+
+
+def clean_title(text: str) -> str:
+    text = re.sub(r"\s+", " ", text).strip().rstrip(".!?").strip()
+    for _ in range(3):
+        text = _TAIL.sub("", _LEAD.sub("", text)).strip()
+    text = _ARTICLE.sub("", text) if len(text.split()) > 1 else text
+    return text[:1].upper() + text[1:] if text else ""
+
+
+_PROJECT_IN = re.compile(r"\s*\(?\b(?:für|im|zum|ins|in\s+das|zu|zum|beim)\s+(?:das\s+|dem\s+)?projekt\s+(?P<p>[^,.;:()]+?)\)?(?=$|[,.;:]|\s+(?:am|um|bis|heute|morgen|übermorgen)\b)", re.I)
+
+
+def take_project(text: str) -> tuple[Optional[str], str]:
+    m = _PROJECT_IN.search(text)
+    if not m:
+        return None, text
+    return m["p"].strip(), text[:m.start()] + " " + text[m.end():]
+
+
+# chat commands ------------------------------------------------------------------------------------
+_PRE = r"^\s*(?:orbit[,:]?\s+)?(?:bitte\s+)?"
+_COMMANDS = [
+    ("project", re.compile(_PRE + r"(?:leg(?:e)?\s+(?:ein\s+)?|erstell(?:e)?\s+(?:ein\s+)?)?(?:neues\s+)?projekt(?:\s+an)?\s*[:,]\s*(?P<x>.+)$|" + _PRE + r"(?:leg(?:e)?|erstell(?:e)?)\s+(?:ein\s+)?(?:neues\s+)?projekt\s+(?P<y>.+?)(?:\s+an)?\W*$|" + _PRE + r"neues\s+projekt\s+(?P<z>.+)$", re.I | re.S)),
+    ("note", re.compile(_PRE + r"(?:(?:neue\s+)?notiz|notier(?:e)?(?:\s+dir)?|schreib(?:e)?\s+(?:dir\s+)?auf)\s*[:,]?\s*(?P<x>.+)$", re.I | re.S)),
+    ("event", re.compile(_PRE + r"(?:(?:neuer\s+)?termin|trag(?:e)?\s+(?:einen\s+termin\s+)?ein)\s*[:,]?\s*(?P<x>.+)$", re.I | re.S)),
+    ("remind", re.compile(_PRE + r"erinner(?:e)?\s+mich\s*(?P<x>.*)$", re.I | re.S)),
+    ("task", re.compile(_PRE + r"(?:(?:neue|eine)\s+)?(?:aufgabe|to-?do)\s*[:,]?\s*(?P<x>.+)$|" + _PRE + r"(?:füg(?:e)?|setz(?:e)?|pack(?:e)?|schreib(?:e)?)\s+(?P<y>.+?)\s+(?:auf|zu|in)\s+(?:die|meine)\s+(?:aufgaben|to-?dos?)(?:liste)?\b(?P<z>.*)$", re.I | re.S)),
+    ("done", re.compile(_PRE + r"(?P<x>.+?)\s+(?:ist|sind)\s+(?:jetzt\s+|schon\s+)?(?:erledigt|fertig|gemacht)\W*$|" + _PRE + r"(?:erledigt|abgehakt)\s*[:,]\s*(?P<y>.+)$|" + _PRE + r"hak(?:e)?\s+(?P<z>.+?)\s+ab\W*$", re.I | re.S)),
+    ("move", re.compile(_PRE + r"verschieb(?:e)?\s+(?P<x>.+?)\s+auf\s+(?P<w>.+)$", re.I | re.S)),
+    ("delete", re.compile(_PRE + r"lösch(?:e)?\s+(?:die\s+(?P<k1>aufgabe|notiz)|den\s+(?P<k2>termin)|das\s+(?P<k3>projekt))\s+(?P<x>.+)$", re.I | re.S)),
+    ("list", re.compile(_PRE + r"(?:was\s+steht|was\s+hab(?:e)?\s+ich|was\s+liegt|was\s+muss\s+ich|welche\s+(?:aufgaben|termine)|zeig(?:e)?\s+(?:mir\s+)?(?:meine\s+)?(?:aufgaben|termine|to-?dos?))\b(?P<x>.*)$", re.I | re.S)),
+]
+_HINT = re.compile(r"\b(?:erinner\w*|aufgabe\w*|termin\w*|notiz\w*|projekt\w*|to-?dos?|erledigt|verschieb\w*|abgabe|deadline)\b|\bmuss\b.*\bbis\b", re.I)
+_QUESTION = re.compile(r"^\s*(?:wann|wo|was|welche[mnrs]?|wie|wer|habe?\s+ich|gibt\s+es|ist|sind)\b.*\?\s*$", re.I | re.S)
+
+
+def parse_command(message: str, now: dt.datetime) -> Optional[dict]:
+    """A planner command in a chat message, or None for ordinary chat."""
+    text = message.strip()
+    for kind, pattern in _COMMANDS:
+        m = pattern.match(text)
+        if not m:
+            continue
+        groups = {k: v for k, v in m.groupdict().items() if v is not None}
+        x = groups.get("x") or groups.get("y") or ""
+        if kind == "task" and groups.get("z"):
+            x += " " + groups["z"]
+        if kind == "project":
+            x = groups.get("x") or groups.get("y") or groups.get("z") or ""
+            name = clean_title(x)
+            return {"action": "project", "name": name} if name else None
+        if kind == "note":
+            project, body = take_project(x)
+            return {"action": "note", "body": body.strip(), "project": project} if body.strip() else None
+        if kind == "delete":
+            what = "task" if groups.get("k1", "").lower() == "aufgabe" else "note" if groups.get("k1") else "event" if groups.get("k2") else "project"
+            return {"action": "delete", "kind": what, "query": clean_title(x)}
+        if kind == "done":
+            x = groups.get("x") or groups.get("y") or groups.get("z") or ""
+            title = clean_title(x)
+            return {"action": "done", "query": title} if title else None
+        if kind == "move":
+            day, clock, _ = parse_when(groups["w"], now)
+            if day is None:
+                return None
+            return {"action": "move", "query": clean_title(x), "date": day.isoformat(), "time": clock}
+        if kind == "list":
+            return {"action": "list", **list_range(x, now)}
+        project, x = take_project(x)
+        day, clock, rest = parse_when(x, now)
+        title = clean_title(rest)
+        base = {"title": title, "project": project, "date": day.isoformat() if day else None, "time": clock}
+        if kind == "event":
+            return {"action": "event", **base}
+        if kind == "remind":
+            # "Erinner mich daran" without saying what: the model reads the conversation.
+            return {"action": "remind", **base, "needs_context": not title}
+        return {"action": "task", **base}
+    return None
+
+
+def needs_model(message: str) -> bool:
+    """Planner words but no clear command: let the model decide. Plain questions go to the chat."""
+    return bool(_HINT.search(message)) and not _QUESTION.match(message)
+
+
+def list_range(text: str, now: dt.datetime) -> dict:
+    today = now.date()
+    low = text.lower()
+    if "morgen" in low and "übermorgen" not in low:
+        start = end = today + dt.timedelta(days=1)
+        label = "morgen"
+    elif "heute" in low:
+        start = end = today
+        label = "heute"
+    elif "nächste woche" in low or "kommende woche" in low:
+        start = today + dt.timedelta(days=7 - today.weekday())
+        end = start + dt.timedelta(days=6)
+        label = "nächste Woche"
+    elif "woche" in low:
+        start, end = today, today + dt.timedelta(days=6 - today.weekday())
+        label = "diese Woche"
+    else:
+        start, end = today, today + dt.timedelta(days=6)
+        label = "in den nächsten 7 Tagen"
+    return {"start": start.isoformat(), "end": end.isoformat(), "label": label}
+
+
+def parse_model_answer(answer: str) -> Optional[dict]:
+    try:
+        data = json.loads(answer)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    action = str(data.get("aktion") or "keine").lower()
+    if action not in {"aufgabe", "termin", "notiz", "erledigt"}:
+        return None
+
+    def text(key, limit=200):
+        value = data.get(key)
+        return value.strip()[:limit] if isinstance(value, str) and value.strip() and value.strip().lower() != "null" else None
+
+    day, clock = text("datum", 10), text("uhrzeit", 5)
+    try:
+        day = dt.date.fromisoformat(day).isoformat() if day else None
+    except ValueError:
+        day = None
+    if clock and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", clock):
+        clock = None
+    title = clean_title(text("titel") or "")
+    found = {"action": {"aufgabe": "task", "termin": "event", "notiz": "note", "erledigt": "done"}[action],
+             "title": title, "date": day, "time": clock, "project": text("projekt", 80), "ask": text("rueckfrage", 300)}
+    if found["action"] == "note":
+        found["body"] = title
+    if found["action"] == "done":
+        found["query"] = title
+    return found
+
+
+def model_prompt(now: dt.datetime) -> str:
+    return LEARN_PROMPT.format(today=now.date().isoformat(), weekday=WEEKDAYS[now.weekday()].capitalize(), time=now.strftime("%H:%M"))
+
+
+# reminders ----------------------------------------------------------------------------------------
+def _at(day: Optional[str], clock: Optional[str]) -> Optional[dt.datetime]:
+    if not day:
+        return None
+    try:
+        return dt.datetime.fromisoformat(f"{day}T{clock or '00:00'}")
+    except ValueError:
+        return None
+
+
+def task_reminder(row, morning: str) -> Optional[dt.datetime]:
+    if row["done_at"]:
+        return None
+    if row["snooze_until"]:
+        return dt.datetime.fromisoformat(row["snooze_until"])
+    if row["remind_at"]:
+        return dt.datetime.fromisoformat(row["remind_at"])
+    return _at(row["due_date"], row["due_time"] or morning)
+
+
+def event_reminder(row, morning: str, lead_min: int = EVENT_LEAD_MIN) -> Optional[dt.datetime]:
+    if row["snooze_until"]:
+        return dt.datetime.fromisoformat(row["snooze_until"])
+    if row["time"]:
+        start = _at(row["date"], row["time"])
+        lead = row["remind_before"] if row["remind_before"] is not None else lead_min
+        return start - dt.timedelta(minutes=lead) if start else None
+    return _at(row["date"], morning)
+
+
+def due_reminders(con: sqlite3.Connection, now: dt.datetime, morning: str, lead_min: int = EVENT_LEAD_MIN) -> dict:
+    """Reminders whose time has come and that were not shown yet; very old ones are marked done quietly."""
+    due, missed, stale = [], [], []
+    rows = [("task", r, task_reminder(r, morning)) for r in con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL AND reminded_at IS NULL")]
+    rows += [("event", r, event_reminder(r, morning, lead_min)) for r in con.execute("SELECT * FROM plan_events WHERE reminded_at IS NULL")]
+    for kind, row, at in rows:
+        if at is None or at > now:
+            continue
+        if now - at > FORGET_AFTER:
+            stale.append((kind, row["id"]))
+            continue
+        item = {"kind": kind, "id": row["id"], "title": row["title"], "at": at.isoformat(timespec="minutes"),
+                "text": reminder_text(kind, row)}
+        (missed if now - at > MISSED_AFTER else due).append(item)
+    for kind, item_id in stale:
+        mark_reminded(con, kind, item_id, now)
+    due.sort(key=lambda i: i["at"])
+    missed.sort(key=lambda i: i["at"])
+    return {"due": due, "missed": missed}
+
+
+def reminder_text(kind: str, row) -> str:
+    if kind == "event":
+        when = f"{row['time']} Uhr" if row["time"] else "heute"
+        return f"Termin {when}" + (f" · {row['place']}" if row["place"] else "")
+    if row["due_time"]:
+        return f"Fällig um {row['due_time']} Uhr"
+    return "Heute fällig"
+
+
+def table(kind: str) -> str:
+    return {"task": "plan_tasks", "event": "plan_events"}[kind]
+
+
+def mark_reminded(con: sqlite3.Connection, kind: str, item_id: int, now: dt.datetime) -> None:
+    con.execute(f"UPDATE {table(kind)} SET reminded_at=? WHERE id=?", (now.isoformat(timespec="seconds"), item_id))
+
+
+def snooze(con: sqlite3.Connection, kind: str, item_id: int, until: dt.datetime) -> None:
+    con.execute(f"UPDATE {table(kind)} SET snooze_until=?, reminded_at=NULL WHERE id=?", (until.isoformat(timespec="minutes"), item_id))
+
+
+# formatting for chat replies ----------------------------------------------------------------------
+def say_date(day: Optional[str], clock: Optional[str], today: dt.date) -> str:
+    if not day:
+        return "ohne Datum"
+    d = dt.date.fromisoformat(day)
+    if d == today:
+        word = "heute"
+    elif d == today + dt.timedelta(days=1):
+        word = "morgen"
+    elif d == today + dt.timedelta(days=2):
+        word = "übermorgen"
+    elif today < d <= today + dt.timedelta(days=6):
+        word = WEEKDAYS[d.weekday()].capitalize()
+    else:
+        word = f"{WEEKDAYS[d.weekday()][:2].capitalize()}, {d.day}.{d.month}." + (f"{d.year}" if d.year != today.year else "")
+    return word + (f", {clock} Uhr" if clock else "")
+
+
+def best_match(rows: list, query: str, field: str = "title") -> Optional[sqlite3.Row]:
+    """The row whose title fits the words best; None when nothing fits well enough."""
+    wanted = _words(query)
+    if not wanted:
+        return None
+    best, best_score = None, 0.0
+    for row in rows:
+        have = _words(row[field])
+        if not have:
+            continue
+        hits = sum(1 for w in wanted if any(h.startswith(w[:5]) or w.startswith(h[:5]) for h in have))
+        score = hits / len(wanted) + (0.01 if row[field].lower() == query.lower() else 0)
+        if score > best_score:
+            best, best_score = row, score
+    return best if best_score >= 0.5 else None
+
+
+_STOP = {"der", "die", "das", "den", "dem", "und", "mit", "für", "von", "ein", "eine", "einen", "mein", "meine", "termin", "aufgabe"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"\w{2,}", (text or "").lower()) if w not in _STOP}
