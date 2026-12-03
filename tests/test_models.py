@@ -138,5 +138,6 @@ def test_model_fits():
 def test_detect_never_fails():
     info = hardware.detect()
     assert set(info) >= {"os", "cpu", "ram_gb", "gpus"}
-    if sys.platform != "win32":
-        assert info["ram_gb"] and info["ram_gb"] > 0
+    assert info["ram_gb"] and info["ram_gb"] > 0
+    assert info["cpu"]
+    print("detected:", info)

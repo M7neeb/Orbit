@@ -21,6 +21,8 @@ jobs:
         run: python -m ruff check .
       - name: Tests
         run: python -m pytest tests payload/Anwendung/tests -q
+      - name: Show detected hardware
+        run: python -m pytest tests/test_models.py -q -s -k detect
       - name: Build package
         run: python tools/build_release.py dist
       - uses: actions/upload-artifact@v4
