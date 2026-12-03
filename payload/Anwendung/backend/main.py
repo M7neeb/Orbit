@@ -152,13 +152,13 @@ def init_db() -> None:
             pass
 
 
-def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None) -> None:
+def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None, *, forgotten: bool = False) -> None:
     with db() as con:
         exists = con.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         if not exists:
             title = re.sub(r"\s+", " ", content).strip()[:70] or "Neuer Chat"
             con.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", (conversation_id, title, now_iso(), now_iso()))
-        con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at) VALUES(?,?,?,?,?)", (conversation_id, role, content, model, now_iso()))
+        con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten) VALUES(?,?,?,?,?,?)", (conversation_id, role, content, model, now_iso(), int(forgotten)))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now_iso(), conversation_id))
         try:
             con.execute("INSERT INTO messages_fts(conversation_id,role,content,created_at) VALUES(?,?,?,?)", (conversation_id, role, content, now_iso()))
@@ -911,11 +911,12 @@ async def chat(body: ChatRequest):
             answer = f"Zu „{what}“ hatte ich mir nichts gemerkt."
         if messages:
             answer += f"\n\n{messages} ältere Chat-Nachrichten dazu hole ich nicht mehr hervor. Ganz löschen kannst du Chats unter Gedächtnis."
-        save_message(conversation_id, "assistant", answer, model)
+        # This reply repeats what was forgotten: it must not reach the model again either.
+        save_message(conversation_id, "assistant", answer, model, forgotten=True)
         return {"conversation_id": conversation_id, "model": model, "response": answer, "forgotten": facts, "messages_hidden": messages}
 
     with db() as con:
-        rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
+        rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? AND forgotten=0 ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
     history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
     system = {
         "role": "system",

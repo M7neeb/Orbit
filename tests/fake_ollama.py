@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "prompts": [], "embed_missing": False, "embeds": 0, "pulls": []}
+         "facts": [], "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": []}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -78,6 +78,8 @@ async def chat(body: dict):
     prefix = "Antwort auf: "
     system = body["messages"][0]["content"] if body["messages"][0]["role"] == "system" else ""
     state["prompts"].append(system)
+    if body.get("format") != "json":
+        state["last_messages"] = [m["content"] for m in body["messages"]]
     if body.get("format") == "json" and "ORBIT-Langzeitgedächtnis" in system:
         await asyncio.sleep(state["dev_delay"])
         prefix, last = "", json.dumps({"fakten": state["facts"]})

@@ -193,3 +193,17 @@ def test_backups(orbit, tmp_path):
         assert api("/api/backup/now", {})[0] == 500
         assert api("/api/backup")[1]["folders"][0]["error"]
         assert api("/api/health")[1]["app"] == "online"
+
+
+def test_forgetting_in_the_same_chat_also_drops_it_from_the_recent_messages(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        api("/api/chat", {"message": "Merk dir, dass ich Espresso liebe.", "conversation_id": "main"})
+        api("/api/chat", {"message": "Wie geht es dir?", "conversation_id": "main"})
+        assert any("Espresso" in m for m in orbit.fake()["last_messages"])
+        api("/api/chat", {"message": "Vergiss, dass ich Espresso liebe.", "conversation_id": "main"})
+        api("/api/chat", {"message": "Was trinke ich gern?", "conversation_id": "main"})
+        sent = orbit.fake()["last_messages"]
+        assert not any("Espresso" in m for m in sent), sent
+        assert "Wie geht es dir?" in sent, "the rest of the chat is still there"
+        history = api("/api/history?conversation_id=main")[1]["messages"]
+        assert any("Espresso" in m["content"] for m in history), "the chat itself still shows what was said"
