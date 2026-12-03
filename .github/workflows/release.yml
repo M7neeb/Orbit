@@ -104,7 +104,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(tr -d '\r\n' < VERSION)
-          gh release create "v$v" assets/* --target "$GITHUB_SHA" --title "ORBIT $v" --generate-notes
+          gh release create "v$v" assets/* --target "$GITHUB_SHA" --title "ORBIT $v" --generate-notes \
+            --notes "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). [Code signing policy](https://github.com/M7neeb/Orbit#code-signing-policy) · [Privacy](https://github.com/M7neeb/Orbit#privacy)"
 
   update-from-previous:
     needs: publish
