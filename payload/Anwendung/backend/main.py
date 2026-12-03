@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
+from . import memory as mem
 from .workshop import Workshop
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ DEFAULT_SETTINGS = {
     "app_name": "ORBIT", "ollama_url": OLLAMA_URL, "default_model": None, "advanced_model": None,
     "max_loaded_models": 1, "max_parallel_inference": 1, "num_ctx": "auto", "num_predict_chat": 4096,
     "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
-    "auto_update": True,
+    "auto_update": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
 }
 
 
@@ -144,6 +145,7 @@ def init_db() -> None:
         for table, column, kind in (("dev_runs", "started_by", "TEXT"), ("dev_cycles", "commit_hash", "TEXT"), ("dev_cycles", "pushed", "INTEGER NOT NULL DEFAULT 0")):
             if column not in {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        mem.init(con)
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -179,9 +181,15 @@ async def installed_models() -> list[dict]:
     return data.get("models", [])
 
 
+def is_embed_model(name: str) -> bool:
+    wanted = str(settings.get("embed_model") or mem.EMBED_MODEL).split(":")[0]
+    return str(name).split(":")[0] == wanted
+
+
 async def loaded_models() -> list[dict]:
     data = await ollama_get("/api/ps")
-    return data.get("models", [])
+    # The embedding model runs on the processor next to the chat model and never competes for VRAM.
+    return [m for m in data.get("models", []) if not is_embed_model(m.get("name", ""))]
 
 
 async def assert_single_model(model: str) -> None:
@@ -258,7 +266,7 @@ async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_b
     model = model or settings.get("default_model")
     if not model:
         raise HTTPException(status_code=400, detail="Kein Standardmodell ausgewählt. Bitte zuerst im Modellbereich ein lokales Modell setzen.")
-    if fail_if_busy and MODEL_LOCK.locked():
+    if fail_if_busy and MODEL_LOCK.locked() and not MEMORY["learning"]:
         raise HTTPException(status_code=423, detail="Das Modell wird gerade von der Selbstentwicklung benutzt. Bitte erst stoppen (Dashboard oder /api/dev/stop) oder warten.")
     async with MODEL_LOCK:
         await ensure_model(model)
@@ -339,6 +347,7 @@ async def startup() -> None:
     if resume:
         spawn_dev_task(str(resume['id']))
     SCHEDULER["task"] = asyncio.create_task(idle_scheduler())
+    spawn_background(index_memory())
 
 
 OTHER_TASKS: set[asyncio.Task] = set()
@@ -661,6 +670,205 @@ async def idle_scheduler() -> None:
             await scheduler_step()
         except Exception as exc:  # the scheduler must keep running
             log(f"Ruhezeit-Pruefung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        try:
+            await backup_step()
+        except Exception as exc:
+            log(f"Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+
+# memory -------------------------------------------------------------------------------------------
+MEMORY = {"embed_ok": None, "checked": 0.0, "learning": False, "pull": None, "index_lock": None}
+BACKUP = {"errors": {}, "retry_at": 0.0, "running": False}
+
+
+def embed_model() -> str:
+    return str(settings.get("embed_model") or mem.EMBED_MODEL)
+
+
+async def embed(texts: list[str]) -> Optional[list[list[float]]]:
+    """Vectors for the texts, or None when the embedding model is not there (word matching then)."""
+    if not texts:
+        return []
+    if MEMORY["embed_ok"] is False and time.monotonic() - MEMORY["checked"] < 60:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
+            response = await client.post(f"{OLLAMA_URL}/api/embed", json={
+                "model": embed_model(), "input": texts, "keep_alive": "10m", "options": {"num_gpu": 0}})
+        if response.status_code >= 400:
+            raise RuntimeError(f"HTTP {response.status_code}: {response.text[:200]}")
+        vectors = response.json().get("embeddings") or []
+        if len(vectors) != len(texts):
+            raise RuntimeError(f"{len(vectors)} Vektoren für {len(texts)} Texte")
+    except Exception as exc:
+        if MEMORY["embed_ok"] is not False:
+            log(f"Bedeutungssuche nicht verfügbar ({embed_model()}): {type(exc).__name__}: {exc}")
+        MEMORY.update(embed_ok=False, checked=time.monotonic())
+        return None
+    MEMORY["embed_ok"] = True
+    return vectors
+
+
+async def embed_one(text: str) -> Optional[list[float]]:
+    vectors = await embed([text])
+    return vectors[0] if vectors else None
+
+
+def scored_memories(con, query: str, vector: Optional[list[float]]) -> list[tuple[float, sqlite3.Row]]:
+    rows = con.execute("SELECT id,text,source,conversation_id,created_at,updated_at,vector,vector_model FROM memories ORDER BY updated_at DESC").fetchall()
+    model = embed_model()
+    return [(mem.score(query, r["text"], vector, r["vector"] if r["vector_model"] == model else None), r) for r in rows]
+
+
+async def store_fact(text: str, source: str, conversation_id: Optional[str] = None) -> dict:
+    text = re.sub(r"\s+", " ", text).strip()[:500]
+    vector = await embed_one(text)
+    blob = mem.pack(vector) if vector is not None else None
+    with db() as con:
+        same = None
+        if vector is not None:
+            best = max(scored_memories(con, text, vector), key=lambda pair: pair[0], default=None)
+            if best and best[1]["vector"] and best[0] >= mem.SAME_FACT:
+                same = best[1]["id"]
+        if same is None:
+            row = con.execute("SELECT id FROM memories WHERE lower(text)=lower(?)", (text,)).fetchone()
+            same = row["id"] if row else None
+        if same is not None:
+            # The newer wording wins: "Klausur am 12." followed by "Klausur auf den 14. verschoben".
+            con.execute("UPDATE memories SET text=?,updated_at=?,vector=?,vector_model=? WHERE id=?",
+                        (text, now_iso(), blob, embed_model() if blob else None, same))
+            return {"id": same, "text": text, "updated": True}
+        cur = con.execute("INSERT INTO memories(text,source,conversation_id,created_at,updated_at,vector,vector_model) VALUES(?,?,?,?,?,?,?)",
+                          (text, source, conversation_id, now_iso(), now_iso(), blob, embed_model() if blob else None))
+        return {"id": cur.lastrowid, "text": text, "updated": False}
+
+
+def scored_messages(con, query: str, vector: Optional[list[float]], *, exclude: Optional[str] = None) -> list[tuple[float, sqlite3.Row]]:
+    """Old chat messages ranked by meaning (needs vectors) or, without vectors, by words."""
+    if vector is not None:
+        rows = con.execute("SELECT m.id,m.conversation_id,m.role,m.content,m.created_at,v.vector FROM message_vectors v "
+                           "JOIN messages m ON m.id=v.message_id WHERE m.forgotten=0 AND v.vector_model=? AND m.conversation_id IS NOT ?",
+                           (embed_model(), exclude)).fetchall()
+        return list(zip(mem.similarities(vector, [r["vector"] for r in rows]), rows))
+    rows = con.execute("SELECT id,conversation_id,role,content,created_at FROM messages WHERE forgotten=0 AND conversation_id IS NOT ? "
+                       "ORDER BY id DESC LIMIT 5000", (exclude,)).fetchall()
+    return [(mem.word_score(query, r["content"]), r) for r in rows]
+
+
+async def recall(message: str, conversation_id: str) -> str:
+    """What ORBIT knows that fits this message, as text for the system prompt."""
+    vector = await embed_one(message)
+    with db() as con:
+        facts = scored_memories(con, message, vector)
+        if len(facts) > mem.ALL_FACTS_UP_TO:
+            facts = sorted((f for f in facts if f[0] >= mem.FACT_MATCH), key=lambda f: f[0], reverse=True)[:12]
+        old = []
+        if vector is not None:
+            old = sorted((m for m in scored_messages(con, message, vector, exclude=conversation_id) if m[0] >= mem.MESSAGE_MATCH),
+                         key=lambda m: m[0], reverse=True)[:3]
+    parts = []
+    if facts:
+        parts.append("Was du über den Nutzer weißt (aus früheren Gesprächen, nutze es nur, wenn es passt):\n"
+                     + "\n".join(f"- {r['text']}" for _, r in facts))
+    if old:
+        who = {"user": "Nutzer", "assistant": "ORBIT"}
+        parts.append("Passende Stellen aus früheren Chats:\n"
+                     + "\n".join(f"- [{r['created_at'][:10]}] {who.get(r['role'], r['role'])}: {r['content'][:400]}" for _, r in old))
+    return "\n\n".join(parts)
+
+
+async def forget(what: str) -> tuple[list[str], int]:
+    """Delete matching facts and keep matching chat messages from coming back. Returns (facts, messages)."""
+    vector = await embed_one(what)
+    with db() as con:
+        # Meaning catches other wordings; all words present catches the rest. Forgetting too much beats too little.
+        model = embed_model()
+        gone = [r for _, r in scored_memories(con, what, None) if mem.word_score(what, r["text"]) == 1.0
+                or (vector is not None and r["vector"] and r["vector_model"] == model
+                    and mem.similarities(vector, [r["vector"]])[0] >= mem.FORGET_MATCH)]
+        con.executemany("DELETE FROM memories WHERE id=?", [(r["id"],) for r in gone])
+        hits = {r["id"] for s, r in scored_messages(con, what, None) if s == 1.0}
+        if vector is not None:
+            hits |= {r["id"] for s, r in scored_messages(con, what, vector) if s >= mem.FORGET_MATCH}
+        con.executemany("UPDATE messages SET forgotten=1 WHERE id=?", [(i,) for i in hits])
+        con.executemany("DELETE FROM message_vectors WHERE message_id=?", [(i,) for i in hits])
+    return [r["text"] for r in gone], len(hits)
+
+
+async def learn(conversation_id: str, user_text: str, answer: str) -> None:
+    """After an answer: let the model pick out what is worth keeping."""
+    MEMORY["learning"] = True
+    try:
+        reply = await ask_ollama([{"role": "system", "content": mem.LEARN_PROMPT},
+                                  {"role": "user", "content": f"Nutzer: {user_text[:3000]}\n\nORBIT: {answer[:2000]}"}],
+                                 json_mode=True, fail_if_busy=True)
+    except HTTPException as exc:
+        log(f"Gedächtnis: nichts gelernt ({exc.detail})")
+        return
+    finally:
+        MEMORY["learning"] = False
+    for fact in mem.parse_facts(reply):
+        await store_fact(fact, "auto", conversation_id)
+    spawn_background(index_memory())
+
+
+async def index_memory() -> None:
+    """Give old messages and facts their vectors, a few hundred at a time."""
+    lock = MEMORY["index_lock"] = MEMORY["index_lock"] or asyncio.Lock()
+    if lock.locked():
+        return
+    async with lock:
+        model = embed_model()
+        for _ in range(16):
+            with db() as con:
+                rows = con.execute("SELECT m.id,m.content FROM messages m LEFT JOIN message_vectors v ON v.message_id=m.id "
+                                   "WHERE m.forgotten=0 AND (v.message_id IS NULL OR v.vector_model!=?) ORDER BY m.id DESC LIMIT 32", (model,)).fetchall()
+                facts = con.execute("SELECT id,text FROM memories WHERE vector IS NULL OR vector_model IS NOT ? LIMIT 32", (model,)).fetchall()
+            if not rows and not facts:
+                return
+            vectors = await embed([r["content"][:2000] for r in rows] + [f["text"] for f in facts])
+            if vectors is None:
+                return
+            with db() as con:
+                con.executemany("INSERT OR REPLACE INTO message_vectors(message_id,vector,vector_model) VALUES(?,?,?)",
+                                [(r["id"], mem.pack(v), model) for r, v in zip(rows, vectors)])
+                con.executemany("UPDATE memories SET vector=?,vector_model=? WHERE id=?",
+                                [(mem.pack(v), model, f["id"]) for f, v in zip(facts, vectors[len(rows):])])
+            await asyncio.sleep(0)
+
+
+def backup_folders() -> list[str]:
+    return [f for f in (settings.get("backup_dir"), settings.get("backup_cloud_dir")) if f]
+
+
+async def backup_step(force: bool = False) -> list[str]:
+    """Once a day into every backup folder; a folder that failed (drive unplugged) is tried again hourly."""
+    if BACKUP["running"] or (not force and time.monotonic() < BACKUP["retry_at"]):
+        return []
+    today = datetime.now().date().isoformat()
+    done = settings.setdefault("last_backups", {})
+    due = [f for f in backup_folders() if force or done.get(f) != today]
+    if not due:
+        return []
+    BACKUP["running"] = True
+    written = []
+    try:
+        for folder in due:
+            try:
+                target = await asyncio.to_thread(mem.backup, DB_PATH, Path(folder))
+            except Exception as exc:
+                BACKUP["errors"][folder] = f"{type(exc).__name__}: {exc}"[:300]
+                continue
+            BACKUP["errors"].pop(folder, None)
+            done[folder] = today
+            written.append(str(target))
+    finally:
+        BACKUP["running"] = False
+    BACKUP["retry_at"] = time.monotonic() + 3600 if BACKUP["errors"] else 0.0
+    save_settings()
+    if written:
+        log(f"Sicherung geschrieben: {', '.join(written)}")
+    return written
 
 
 @app.post("/api/chat")
@@ -686,6 +894,26 @@ async def chat(body: ChatRequest):
         save_message(conversation_id, "assistant", answer, model)
         return {"conversation_id": conversation_id, "model": model, "response": answer, "self_development_started": True, "run_id": run_id}
 
+    what = mem.remember_command(body.message)
+    if what:
+        fact = await store_fact(what, "user", conversation_id)
+        answer = f"{'Aktualisiert' if fact['updated'] else 'Gemerkt'}: {fact['text']}"
+        save_message(conversation_id, "assistant", answer, model)
+        spawn_background(index_memory())
+        return {"conversation_id": conversation_id, "model": model, "response": answer, "memory": fact}
+    what = mem.forget_command(body.message)
+    if what:
+        facts, messages = await forget(what)
+        lines = [f"- {f}" for f in facts]
+        if facts:
+            answer = "Vergessen:\n" + "\n".join(lines)
+        else:
+            answer = f"Zu „{what}“ hatte ich mir nichts gemerkt."
+        if messages:
+            answer += f"\n\n{messages} ältere Chat-Nachrichten dazu hole ich nicht mehr hervor. Ganz löschen kannst du Chats unter Gedächtnis."
+        save_message(conversation_id, "assistant", answer, model)
+        return {"conversation_id": conversation_id, "model": model, "response": answer, "forgotten": facts, "messages_hidden": messages}
+
     with db() as con:
         rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
     history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
@@ -701,8 +929,15 @@ async def chat(body: ChatRequest):
     if idle_run_active():
         # The user is back: work done at night must never make them wait.
         await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+    known = await recall(body.message, conversation_id)
+    if known:
+        system["content"] += "\n\n" + known
     answer = await ask_ollama([system, *history], fail_if_busy=True)
     save_message(conversation_id, "assistant", answer, model)
+    if settings.get("memory_auto", True):
+        spawn_background(learn(conversation_id, body.message, answer))
+    else:
+        spawn_background(index_memory())
     return {"conversation_id": conversation_id, "model": model, "response": answer}
 
 
@@ -721,17 +956,183 @@ async def conversations():
     return {"conversations": [dict(r) for r in rows]}
 
 
+def memory_public(row) -> dict:
+    return {k: row[k] for k in ("id", "text", "source", "conversation_id", "created_at", "updated_at")}
+
+
+@app.get("/api/memory")
+async def memory_list():
+    with db() as con:
+        rows = con.execute("SELECT id,text,source,conversation_id,created_at,updated_at FROM memories ORDER BY updated_at DESC").fetchall()
+        hidden = con.execute("SELECT COUNT(*) FROM messages WHERE forgotten=1").fetchone()[0]
+        missing = con.execute("SELECT COUNT(*) FROM messages m LEFT JOIN message_vectors v ON v.message_id=m.id "
+                              "WHERE m.forgotten=0 AND (v.message_id IS NULL OR v.vector_model!=?)", (embed_model(),)).fetchone()[0]
+    if MEMORY["embed_ok"] is None:
+        await embed(["ORBIT"])
+    return {"memories": [memory_public(r) for r in rows], "auto": bool(settings.get("memory_auto", True)),
+            "meaning_search": bool(MEMORY["embed_ok"]), "embed_model": embed_model(), "setup": MEMORY["pull"],
+            "messages_hidden": hidden, "messages_waiting": missing}
+
+
+class MemoryText(BaseModel):
+    text: str = Field(min_length=2, max_length=500)
+
+
+@app.post("/api/memory")
+async def memory_add(body: MemoryText):
+    return await store_fact(body.text, "user")
+
+
+@app.put("/api/memory/{memory_id}")
+async def memory_edit(memory_id: int, body: MemoryText):
+    text = re.sub(r"\s+", " ", body.text).strip()
+    vector = await embed_one(text)
+    with db() as con:
+        cur = con.execute("UPDATE memories SET text=?,updated_at=?,vector=?,vector_model=? WHERE id=?",
+                          (text, now_iso(), mem.pack(vector) if vector else None, embed_model() if vector else None, memory_id))
+        if not cur.rowcount:
+            raise HTTPException(status_code=404, detail="Diesen Eintrag gibt es nicht mehr.")
+    return {"id": memory_id, "text": text}
+
+
+@app.delete("/api/memory/{memory_id}")
+async def memory_delete(memory_id: int):
+    with db() as con:
+        if not con.execute("DELETE FROM memories WHERE id=?", (memory_id,)).rowcount:
+            raise HTTPException(status_code=404, detail="Diesen Eintrag gibt es nicht mehr.")
+    return {"ok": True}
+
+
+class ForgetAll(BaseModel):
+    confirm: str
+
+
+@app.post("/api/memory/forget-all")
+async def memory_forget_all(body: ForgetAll):
+    if body.confirm.strip().upper() != "ALLES LÖSCHEN":
+        raise HTTPException(status_code=400, detail="Zur Sicherheit bitte ALLES LÖSCHEN eintippen.")
+    with db() as con:
+        count = con.execute("DELETE FROM memories").rowcount
+    log(f"Gedächtnis geleert ({count} Einträge)")
+    return {"ok": True, "deleted": count}
+
+
+class MemorySettings(BaseModel):
+    auto: bool
+
+
+@app.post("/api/settings/memory")
+async def memory_settings(body: MemorySettings):
+    settings["memory_auto"] = body.auto
+    save_settings()
+    return {"ok": True, "auto": body.auto}
+
+
 @app.get("/api/memory/search")
 async def memory_search(q: str = ""):
     q = q.strip()
     if not q:
-        return {"results": []}
+        return {"memories": [], "messages": [], "mode": "none"}
+    vector = await embed_one(q)
+    floor = mem.FACT_MATCH if vector is not None else 0.5
     with db() as con:
+        facts = sorted((f for f in scored_memories(con, q, vector) if f[0] >= floor), key=lambda f: f[0], reverse=True)[:20]
+        messages = sorted((m for m in scored_messages(con, q, vector) if m[0] >= (0.45 if vector is not None else 0.5)),
+                          key=lambda m: m[0], reverse=True)[:30]
+    return {"mode": "meaning" if vector is not None else "words",
+            "memories": [{**memory_public(r), "score": round(sc, 3)} for sc, r in facts],
+            "messages": [{"conversation_id": r["conversation_id"], "role": r["role"], "content": r["content"][:600],
+                          "created_at": r["created_at"], "score": round(sc, 3)} for sc, r in messages]}
+
+
+async def pull_embed_model() -> None:
+    MEMORY["pull"] = "running"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0)) as client:
+            response = await client.post(f"{OLLAMA_URL}/api/pull", json={"model": embed_model(), "stream": False})
+        if response.status_code >= 400:
+            raise RuntimeError(f"HTTP {response.status_code}: {response.text[:200]}")
+    except Exception as exc:
+        MEMORY["pull"] = f"Fehler: {type(exc).__name__}: {exc}"[:300]
+        return
+    MEMORY.update(pull="done", embed_ok=None)
+    log(f"Bedeutungssuche eingerichtet ({embed_model()})")
+    await index_memory()
+
+
+@app.post("/api/memory/setup")
+async def memory_setup():
+    if MEMORY["pull"] != "running":
+        spawn_background(pull_embed_model())
+    return {"ok": True, "setup": "running"}
+
+
+@app.delete("/api/conversations/{conversation_id}")
+async def conversation_delete(conversation_id: str):
+    with db() as con:
+        ids = [r["id"] for r in con.execute("SELECT id FROM messages WHERE conversation_id=?", (conversation_id,))]
+        if not ids and not con.execute("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Diesen Chat gibt es nicht.")
+        con.executemany("DELETE FROM message_vectors WHERE message_id=?", [(i,) for i in ids])
         try:
-            rows = con.execute("SELECT conversation_id,role,content,created_at FROM messages_fts WHERE messages_fts MATCH ? ORDER BY rowid DESC LIMIT 50", (q,)).fetchall()
+            con.execute("DELETE FROM messages_fts WHERE conversation_id=?", (conversation_id,))
         except sqlite3.OperationalError:
-            rows = con.execute("SELECT conversation_id,role,content,created_at FROM messages WHERE content LIKE ? ORDER BY id DESC LIMIT 50", (f"%{q}%",)).fetchall()
-    return {"results": [dict(r) for r in rows]}
+            pass
+        con.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
+        con.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+        # Facts learned in that chat stay: they are listed (and deletable) on their own.
+        con.execute("UPDATE memories SET conversation_id=NULL WHERE conversation_id=?", (conversation_id,))
+    return {"ok": True, "deleted_messages": len(ids)}
+
+
+@app.get("/api/backup")
+async def backup_status():
+    folders = [{"path": f, "last": settings.get("last_backups", {}).get(f), "error": BACKUP["errors"].get(f),
+                "files": mem.backups(Path(f))} for f in backup_folders()]
+    return {"backup_dir": settings.get("backup_dir"), "backup_cloud_dir": settings.get("backup_cloud_dir"), "folders": folders}
+
+
+class BackupSettings(BaseModel):
+    backup_dir: Optional[str] = None
+    backup_cloud_dir: Optional[str] = None
+
+
+def check_backup_folder(raw: Optional[str]) -> Optional[str]:
+    if not raw or not raw.strip():
+        return None
+    folder = Path(os.path.expandvars(raw.strip().strip('"'))).expanduser()
+    if not folder.is_absolute():
+        raise HTTPException(status_code=400, detail=f"Bitte den ganzen Pfad angeben, z. B. D:\\ORBIT-Sicherung (nicht „{raw}“).")
+    try:
+        inside = folder.resolve().is_relative_to(ROOT.resolve())
+    except OSError:
+        inside = False
+    if inside:
+        raise HTTPException(status_code=400, detail="Die Sicherung muss außerhalb des ORBIT-Ordners liegen, am besten auf einem anderen Laufwerk.")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail=f"Der Ordner {folder} lässt sich nicht anlegen: {exc}")
+    return str(folder)
+
+
+@app.post("/api/settings/backup")
+async def backup_settings(body: BackupSettings):
+    settings["backup_dir"] = check_backup_folder(body.backup_dir)
+    settings["backup_cloud_dir"] = check_backup_folder(body.backup_cloud_dir)
+    save_settings()
+    written = await backup_step()
+    return {"ok": True, "backup_dir": settings["backup_dir"], "backup_cloud_dir": settings["backup_cloud_dir"], "written": written}
+
+
+@app.post("/api/backup/now")
+async def backup_now():
+    if not backup_folders():
+        raise HTTPException(status_code=400, detail="Zuerst einen Ordner für die Sicherung wählen.")
+    written = await backup_step(force=True)
+    if not written:
+        raise HTTPException(status_code=500, detail="Sicherung fehlgeschlagen: " + "; ".join(BACKUP["errors"].values()))
+    return {"ok": True, "written": written}
 
 
 @app.get("/api/projects")
