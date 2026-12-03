@@ -1,0 +1,81 @@
+ORBIT 0.3.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+====================================================================
+
+NEU IN 0.3.0 (Fehlerbehebung)
+- Ollama-Aufruf mit Streaming, festem Kontext (num_ctx 16384) und Laengenbegrenzung; Fehlermeldungen nennen jetzt den genauen Fehlertyp.
+- "Stopp" bricht auch eine laufende Modellanfrage sofort ab.
+- Ollama-/Modellfehler pausieren die Entwicklung sofort (Status paused_model_error) statt Zyklen als "abgelehnt" zu verbrauchen.
+- Nach Beenden/Absturz setzt ORBIT die Entwicklung NICHT mehr von selbst fort. Nur nach einem von ORBIT selbst ausgeloesten, geprueften Backend-Neustart.
+- Genau ein Testschritt: POST /api/dev/start mit {"steps": 1} (ueber http://127.0.0.1:8765/docs).
+- Selbsttest: http://127.0.0.1:8765/api/ollama/test ; Protokoll: Protokolle\orbit.log
+- Nur kurze, eindeutige Chat-Befehle starten die Selbstentwicklung (nicht jeder Satz mit "weiterentwickeln").
+- Der Chat meldet "Modell belegt", solange die Selbstentwicklung das Modell benutzt.
+
+INSTALLATION
+1. ZIP vollständig entpacken.
+2. INSTALL-ORBIT.bat doppelklicken.
+3. Installationspfad auf der ORBIT-SSD auswählen (Standard ist D:\ORBIT, falls D: vorhanden ist).
+4. Python 3.10+ wird erkannt; fehlt es, versucht der Installer Python 3.12 per WinGet zu installieren. Der Installer erstellt eine eigene virtuelle Umgebung. WinGet und eine Internetverbindung sind nötig, wenn Abhängigkeiten fehlen.
+5. Der Installer versucht, Python 3.12 und Ollama bei Bedarf mit WinGet zu installieren. Wenn Ollama erreichbar ist, das tatsächlich installierte Standardmodell auswählen. Ein Modell muss bereits in Ollama vorhanden sein; Modellgewichte werden nicht automatisch heruntergeladen.
+6. Nach erfolgreicher Prüfung Start_ORBIT.bat starten.
+7. Browser: http://127.0.0.1:8765
+
+DER ERSTE BEFEHL
+Im ORBIT-Chat genau schreiben:
+    Entwickle dich selbst.
+
+ORBIT startet dann den lokalen Selbstentwicklungs-Controller. Der Controller verwendet dasselbe konfigurierte Modell wie der Chat. Alle Inferenzanfragen teilen sich einen zentralen Lock; ORBIT lässt maximal ein Modell gleichzeitig zu.
+
+WAS DIESE VERSION TATSÄCHLICH ENTHÄLT
+- Lokales FastAPI-Backend, nur an 127.0.0.1 gebunden
+- Integriertes Dashboard auf Basis deiner mitgelieferten HTML-Designvorlage
+- Echter Chat mit lokaler Ollama-Anbindung
+- SQLite-Chatdatenbank und einfache Volltextsuche
+- Erkennung installierter / geladener Ollama-Modelle
+- Ein-Modell- und Ein-Inferenzauftrag-Regel innerhalb von ORBIT
+- Projektordner und Checkpoint-Grundstruktur
+- Kontinuierlicher Selbstentwicklungs-Loop: 30 Zyklen sind nur ein Checkpoint; ORBIT setzt automatisch im selben Lauf fort
+- Separates Staging pro Zyklus, Pfad-Allowlist, Patch-Prüfung, Python-Syntaxprüfung und Schutzprüfung
+- Backup vor jeder Übernahme; abgelehnte Änderungen werden nicht übernommen
+- Automatischer Backend-Neustart und Fortsetzung nach übernommenen Python-Codeänderungen (nicht nach manuellem Beenden)
+- Entwicklungsprotokoll und Stop-Funktion
+
+WICHTIGE GRENZEN
+- Das ist ein funktionsfähiger Startkern, aber noch nicht die vollständig fertige ORBIT-Vision.
+- Die Selbstentwicklung kann Code verbessern, sie kann aber nicht garantieren, dass ein lokales Modell jede komplexe Funktion korrekt entwickelt. Ein Syntax-/Sicherheitscheck beweist keine fachliche Vollständigkeit.
+- Nach jeweils 30 Zyklen wird ein Checkpoint geschrieben und derselbe Lauf automatisch fortgesetzt. Nach drei aufeinanderfolgenden abgelehnten Änderungen pausiert ORBIT als Schutzmaßnahme; dann ist ein neuer Startbefehl nötig.
+- Die Selbstentwicklung darf Anwendung/frontend, Anwendung/docs und Backend-Erweiterungen unter Anwendung/backend/extensions ändern. Der zentrale Modellmanager (main.py), der Selbstentwicklungs-Controller, Installer, Konfiguration und Modellgewichte sind gesperrt.
+- Die Staging-Prüfung führt generierten Code nicht aus. Übernommene Backend-Erweiterungen werden beim Neustart im ORBIT-Prozess geladen. Die AST-Allowlist sperrt Datei-/Systemzugriffe und nicht freigegebene Imports, ist aber keine vollständige Betriebssystem-Sandbox. Fachliche Integrationstests müssen in späteren Ausbaustufen erweitert werden.
+- Die Ein-Modell-Regel gilt für alle ORBIT-Aufträge. Fremde Programme, die Ollama direkt benutzen, liegen außerhalb der ORBIT-Sperre. ORBIT bricht ab, wenn es ein fremdes oder mehrere geladene Modelle erkennt.
+- Ein automatischer Wechsel zu einem stärkeren Zusatzmodell ist noch nicht freigegeben. Bis dafür ein geprüfter Unload-/Load-Prozess existiert, bleibt das ausgewählte Standardmodell aktiv.
+- Kalender, Mail, Wetter, Karten und PC-Steuerung aus dem Design sind noch nicht vollständig mit echten Diensten verbunden; einige Kacheln sind weiterhin Platzhalter.
+- Sprachsteuerung, vollständiger PC-Agent, mehrere spezialisierte Agenten und eine eigene Inferenz-Laufzeit sind spätere Entwicklungsziele.
+- Ollama und Modellgewichte bleiben zunächst externe lokale Laufzeit/Modelldateien. ORBIT löscht, verschiebt oder lädt keine Modelle automatisch herunter.
+
+ORDNER
+Anwendung\backend\main.py                 Backend und zentrale Modell-Sperre
+Anwendung\backend\self_development.py     Geschützter Selbstentwicklungs-Controller
+Anwendung\frontend\index.html             Aktives Dashboard
+Anwendung\frontend\ORBIT_Originalvorlage.html  Unveränderte Designvorlage
+Anwendung\config\settings.json            Installationskonfiguration
+Chats_und_Gedaechtnis\Datenbank\orbit.db  Lokale Datenbank
+Zwischenspeicher\Selbstentwicklung         Staging und Zwischenstände
+Backups_und_Versionen\Selbstentwicklung   Sicherungskopien vor Übernahme
+Projekte_Fertig                            Nur vollständig geprüfte Projekte
+
+STEUERUNG
+Start:      Start_ORBIT.bat
+Stop:       Stop_ORBIT.bat
+Diagnose:   Diagnose_ORBIT.bat
+Weiter:     Im Chat „Weiterentwickeln“ schreiben
+Stoppen:    Im Dashboard „Stoppen“ drücken
+Rollback:   Rollback_ORBIT_LastChange.bat (setzt den letzten übernommenen Zyklus zurück)
+
+KONFIGURATION
+Ollama-URL: http://127.0.0.1:11434
+ORBIT-URL:  http://127.0.0.1:8765
+Konfiguration: Anwendung\config\settings.json
+
+
+WICHTIG ZUR SELBSTENTWICKLUNG
+Die autonome Schleife ist vorbereitet und startet mit dem Befehl „Entwickle dich selbst“. Nach einem manuellen Beenden oder Absturz muss sie mit „Entwickle dich selbst“ bzw. /api/dev/start neu gestartet werden. Die eingebauten Prüfungen sind derzeit vor allem statische Code-/Syntax- und Pfadprüfungen. Sie sind kein vollwertiger Windows-Sandbox-Schutz und kein Ersatz für fachliche Integrationstests. Deshalb dürfen keine fremden Dateien oder Systembereiche geändert werden; die Steuerungsdatei der Selbstentwicklung ist gesperrt. Verwende ORBIT zunächst nur in einem eigenen Benutzerkonto bzw. mit einer separaten Sicherung.

@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import ast
+import os
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(os.environ.get("ORBIT_TEST_ROOT", Path(__file__).resolve().parents[2]))
+APP = ROOT / "Anwendung"
+
+
+class StaticHTMLParser(HTMLParser):
+    pass
+
+
+class OrbitStaticTests(unittest.TestCase):
+    def test_backend_python_files_parse(self):
+        files = list((APP / "backend").rglob("*.py"))
+        self.assertGreaterEqual(len(files), 2)
+        for path in files:
+            ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+
+    def test_core_single_model_guard_is_present(self):
+        source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
+        for marker in ("MODEL_LOCK", "assert_single_model", "max_loaded_models", "/api/chat", "/api/dev/start"):
+            self.assertIn(marker, source)
+
+    def test_frontend_is_original_design_based_and_connected(self):
+        html = (APP / "frontend" / "index.html").read_text(encoding="utf-8-sig")
+        parser = StaticHTMLParser()
+        parser.feed(html)
+        self.assertIn("ORBIT", html)
+        self.assertIn("/api/chat", html)
+        self.assertIn("/api/dev/status", html)
+        self.assertTrue((APP / "frontend" / "ORBIT_Originalvorlage.html").exists())
+
+    def test_development_controller_is_separate_and_present(self):
+        controller = APP / "backend" / "self_development.py"
+        self.assertTrue(controller.exists())
+        source = controller.read_text(encoding="utf-8-sig")
+        self.assertIn("_static_tests", source)
+        self.assertIn("_commit_changes", source)
+        self.assertIn("self_development.py", source)
+
+
+    def test_dashboard_inline_javascript_has_no_raw_newlines_in_single_quoted_join(self):
+        html = (APP / "frontend" / "index.html").read_text(encoding="utf-8-sig")
+        self.assertNotIn(".join('\n\n')", html)  # Python interprets escaped newlines; the HTML must use JS escape sequences.
+        self.assertIn(".join('\\n\\n')", html)
+
+    def test_development_resumes_after_restart_and_cycle_checkpoint(self):
+        source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
+        self.assertIn("paused_after_restart", source)
+        self.assertIn("if resume:", source)
+        self.assertIn("if result.get(\"status\") == \"paused_cycle_limit\"", source)
+
+    def test_v030_stability_markers(self):
+        source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
+        for marker in ("_stream_chat", "num_ctx", "num_predict", "task.cancel()", "/api/ollama/test", "type(exc).__name__", "'restarting'", ".py.defekt"):
+            self.assertIn(marker, source)
+        self.assertNotIn("timeout=httpx.Timeout(900.0", source)
+
+    def test_self_development_controller_is_not_an_allowed_target(self):
+        import sys
+        sys.path.insert(0, str(APP))
+        try:
+            from backend.self_development import _allowed_target
+            with self.assertRaises(ValueError):
+                _allowed_target(APP, "Anwendung/backend/self_development.py")
+            with self.assertRaises(ValueError):
+                _allowed_target(APP, "Anwendung/backend/main.py")
+            self.assertEqual(_allowed_target(APP, "Anwendung/backend/extensions/new_feature.py").suffix, ".py")
+            from backend.self_development import _check_python_policy
+            import tempfile
+            with tempfile.TemporaryDirectory() as td:
+                source = Path(td) / "unsafe.py"
+                source.write_text("import os\nos.remove('important.txt')", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    _check_python_policy(source)
+        finally:
+            sys.path.pop(0)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

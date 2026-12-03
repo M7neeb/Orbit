@@ -1,0 +1,27 @@
+ORBIT 0.3.0 - ERSTE SCHRITTE (kurz)
+===================================
+
+A) Du hast ORBIT 0.2.0 schon installiert (empfohlen, behaelt alles)
+ 1. Stop_ORBIT.bat ausfuehren, ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
+ 2. ZIP komplett entpacken, UPDATE-ORBIT.bat doppelklicken.
+ 3. Den Ordner deiner Installation eingeben (z. B. D:\ORBIT). Warten, bis "Update fertig" steht.
+ 4. Start_ORBIT.bat ausfuehren.
+
+B) Neuinstallation: INSTALL-ORBIT.bat in einen NEUEN, LEEREN Ordner.
+
+TEST 1 - Spricht ORBIT mit Ollama?
+ Browser: http://127.0.0.1:8765/api/ollama/test
+ Erwartet: "ok": true und "answer" enthaelt "bereit". Beim ersten Mal 1-2 Minuten warten.
+ Falls "ok": false -> den Text bei "error" kopieren und mir schicken.
+
+TEST 2 - Chat: Im Dashboard normal etwas schreiben.
+
+TEST 3 - GENAU EIN Entwicklungsschritt (nicht ueber den Chat!)
+ Browser: http://127.0.0.1:8765/docs -> POST /api/dev/start -> "Try it out"
+ Body:  {"steps": 1}   -> Execute.
+ Danach GET /api/dev/status ansehen (nach 1-3 Minuten). Schick mir das Ergebnis.
+ Stoppen jederzeit: POST /api/dev/stop (bricht auch eine laufende Modellanfrage ab).
+
+Wenn etwas schiefgeht: Diagnose_ORBIT.bat ausfuehren und die Ausgabe schicken.
+Protokoll: <ORBIT-Ordner>\Protokolle\orbit.log
+Rueckgaengig: Rollback_ORBIT_LastChange.bat
