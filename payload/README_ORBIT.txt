@@ -1,5 +1,8 @@
-ORBIT 0.6.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.6.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.6.1 (Fehlerbehebung)
+- Einstellungen → Updates sagt jetzt richtig, wann kleine Fehlerbehebungen von selbst kommen: wenn der PC 15 Minuten ruht.
 
 NEU IN 0.6.0
 - ORBIT ist jetzt ein eigenes Windows-Programm: Setup-Datei, eigenes Fenster und ein Symbol neben der Uhr. Python wird mitgeliefert.

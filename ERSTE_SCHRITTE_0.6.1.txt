@@ -1,11 +1,11 @@
-ORBIT 0.6.0 - ERSTE SCHRITTE (kurz)
+ORBIT 0.6.1 - ERSTE SCHRITTE (kurz)
 ===================================
 
 Neu: ORBIT ist ein Windows-Programm mit eigenem Setup. Kein Server-Fenster mehr, Updates kommen in der App.
 
 A) Umstieg, ORBIT ist schon installiert (behaelt alles)
  1. Stop_ORBIT.bat ausfuehren, das ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
- 2. Auf GitHub unter Releases bei "ORBIT 0.6.0" die Datei ORBIT_0.6.0_x64-setup.exe laden und starten.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.6.1" die Datei ORBIT_0.6.1_x64-setup.exe laden und starten.
  3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschuetzt":
     "Weitere Informationen" -> "Trotzdem ausfuehren". (Das Setup hat noch keine gekaufte Signatur.)
  4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats, Gedaechtnis und
@@ -30,7 +30,7 @@ TEST 3 - Start mit Windows
  http://127.0.0.1:8765 zeigt das Dashboard.
 
 TEST 4 - Updates
- Einstellungen -> Updates: "Installiert: ORBIT 0.6.0". Sobald es eine neuere Version gibt, steht
+ Einstellungen -> Updates: "Installiert: ORBIT 0.6.1". Sobald es eine neuere Version gibt, steht
  oben im Dashboard "ORBIT x.y.z ist da." mit der Liste, was neu ist, und "Jetzt aktualisieren".
  Klicken: ORBIT laedt, schliesst sich kurz und startet neu. Danach steht unter Updates die neue Nummer.
 
