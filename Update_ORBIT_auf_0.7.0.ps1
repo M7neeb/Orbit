@@ -14,6 +14,10 @@ try {
         'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',
         'Anwendung\backend\memory.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
         'Anwendung\frontend\index.html', 'Anwendung\docs\DEVELOPMENT_GOALS.md',
+        'Anwendung\frontend\fonts\Spectral-400.woff2', 'Anwendung\frontend\fonts\Spectral-600.woff2',
+        'Anwendung\frontend\fonts\IBMPlexSans-400.woff2', 'Anwendung\frontend\fonts\IBMPlexSans-500.woff2',
+        'Anwendung\frontend\fonts\IBMPlexSans-600.woff2', 'Anwendung\frontend\fonts\IBMPlexMono-500.woff2',
+        'Anwendung\frontend\fonts\LICENSE-Spectral.txt', 'Anwendung\frontend\fonts\LICENSE-IBM-Plex.txt',
         'Anwendung\tests\test_static.py', 'Anwendung\tests\test_controller.py', 'Anwendung\tests\test_workshop.py',
         'Diagnose_ORBIT.bat', 'Start_ORBIT.bat', 'Start_ORBIT_Server.bat', 'Stop_ORBIT.bat', 'GitHub_Anmelden.bat',
         'Rollback_ORBIT_LastChange.bat', 'Rollback_ORBIT_LastChange.ps1', 'README_ORBIT.txt'
