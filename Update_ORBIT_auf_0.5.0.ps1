@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 try {
-    Write-Host "ORBIT-Update auf 0.4.0 (behaelt Chats, Datenbank und Einstellungen)" -ForegroundColor Cyan
+    Write-Host "ORBIT-Update auf 0.5.0 (behaelt Chats, Datenbank und Einstellungen)" -ForegroundColor Cyan
     $entered = Read-Host 'Pfad deiner bestehenden ORBIT-Installation (Ordner mit Start_ORBIT.bat), z. B. D:\ORBIT'
     $root = [Environment]::ExpandEnvironmentVariables($entered.Trim().Trim('"'))
     if (-not (Test-Path (Join-Path $root 'Anwendung\backend\main.py'))) { throw "Dort wurde keine ORBIT-Installation gefunden: $root" }
@@ -8,11 +8,14 @@ try {
     if ($running) { throw 'ORBIT laeuft noch (Port 8765). Bitte zuerst Stop_ORBIT.bat ausfuehren und das ORBIT-Server-Fenster schliessen.' }
     $payload = Join-Path $PSScriptRoot 'payload'
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $backup = Join-Path $root "Backups_und_Versionen\Anwendung\vor_0.4.0_$stamp"
+    $backup = Join-Path $root "Backups_und_Versionen\Anwendung\vor_0.5.0_$stamp"
     $files = @(
-        'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py', 'Anwendung\frontend\index.html',
-        'Anwendung\tests\test_static.py', 'Anwendung\tests\test_controller.py',
-        'Diagnose_ORBIT.bat', 'Start_ORBIT.bat', 'Start_ORBIT_Server.bat', 'Stop_ORBIT.bat', 'README_ORBIT.txt'
+        'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py',
+        'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',
+        'Anwendung\frontend\index.html', 'Anwendung\docs\DEVELOPMENT_GOALS.md',
+        'Anwendung\tests\test_static.py', 'Anwendung\tests\test_controller.py', 'Anwendung\tests\test_workshop.py',
+        'Diagnose_ORBIT.bat', 'Start_ORBIT.bat', 'Start_ORBIT_Server.bat', 'Stop_ORBIT.bat', 'GitHub_Anmelden.bat',
+        'Rollback_ORBIT_LastChange.bat', 'Rollback_ORBIT_LastChange.ps1', 'README_ORBIT.txt'
     )
     foreach ($f in $files) {
         $src = Join-Path $payload $f
@@ -25,6 +28,23 @@ try {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Force
         Write-Host "aktualisiert: $f"
+    }
+    # Files that no longer exist in this version (renamed or dropped). They move into the backup so
+    # they don't end up in the workshop.
+    $removed = @("Anwendung\docs\ENTWICKLUNGSZIEL.md")
+    foreach ($f in $removed) {
+        $old = Join-Path $root $f
+        if (Test-Path $old) {
+            $b = Join-Path $backup $f
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $b) | Out-Null
+            Move-Item -LiteralPath $old -Destination $b -Force
+            Write-Host "entfernt (gesichert): $f"
+        }
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'))) {
+        Write-Host 'Git fehlt (wird fuer die Selbstentwicklung gebraucht). Installiere Git mit WinGet ...' -ForegroundColor Cyan
+        & winget install --id Git.Git --exact --accept-package-agreements --accept-source-agreements --silent
+        if ($LASTEXITCODE -ne 0) { Write-Host "Git konnte nicht installiert werden. Spaeter im Terminal: winget install Git.Git" -ForegroundColor Yellow }
     }
     $venvPython = Join-Path $root 'Anwendung\.venv\Scripts\python.exe'
     Push-Location (Join-Path $root 'Anwendung')

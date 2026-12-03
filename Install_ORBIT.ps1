@@ -91,6 +91,11 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
     }
     Good "Python gefunden: $pythonVersion"
 
+    Step 'Git prüfen (für die Selbstentwicklung)'
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'))) {
+        try { InstallWingetPackage 'Git.Git' } catch { Warn $_.Exception.Message; Warn 'Ohne Git kann ORBIT sich nicht selbst weiterentwickeln. Später: winget install Git.Git' }
+    } else { Good 'Git gefunden.' }
+
     Step 'Ollama und lokale Modelle erkennen'
     if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
         try { InstallWingetPackage 'Ollama.Ollama' } catch { Warn $_.Exception.Message; Warn 'Ollama muss für Chat und Selbstentwicklung installiert und gestartet sein.' }
@@ -156,7 +161,7 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
     Step 'Konfiguration schreiben'
     $config = [ordered]@{
         app_name = 'ORBIT'
-        app_version = '0.4.0'
+        app_version = '0.5.0'
         ollama_url = 'http://127.0.0.1:11434'
         default_model = $defaultModel
         advanced_model = $null
@@ -169,6 +174,9 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
         self_development_enabled = $true
         self_development_max_cycles_per_run = 30
         self_development_auto_promote_after_static_tests = $true
+        auto_dev = $true
+        auto_dev_idle_min = 15
+        dev_git_remote = $null
         protected_self_development_controller = 'Anwendung/backend/self_development.py'
         original_html_template = 'Anwendung/frontend/ORBIT_Originalvorlage.html'
         install_root = $root

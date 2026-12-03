@@ -1,5 +1,13 @@
-ORBIT 0.4.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.5.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.5.0
+- Werkstatt: ORBIT entwickelt sich in einer eigenen Git-Kopie (Ordner Werkstatt) weiter. Jede Änderung muss dort ORBITs Tests und eine Startprobe bestehen (ein zweites ORBIT startet mit der Änderung). Erst dann wird sie als Commit gespeichert und übernommen, sonst verworfen.
+- Startet ORBIT nach einer eigenen Änderung nicht, stellt es beim dritten Startversuch die vorherige Fassung von selbst wieder her.
+- Ruhezeit: ORBIT arbeitet von selbst, wenn der PC 15 Minuten nicht benutzt wird (einstellbar), und pausiert sofort, wenn du zurück bist, schreibst oder ein Spiel im Vollbild läuft.
+- Zusammenfassung der letzten 24 Stunden im Bereich Selbstentwicklung.
+- Mit GitHub-Ziel (Einstellungen) lädt ORBIT seine Commits in den Zweig orbit-selbst hoch. Einmalig GitHub_Anmelden.bat ausführen.
+- Git wird gebraucht; Installer und Update installieren es bei Bedarf.
 
 NEU IN 0.4.0
 - Sicherer Modellwechsel: ORBIT entlädt sein eigenes Modell selbst, bevor es ein anderes lädt. Ein Modell, das ein anderes Programm geladen hat, wird nicht angefasst; ORBIT sagt dann genau, was zu tun ist.

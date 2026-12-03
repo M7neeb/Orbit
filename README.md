@@ -15,8 +15,13 @@ The app's interface is currently in German. An English interface is planned.
 - Settings that adapt to your hardware: the context size follows your graphics card's memory
 - A warning banner that says what is wrong and how to fix it (Ollama not running, model missing,
   model only partly in graphics memory)
-- Self-development: ORBIT proposes a change to its own dashboard or extensions, checks it in a
-  staging copy, keeps a backup, and only then applies it
+- Self-development: ORBIT proposes a change to its own dashboard or extensions and tries it in its
+  workshop, a git copy of itself. The change has to pass ORBIT's tests and a start probe (a second
+  ORBIT starts with it) before it is committed and applied. If ORBIT then fails to start, the start
+  guard puts the old files back and the commit is reverted
+- Works while the PC is idle: it starts after a set time without keyboard or mouse input, never while
+  a game or video runs fullscreen, and pauses the moment you are back or write in the chat
+- Optional: its commits go to a branch (`orbit-selbst`) on GitHub; the dashboard lists the last 24 hours
 
 Calendar, mail, map and voice are planned (see the dashboard tiles marked as not ready).
 
@@ -28,7 +33,7 @@ Calendar, mail, map and voice are planned (see the dashboard tiles marked as not
 3. Run `Start_ORBIT.bat` and open http://127.0.0.1:8765.
 
 You need Windows 11 and Ollama with at least one model installed. The installer gets Python 3.12
-through WinGet if it is missing. ORBIT never downloads, moves or deletes model files.
+and Git through WinGet if they are missing. ORBIT never downloads, moves or deletes model files.
 
 ## Development
 

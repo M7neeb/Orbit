@@ -78,14 +78,17 @@ def test_release_zip_contents(tmp_path):
         assert not any(r.startswith(("tests/", "tools/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
-        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html))'", update_script)
+        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md))'", update_script)
         assert len(listed_files) >= 10
         listed_set = {"payload/" + f.replace("\\", "/") for f in listed_files}
         # Every backend module and shipped test must be updated, or an updated install fails to start.
         for needed in rel:
-            if needed.startswith(("payload/Anwendung/backend/", "payload/Anwendung/tests/")) and needed.endswith(".py") \
-                    and "/extensions/" not in needed:
-                assert "payload/" + needed[len("payload/"):] in listed_set, f"update script misses {needed}"
+            code = needed.startswith(("payload/Anwendung/backend/", "payload/Anwendung/tests/")) and needed.endswith(".py") \
+                and "/extensions/" not in needed
+            docs = needed.startswith("payload/Anwendung/docs/")
+            launcher = re.fullmatch(r"payload/[^/]+\.bat", needed)
+            if code or docs or launcher:
+                assert needed in listed_set, f"update script misses {needed}"
         for listed in listed_files:
             assert "payload/" + listed.replace("\\", "/") in rel, f"update needs {listed}"
         for n in names:

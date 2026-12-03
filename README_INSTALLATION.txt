@@ -1,10 +1,10 @@
-HINWEIS 0.4.0: Hast du ORBIT schon installiert? Dann NICHT neu installieren, sondern UPDATE-ORBIT.bat benutzen (siehe ERSTE_SCHRITTE_0.4.0.txt).
+HINWEIS 0.5.0: Hast du ORBIT schon installiert? Dann NICHT neu installieren, sondern UPDATE-ORBIT.bat benutzen (siehe ERSTE_SCHRITTE_0.5.0.txt).
 
 ORBIT – EIN-KLICK-INSTALLATION
 ==============================
 
 1. ZIP-Datei vollständig entpacken (nicht direkt aus der ZIP starten).
-2. Den Ordner „ORBIT_Selbstentwicklungs_Installer_0.4.0“ öffnen.
+2. Den Ordner „ORBIT_Selbstentwicklungs_Installer_0.5.0“ öffnen.
 3. „INSTALL-ORBIT.bat“ doppelklicken.
 4. Installationsort bestätigen oder einen leeren Zielordner auf der ORBIT-SSD wählen.
 5. Falls Ollama bereits lokale Modelle hat, das gewünschte Modell auswählen. Gemma/Heretic wird bevorzugt erkannt.
