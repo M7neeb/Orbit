@@ -1,0 +1,44 @@
+ORBIT 0.6.0 - ERSTE SCHRITTE (kurz)
+===================================
+
+Neu: ORBIT ist ein Windows-Programm mit eigenem Setup. Kein Server-Fenster mehr, Updates kommen in der App.
+
+A) Umstieg, ORBIT ist schon installiert (behaelt alles)
+ 1. Stop_ORBIT.bat ausfuehren, das ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.6.0" die Datei ORBIT_0.6.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschuetzt":
+    "Weitere Informationen" -> "Trotzdem ausfuehren". (Das Setup hat noch keine gekaufte Signatur.)
+ 4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats, Gedaechtnis und
+    Einstellungen bleiben, wo sie sind.
+ 5. ORBIT startet und zeigt das Dashboard im eigenen Fenster.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher (dann aber ohne Updates in der App).
+
+B) Neuinstallation: Setup starten, einen leeren Ordner waehlen. Ollama und Git installiert das
+   Setup nicht; wer sie noch nicht hat: INSTALL-ORBIT.bat oder ollama.com und git-scm.com.
+
+TEST 1 - Fenster und Symbol
+ Das ORBIT-Fenster schliessen. Unten rechts neben der Uhr (evtl. hinter dem Pfeil ^) ist das
+ ORBIT-Symbol. Rechtsklick: "ORBIT oeffnen", "Selbstentwicklung anhalten",
+ "Mit Windows starten" (mit Haken), "Beenden". "ORBIT oeffnen" holt das Fenster zurueck.
+
+TEST 2 - Nur ein ORBIT
+ ORBIT im Startmenue ein zweites Mal starten. Erwartet: kein zweites Fenster, das vorhandene
+ kommt nach vorne.
+
+TEST 3 - Start mit Windows
+ PC neu starten und anmelden. Erwartet: das ORBIT-Symbol ist da (ohne Fenster), und
+ http://127.0.0.1:8765 zeigt das Dashboard.
+
+TEST 4 - Updates
+ Einstellungen -> Updates: "Installiert: ORBIT 0.6.0". Sobald es eine neuere Version gibt, steht
+ oben im Dashboard "ORBIT x.y.z ist da." mit der Liste, was neu ist, und "Jetzt aktualisieren".
+ Klicken: ORBIT laedt, schliesst sich kurz und startet neu. Danach steht unter Updates die neue Nummer.
+
+TEST 5 - Spricht ORBIT mit Ollama?
+ Browser: http://127.0.0.1:8765/api/ollama/test
+ Erwartet: "ok": true und "answer" enthaelt "bereit".
+
+Wenn etwas schiefgeht: Foto vom Fenster schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log
+Notfalls ohne das Programm (nur beim Umstieg A): ORBIT ueber das Symbol -> "Beenden" schliessen und
+Start_ORBIT.bat wie frueher starten. Nicht deinstallieren, das entfernt auch die Dateien, die Start_ORBIT.bat braucht.

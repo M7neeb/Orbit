@@ -1,5 +1,11 @@
-ORBIT 0.5.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.6.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.6.0
+- ORBIT ist jetzt ein eigenes Windows-Programm: Setup-Datei, eigenes Fenster und ein Symbol neben der Uhr. Python wird mitgeliefert.
+- ORBIT startet mit Windows im Hintergrund (abschaltbar im Menü des Symbols) und läuft weiter, wenn das Fenster geschlossen wird.
+- Updates kommen in der App: Das Dashboard zeigt, was neu ist, ein Klick installiert. Kleine Fehlerbehebungen installiert ORBIT selbst, wenn der PC ruht (abschaltbar unter Einstellungen → Updates).
+- Deinstallieren entfernt nur das Programm. Chats, Gedächtnis und Einstellungen bleiben.
 
 NEU IN 0.5.0
 - Werkstatt: ORBIT entwickelt sich in einer eigenen Git-Kopie (Ordner Werkstatt) weiter. Jede Änderung muss dort ORBITs Tests und eine Startprobe bestehen (ein zweites ORBIT startet mit der Änderung). Erst dann wird sie als Commit gespeichert und übernommen, sonst verworfen.
