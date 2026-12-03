@@ -115,3 +115,29 @@ def test_development_panel(orbit):
         page.screenshot(path=str(SHOTS / "development-desktop.png"), full_page=True)
         assert not errors, errors
         browser.close()
+
+
+def test_message_sent_while_history_still_loads(orbit):
+    # On a busy PC the history can take a while; a message sent meanwhile must go out and stay visible.
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        held: list = []
+        page.route("**/api/history*", lambda route: held.append(route))
+        page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+        page.goto(orbit.url)
+        page.wait_for_function("document.querySelector('#orbitChatState')?.textContent === 'Lokal verbunden'")
+        page.fill("#orbitChatInput", "Schnell geschrieben")
+        page.click("#orbitChatSend")
+        page.wait_for_function("document.querySelector('#orbitChatLog').innerText.includes('Antwort auf: Schnell geschrieben')", timeout=15000)
+        for route in held:
+            route.continue_()
+        page.wait_for_function("!document.querySelector('#orbitChatLog .orbit-chat-empty')")
+        page.wait_for_timeout(500)
+        text = page.inner_text("#orbitChatLog")
+        assert text.count("Antwort auf: Schnell geschrieben") == 1, text
+        assert text.rstrip().endswith("Antwort auf: Schnell geschrieben"), text
+        assert not errors, errors
+        browser.close()

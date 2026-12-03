@@ -474,16 +474,29 @@ async function refreshProblems(){
   box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
 }
 refreshProblems();setInterval(refreshProblems,30000);
-function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight}
+function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;return d}
+function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();log.appendChild(orbitMakeBubble(role,text));log.scrollTop=log.scrollHeight}
+function orbitShowHistory(log,messages){
+  // Messages sent while the history was loading are already on screen: put the history above them,
+  // without the ones the server already has from this very exchange.
+  const live=[...log.querySelectorAll('.orbit-chat-msg')].map(e=>e.textContent);
+  let older=messages.map(m=>m.content);
+  for(let n=Math.min(live.length,older.length);n>0;n--){if(older.slice(-n).every((t,i)=>t===live[i])){older=older.slice(0,-n);break}}
+  const keep=messages.slice(0,older.length);
+  if(!keep.length&&!live.length){log.innerHTML='<div class="orbit-chat-empty">ORBIT ist bereit für deine Aufgaben.</div>';return}
+  log.querySelector('.orbit-chat-empty')?.remove();
+  const frag=document.createDocumentFragment();keep.forEach(m=>frag.append(orbitMakeBubble(m.role,m.content)));log.prepend(frag);log.scrollTop=log.scrollHeight;
+}
 async function wireOrbitChat(){
   const root=ws.querySelector('[data-orbit-chat]');if(!root)return;
   const log=root.querySelector('#orbitChatLog'),input=root.querySelector('#orbitChatInput'),send=root.querySelector('#orbitChatSend'),state=root.querySelector('#orbitChatState'),model=root.querySelector('#orbitChatModel');
-  try{const h=await orbitApi('/api/health');state.textContent=h.ollama==='online'?'Lokal verbunden':'Ollama nicht erreichbar';model.textContent=h.default_model||'Noch kein Modell ausgewählt';
-    const hist=await orbitApi('/api/history?conversation_id=main&limit=100');log.innerHTML='';if(!hist.messages.length)log.innerHTML='<div class="orbit-chat-empty">ORBIT ist bereit für deine Aufgaben.</div>';else hist.messages.forEach(m=>orbitBubble(log,m.role,m.content));
-  }catch(e){state.textContent='Verbindung prüfen';model.textContent=e.message}
   const submit=async()=>{const message=input.value.trim();if(!message||send.disabled)return;orbitBubble(log,'user',message);input.value='';send.disabled=true;send.textContent='…';state.textContent='ORBIT arbeitet …';
     try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});orbitBubble(log,'assistant',d.response);model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
+  // Wired before anything loads: a message typed while the history is still coming must not be lost.
   send.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
+  try{const h=await orbitApi('/api/health');if(!send.disabled&&state.textContent!=='Bereit')state.textContent=h.ollama==='online'?'Lokal verbunden':'Ollama nicht erreichbar';model.textContent=h.default_model||'Noch kein Modell ausgewählt';
+    const hist=await orbitApi('/api/history?conversation_id=main&limit=100');orbitShowHistory(log,hist.messages);
+  }catch(e){state.textContent='Verbindung prüfen';model.textContent=e.message}
 }
 const RUN_WORDS={running:'Selbstentwicklung läuft',restarting:'Startet neu …',paused_user_back:'Pausiert, du bist zurück',paused_step_limit:'Schritt fertig',paused_errors:'Pausiert nach drei verworfenen Änderungen',paused_rolled_back:'Pausiert, letzte Änderung zurückgenommen',paused_model_error:'Pausiert wegen eines Modellfehlers',paused_after_restart:'Pausiert nach Neustart',paused_cycle_limit:'Pausiert nach 30 Zyklen',stopped:'Gestoppt',error:'Fehler',model_reported_done:'Modell meldet Ziel erreicht'};
 const CYCLE_WORDS={accepted:'übernommen',rejected:'verworfen',rolled_back:'zurückgenommen',model_error:'Modellfehler',model_reported_done:'Modell meldet Ziel erreicht'};
