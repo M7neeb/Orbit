@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../../payload/Anwendung/": "Anwendung/",
+      "../runtime/python/": "python/"
+    }
+  }
+}

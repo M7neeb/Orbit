@@ -54,7 +54,9 @@ fn main() {
                 .visible(!hidden)
                 .build()?;
             first_run(app.handle());
-            tray::build(app.handle())?;
+            if let Err(err) = tray::build(app.handle()) {
+                eprintln!("no tray icon: {err}"); // ORBIT still works through its window
+            }
 
             let install = app.path().resource_dir()?;
             let backend = Arc::new(Backend::new(Paths::find(&install)));

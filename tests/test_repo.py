@@ -101,3 +101,11 @@ def test_release_zip_contents(tmp_path):
             if n.endswith((".bat", ".ps1", ".txt")):
                 data = zf.read(n)
                 assert b"\n" not in data.replace(b"\r\n", b""), f"{n} lacks Windows line endings"
+
+
+def test_bundled_python_finds_its_libraries():
+    sys.path.insert(0, str(REPO / "tools"))
+    import prepare_runtime
+
+    assert prepare_runtime.pth_text("3.12.10") == "python312.zip\n.\nLib\\site-packages\nimport site\n"
+    assert prepare_runtime.embed_url("3.12.10").endswith("/3.12.10/python-3.12.10-embed-amd64.zip")
