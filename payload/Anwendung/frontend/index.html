@@ -168,9 +168,9 @@ html[data-where=phone] .pc-only,html[data-where=pc] .phone-only{display:none!imp
 .gate .mark{display:block;transform:scale(1.4);transform-origin:left center;margin:4px 0 34px}
 .gate h1{font:600 28px/1.15 var(--serif);margin:0 0 12px;letter-spacing:-.01em}
 .gate p{margin:0 0 14px;color:var(--mute);line-height:1.55}
-.gate ol{margin:22px 0;padding:0;list-style:none;counter-reset:s;border-top:1px solid var(--line)}
-.gate ol li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);line-height:1.5}
-.gate ol li::before{content:counter(s);font:500 13px var(--mono);color:var(--cu-txt);padding-top:2px}
+.gate ol,ol.steps{margin:22px 0;padding:0;list-style:none;counter-reset:s;border-top:1px solid var(--line)}
+.gate ol li,ol.steps li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);line-height:1.5}
+.gate ol li::before,ol.steps li::before{content:counter(s);font:500 13px var(--mono);color:var(--cu-txt);padding-top:2px}
 .gate ol svg{width:18px;height:18px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:1.6;margin:0 2px}
 .gate label{display:block;font-size:13px;color:var(--mute);margin:18px 0 6px}
 .gate .code{font:500 30px var(--mono);letter-spacing:.32em;text-align:center;padding:12px 8px}
@@ -184,6 +184,9 @@ html[data-where=phone] .pc-only,html[data-where=pc] .phone-only{display:none!imp
 .phone-connect img.qr{width:156px;height:156px;display:block;background:#fff;padding:6px}
 .phone-connect .big{font:500 26px var(--mono);letter-spacing:.18em;color:var(--cu-txt);margin:6px 0 2px}
 .phone-connect .addr{font:500 13px var(--mono);word-break:break-all;user-select:all}
+ol.steps{margin:16px 0 14px;max-width:620px}ol.steps code,.tg-start{font:500 13px var(--mono)}
+.tg-note{margin:10px 0 14px;padding-left:12px;border-left:2px solid var(--cu);font-size:13px;line-height:1.5}
+.tg-start{display:inline-block;margin:10px 0 4px;padding:10px 14px;border:1px solid var(--line);background:var(--well);font-size:20px;letter-spacing:.06em;color:var(--cu-txt);user-select:all}
 @media(max-width:560px){.phone-connect{grid-template-columns:1fr}}
 .ts-problem{color:var(--warn)}.ts-problem a,.gate a{color:var(--cu-txt);text-underline-offset:3px}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .add{margin:0;min-width:0}.form .w,.form .btn{grid-column:1/-1}
@@ -463,6 +466,29 @@ async function wirePhoneSettings(root){
   box.querySelector('#phoneReload').onclick=load;
   list.onclick=e=>{const b=e.target.closest('[data-rm]');if(b)confirmClick(b,()=>orbitApi('/api/phone/devices/'+b.dataset.rm,{method:'DELETE'}).then(load).catch(x=>{ts.textContent=x.message}),'Wirklich entfernen?')};
   load()}
+async function wireTelegramSettings(root){
+  const box=root.querySelector('#tgSection');if(!box||ON_PHONE)return;
+  const body=box.querySelector('#tgBody'),info=box.querySelector('#tgInfo');let timer=0;
+  const send=async(data,url='/api/telegram')=>{info.textContent='';try{show(await orbitApi(url,{method:'POST',body:JSON.stringify(data)}))}catch(x){info.textContent=x.message}};
+  const form=(d)=>{body.innerHTML=`<ol class="steps"><li><span>In Telegram <b>@BotFather</b> suchen und öffnen.</span></li><li><span><code>/newbot</code> schicken und dem Bot einen Namen geben. BotFather antwortet mit einem Schlüssel.</span></li><li><span>Den Schlüssel hier einfügen:</span></li></ol><div class="orbit-settings-row"><input type="password" id="tgToken" class="add" autocomplete="off" spellcheck="false" placeholder="123456789:AA…" aria-label="Schlüssel von BotFather"><button class="btn pri" id="tgOn">Einschalten</button>${d.has_token?'<button class="btn muted" id="tgCancel">Abbrechen</button>':''}</div>`;
+    const input=body.querySelector('#tgToken'),go=body.querySelector('#tgOn');
+    go.onclick=async()=>{if(!input.value.trim()){input.focus();return}go.disabled=true;info.textContent='Prüfe den Schlüssel …';await send({token:input.value,enabled:true});go.disabled=false};
+    input.onkeydown=e=>{if(e.key==='Enter')go.click()};
+    const cancel=body.querySelector('#tgCancel');if(cancel)cancel.onclick=load};
+  const problem=d=>d.problem==='offline'?'<p class="ts-problem">Telegram ist gerade nicht erreichbar. ORBIT versucht es von selbst weiter.</p>':'';
+  function show(d){
+    clearTimeout(timer);
+    if(d.problem==='token'||!d.has_token)return form(d);
+    const bot=d.bot?`<b>@${orbitEscape(d.bot)}</b>`:'deinem Bot';
+    if(!d.enabled){body.innerHTML=`<p class="mu">Telegram ist aus. Der Schlüssel für ${bot} ist gespeichert.</p><div class="orbit-settings-row"><button class="btn pri" id="tgOn">Einschalten</button><button class="btn muted" id="tgNew">Anderen Bot verwenden</button></div>`;
+      body.querySelector('#tgOn').onclick=()=>send({enabled:true});body.querySelector('#tgNew').onclick=()=>form(d);return}
+    if(!d.linked){body.innerHTML=`${problem(d)}<p class="mu">Fast fertig. Schick ${bot} in Telegram diese Nachricht:</p><div class="tg-start" id="tgCode">/start ${orbitEscape(d.link_code)}</div><p class="mu">Danach hört ORBIT nur auf dein Telegram-Konto.</p><div class="orbit-settings-row"><button class="btn muted" id="tgOff">Ausschalten</button></div>`;
+      timer=setTimeout(()=>{if(document.body.contains(box))load()},3000)}
+    else body.innerHTML=`${problem(d)}<p class="mu">Verbunden mit <b>${orbitEscape(d.user)}</b> über ${bot}.</p><div class="orbit-settings-row"><button class="btn muted" id="tgUnlink">Trennen</button><button class="btn muted" id="tgOff">Ausschalten</button></div>`;
+    body.querySelector('#tgOff').onclick=()=>send({enabled:false});
+    const unlink=body.querySelector('#tgUnlink');if(unlink)unlink.onclick=()=>confirmClick(unlink,()=>send({},'/api/telegram/unlink'),'Wirklich trennen?')}
+  async function load(){try{show(await orbitApi('/api/telegram'))}catch(x){info.textContent=x.message}}
+  load()}
 async function showReminderBar(){
   const m=/^\?reminder=(task|event):(\d+)$/.exec(location.search);if(!m)return;
   history.replaceState(null,'','/');
@@ -538,6 +564,7 @@ einstellungen:()=>`<div class="orbit-settings">
 <section class="set ex"><h3>Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p></section>
 <section class="set ex"><h3>Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p></section>
 <section class="set pc-only" id="phoneSection"><h3>Handy</h3><p class="mu">Mit Tailscale erreichst du ORBIT auch unterwegs, über WLAN oder mobile Daten. Nur deine eigenen, gekoppelten Geräte kommen hinein.</p><p class="mu" id="phoneTs">Prüfe Tailscale …</p><div class="orbit-settings-row"><button class="btn pri" id="phoneConnectBtn">Handy verbinden</button><button class="btn muted" id="phoneReload">Aktualisieren</button></div><div id="phoneConnect"></div><h3 class="orbit-settings-sub">Gekoppelte Geräte</h3><ul class="list" id="phoneList"></ul></section>
+<section class="set pc-only" id="tgSection"><h3>Telegram</h3><p class="mu">Schreib ORBIT auch über Telegram und bekomm Erinnerungen dorthin. Dafür braucht das Handy kein Tailscale. Am Anfang ist das aus.</p><p class="tg-note">Nachrichten und Antworten laufen über die Server von Telegram.</p><div id="tgBody"><p class="mu">Prüfe Telegram …</p></div><p class="mu" id="tgInfo"></p></section>
 <section class="set phone-only" id="pushSection"><h3>Dieses Handy</h3><p class="mu" id="pushName"></p><p class="mu" id="pushInfo">Prüfe Benachrichtigungen …</p><div class="orbit-settings-row"><button class="btn pri" id="pushOn" hidden>Benachrichtigungen erlauben</button></div></section>
 <section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
@@ -876,6 +903,7 @@ async function wireSettings(){
   wireLook(root);
   wireReminderSettings(root);
   wirePhoneSettings(root);
+  wireTelegramSettings(root);
   wirePushSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{

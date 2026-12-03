@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import notify, phone, push
+from . import notify, phone, push, secrets_store, telegram
 from . import planner as plan
 from .workshop import Workshop
 
@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
     "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
+    "telegram_enabled": False, "telegram_chat_id": None, "telegram_user": None,
 }
 
 
@@ -355,6 +356,7 @@ async def startup() -> None:
         spawn_dev_task(str(resume['id']))
     SCHEDULER["task"] = asyncio.create_task(idle_scheduler())
     spawn_background(reminder_sender())
+    spawn_background(telegram_loop())
     spawn_background(index_memory())
 
 
@@ -1671,12 +1673,22 @@ async def reminders_shown(body: ReminderShown):
     return {"ok": True}
 
 
+def close_reminder(kind: str, item_id: int) -> None:
+    """Erledigt from any channel: the task is done and no channel reminds of it again."""
+    with db() as con:
+        if kind == "task":
+            con.execute("UPDATE plan_tasks SET done_at=COALESCE(done_at,?),updated_at=? WHERE id=?", (now_iso(), now_iso(), item_id))
+        plan.close_everywhere(con, kind, item_id, local_now(), morning(), event_lead())
+
+
+def snooze_reminder(kind: str, item_id: int, minutes: int = 60) -> None:
+    with db() as con:
+        plan.snooze(con, kind, item_id, local_now() + timedelta(minutes=minutes))
+
+
 @app.post("/api/reminders/done")
 async def reminders_done(body: ReminderItem):
-    with db() as con:
-        if body.kind == "task":
-            con.execute("UPDATE plan_tasks SET done_at=COALESCE(done_at,?),updated_at=? WHERE id=?", (now_iso(), now_iso(), body.id))
-        plan.close_everywhere(con, body.kind, body.id, local_now(), morning(), event_lead())
+    close_reminder(body.kind, body.id)
     return {"ok": True}
 
 
@@ -1699,6 +1711,8 @@ def reminder_channels(con) -> dict:
     channels = {}
     if push.has_subscribers(con):
         channels["push"] = send_push
+    if telegram_ready():
+        channels["telegram"] = send_telegram
     return channels
 
 
@@ -1716,6 +1730,203 @@ async def reminder_sender() -> None:
         except Exception as exc:
             log(f"Erinnerungen senden fehlgeschlagen: {type(exc).__name__}: {exc}")
         await asyncio.sleep(30)
+
+
+# Telegram
+TELEGRAM = {"code": None, "wrong": 0, "problem": None, "token": None}
+TELEGRAM_WAKE = asyncio.Event()
+TELEGRAM_TRIES = 5
+TELEGRAM_LINKED = "Verbunden. Schreib mir hier wie im Chat am PC. Erinnerungen kommen ab jetzt auch hierher."
+TELEGRAM_FAILED = "Das hat gerade nicht geklappt. Versuch es gleich noch einmal."
+
+
+def telegram_token() -> Optional[str]:
+    # Read once from the credential manager; it can be slow and is asked often.
+    if TELEGRAM["token"] is None:
+        try:
+            TELEGRAM["token"] = secrets_store.get(telegram.TOKEN_NAME) or ""
+        except Exception as exc:
+            log(f"Telegram-Schluessel nicht lesbar: {type(exc).__name__}")
+            return None
+    return TELEGRAM["token"] or None
+
+
+def telegram_ready() -> bool:
+    return bool(settings.get("telegram_enabled")) and settings.get("telegram_chat_id") is not None and bool(telegram_token())
+
+
+def telegram_code() -> str:
+    if not TELEGRAM["code"]:
+        TELEGRAM["code"], TELEGRAM["wrong"] = telegram.new_code(), 0
+    return TELEGRAM["code"]
+
+
+def telegram_unlink() -> None:
+    settings.update(telegram_chat_id=None, telegram_user=None)
+    TELEGRAM["code"] = None
+    telegram_code()
+
+
+def telegram_send(text: str, markup: Optional[dict] = None) -> None:
+    for part in telegram.split_text(text):
+        body = {"chat_id": settings["telegram_chat_id"], "text": part}
+        if markup:
+            body["reply_markup"] = markup
+        telegram.call(telegram_token() or "", "sendMessage", body)
+
+
+def send_telegram(con, message: dict) -> bool:
+    text, markup = telegram.reminder_message(message)
+    try:
+        telegram_send(text, markup)
+        return True
+    except telegram.TelegramError as exc:
+        log(f"Erinnerung an Telegram fehlgeschlagen: {exc}")
+        return False
+
+
+async def telegram_act(action: tuple) -> None:
+    kind = action[0]
+    if kind == "link":
+        settings.update(telegram_chat_id=action[1], telegram_user=action[2])
+        TELEGRAM["code"] = None
+        save_settings()
+        await asyncio.to_thread(telegram_send, TELEGRAM_LINKED)
+    elif kind == "wrong_code":
+        TELEGRAM["wrong"] += 1
+        if TELEGRAM["wrong"] >= TELEGRAM_TRIES:
+            # Someone is guessing: the code on the PC changes, so the guesses so far are worth nothing.
+            TELEGRAM["code"] = None
+            telegram_code()
+    elif kind == "chat":
+        token = telegram_token() or ""
+        chat_id = settings["telegram_chat_id"]
+        try:
+            await asyncio.to_thread(telegram.call, token, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
+        except telegram.TelegramError:
+            pass
+        try:
+            reply = (await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main")))["response"]
+        except Exception as exc:
+            log(f"Telegram-Nachricht nicht beantwortet: {type(exc).__name__}: {exc}")
+            reply = TELEGRAM_FAILED
+        await asyncio.to_thread(telegram_send, reply)
+    elif kind in ("done", "snooze"):
+        _, item_kind, item_id, query_id, message_id = action
+        if kind == "done":
+            await asyncio.to_thread(close_reminder, item_kind, item_id)
+        else:
+            await asyncio.to_thread(snooze_reminder, item_kind, item_id, 60)
+        token = telegram_token() or ""
+        chat_id = settings["telegram_chat_id"]
+        await asyncio.to_thread(telegram.call, token, "editMessageReplyMarkup",
+                                {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}})
+        await asyncio.to_thread(telegram.call, token, "answerCallbackQuery",
+                                {"callback_query_id": query_id, "text": "Erledigt" if kind == "done" else "Kommt in einer Stunde wieder"})
+    elif kind == "ack":
+        await asyncio.to_thread(telegram.call, telegram_token() or "", "answerCallbackQuery", {"callback_query_id": action[1]})
+
+
+async def telegram_pause(seconds: float) -> None:
+    try:
+        await asyncio.wait_for(TELEGRAM_WAKE.wait(), seconds)
+    except asyncio.TimeoutError:
+        pass
+    TELEGRAM_WAKE.clear()
+
+
+async def telegram_loop() -> None:
+    """Asks Telegram for new messages and answers them. Errors only slow it down, from 5 s up to a minute."""
+    delay = 5
+    while True:
+        try:
+            token = await asyncio.to_thread(telegram_token)
+            if not (settings.get("telegram_enabled") and token):
+                TELEGRAM["problem"] = None
+                await telegram_pause(5)
+                continue
+            query = {"timeout": 25, "offset": settings.get("telegram_offset"), "allowed_updates": ["message", "callback_query"]}
+            updates = await asyncio.to_thread(telegram.call, token, "getUpdates", query, 35)
+            TELEGRAM["problem"], delay = None, 5
+            if not settings.get("telegram_enabled") or token != telegram_token():
+                continue  # switched off or another bot while waiting
+            for update in updates:
+                # Remember first: after a crash a message is lost rather than answered (and acted on) twice.
+                settings["telegram_offset"] = update["update_id"] + 1
+                save_settings()
+                state = {"chat_id": settings.get("telegram_chat_id"), "code": TELEGRAM["code"]}
+                for action in telegram.handle_update(update, state):
+                    try:
+                        await telegram_act(action)
+                    except telegram.TelegramError as exc:
+                        log(f"Telegram-Antwort fehlgeschlagen: {exc}")
+        except Exception as exc:
+            problem = "token" if isinstance(exc, telegram.TelegramError) and exc.unauthorized else "offline"
+            if TELEGRAM["problem"] != problem:
+                log(f"Telegram nicht erreichbar: {exc if isinstance(exc, telegram.TelegramError) else type(exc).__name__}")
+            TELEGRAM["problem"] = problem
+            await telegram_pause(delay)
+            delay = min(delay * 2, 60)
+
+
+async def telegram_state() -> dict:
+    token = await asyncio.to_thread(telegram_token)
+    enabled = bool(settings.get("telegram_enabled"))
+    linked = settings.get("telegram_chat_id") is not None
+    return {"enabled": enabled, "linked": linked, "user": settings.get("telegram_user") if linked else None,
+            "bot": settings.get("telegram_bot") if token else None, "link_code": telegram_code() if enabled and not linked else None,
+            "has_token": bool(token), "problem": TELEGRAM["problem"] if enabled else None}
+
+
+@app.get("/api/telegram")
+async def telegram_get(request: Request):
+    pc_only(request)
+    return await telegram_state()
+
+
+class TelegramSetup(BaseModel):
+    token: Optional[str] = Field(default=None, max_length=200)
+    enabled: bool
+
+
+@app.post("/api/telegram")
+async def telegram_setup(body: TelegramSetup, request: Request):
+    pc_only(request)
+    if body.token is not None:
+        token = body.token.strip()
+        if not telegram.valid_token(token):
+            raise HTTPException(status_code=400, detail="Der Schlüssel passt nicht.")
+        try:
+            me = await asyncio.to_thread(telegram.call, token, "getMe")
+        except telegram.TelegramError as exc:
+            if exc.unauthorized:
+                raise HTTPException(status_code=400, detail="Der Schlüssel passt nicht.") from None
+            raise HTTPException(status_code=503, detail="Telegram ist gerade nicht erreichbar. Prüfe die Internetverbindung.") from None
+        if token != await asyncio.to_thread(telegram_token):
+            try:
+                await asyncio.to_thread(secrets_store.set, telegram.TOKEN_NAME, token)
+            except Exception as exc:
+                log(f"Telegram-Schluessel nicht gespeichert: {type(exc).__name__}")
+                raise HTTPException(status_code=500, detail="Der Schlüssel ließ sich nicht sicher speichern.") from None
+            TELEGRAM["token"] = token
+            # A new bot starts fresh: the old chat and message position belong to the old one.
+            settings["telegram_offset"] = None
+            telegram_unlink()
+        settings["telegram_bot"] = me.get("username")
+    if body.enabled and not await asyncio.to_thread(telegram_token):
+        raise HTTPException(status_code=400, detail="Erst den Schlüssel von BotFather einfügen.")
+    settings["telegram_enabled"] = body.enabled
+    save_settings()
+    TELEGRAM_WAKE.set()
+    return await telegram_state()
+
+
+@app.post("/api/telegram/unlink")
+async def telegram_unlink_route(request: Request):
+    pc_only(request)
+    telegram_unlink()
+    save_settings()
+    return await telegram_state()
 
 
 @app.post("/api/push/tick")
@@ -1757,8 +1968,7 @@ class ReminderSnooze(ReminderItem):
 
 @app.post("/api/reminders/snooze")
 async def reminders_snooze(body: ReminderSnooze):
-    with db() as con:
-        plan.snooze(con, body.kind, body.id, local_now() + timedelta(minutes=body.minutes))
+    snooze_reminder(body.kind, body.id, body.minutes)
     return {"ok": True}
 
 

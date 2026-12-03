@@ -18,7 +18,7 @@ MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_0
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
          "facts": [], "plan": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
-         "pushes": [], "push_status": {}}
+         "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -109,7 +109,9 @@ async def set_state(body: dict):
         state["loaded"] = {n: MODELS.get(n, 1) for n in body["loaded"]}
     if "vram_share" in body:
         state["vram_share"] = body["vram_share"]
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "push_status"):
+    if "tg_update" in body:
+        state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
+    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if body.get("reset"):
@@ -122,6 +124,9 @@ async def set_state(body: dict):
         state["pulls"].clear()
         state["pushes"].clear()
         state["push_status"] = {}
+        state["tg_token"], state["tg_status"] = None, 200
+        state["tg_updates"].clear()
+        state["tg_calls"].clear()
     return state
 
 
@@ -138,3 +143,24 @@ async def push_service(name: str, request: Request):
         state["pushes"].append({"name": name, "body": base64.b64encode(await request.body()).decode(),
                                 "headers": {k.lower(): v for k, v in request.headers.items()}})
     return Response(status_code=status)
+
+
+@app.post("/tg/bot{token}/{method}")
+async def telegram(token: str, method: str, request: Request):
+    """Stands in for Telegram's Bot API. Long polls return within a second so tests stay quick."""
+    if state["tg_status"] != 200:
+        return Response(status_code=state["tg_status"])
+    if token != state["tg_token"]:
+        return Response('{"ok":false,"error_code":401,"description":"Unauthorized"}', status_code=401, media_type="application/json")
+    body = await request.json() if await request.body() else {}
+    if method == "getMe":
+        return {"ok": True, "result": {"id": 1, "is_bot": True, "first_name": "ORBIT", "username": "orbit_test_bot"}}
+    if method == "getUpdates":
+        for _ in range(10):
+            new = [u for u in state["tg_updates"] if u["update_id"] >= (body.get("offset") or 0)]
+            if new or state["tg_status"] != 200:
+                break
+            await asyncio.sleep(0.1)
+        return {"ok": True, "result": new}
+    state["tg_calls"].append({"method": method, "body": body})
+    return {"ok": True, "result": {"message_id": len(state["tg_calls"])} if method == "sendMessage" else True}
