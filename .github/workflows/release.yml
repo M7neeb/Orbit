@@ -31,13 +31,92 @@ jobs:
         run: python -m pytest tests payload/Anwendung/tests -q
       - name: Build package
         run: python tools/build_release.py dist
-      - name: Publish release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${VERSION}" "dist/ORBIT_${VERSION}.zip" --target "$GITHUB_SHA" --title "ORBIT ${VERSION}" --generate-notes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/ORBIT_*.zip
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: release-test-logs
           path: dist/
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Bundled Python
+        run: python tools/prepare_runtime.py
+      - name: Build the signed setup
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npm ci
+          npx tauri build --config src-tauri/tauri.updater.conf.json
+      - name: Install, start, stop and uninstall
+        shell: pwsh
+        run: ./tools/check_desktop_install.ps1 -Setup (Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+      - name: Update file
+        shell: bash
+        run: |
+          mkdir out
+          cp desktop/src-tauri/target/release/bundle/nsis/*-setup.exe desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig out/
+          python tools/make_latest_json.py out/*-setup.exe out/latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: out/
+
+  publish:
+    needs: [release, desktop]
+    runs-on: ubuntu-latest
+    outputs:
+      previous: ${{ steps.previous.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Previous release with a setup
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list -R "$GITHUB_REPOSITORY" --json tagName -q '.[].tagName' | while read -r t; do
+            if gh release view "$t" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -q -- '-setup.exe$'; then echo "$t"; break; fi
+          done)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(tr -d '\r\n' < VERSION)
+          gh release create "v$v" assets/* --target "$GITHUB_SHA" --title "ORBIT $v" --generate-notes
+
+  update-from-previous:
+    needs: publish
+    if: needs.publish.outputs.previous != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the previous release inside the app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ needs.publish.outputs.previous }}" -R $env:GITHUB_REPOSITORY -p '*-setup.exe' -D old
+          ./tools/check_update.ps1 -Setup (Get-ChildItem old/*-setup.exe).FullName -Expected (Get-Content VERSION -Raw).Trim()
