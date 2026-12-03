@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>ORBIT</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: #1b1e24; color: #d8d3c8;
+         font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 420px; padding: 24px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0; color: #a7a298; }
+  #error { display: none; margin-top: 18px; padding: 12px 14px; border-left: 3px solid #c98b4f;
+           background: rgba(0, 0, 0, .25); color: #d8d3c8; white-space: pre-wrap; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ORBIT startet</h1>
+  <p id="state">Das dauert beim ersten Mal etwas länger.</p>
+  <div id="error"></div>
+</main>
+<script>
+  // The desktop app calls this when the backend could not be started.
+  window.orbitStartFailed = (text) => {
+    document.getElementById('state').textContent = 'ORBIT konnte nicht starten.';
+    const box = document.getElementById('error');
+    box.textContent = text;
+    box.style.display = 'block';
+  };
+</script>
+</body>
+</html>

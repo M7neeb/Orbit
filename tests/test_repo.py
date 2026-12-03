@@ -27,6 +27,12 @@ def test_backend_reports_the_same_version():
     assert f'VERSION = "{VERSION}"' in read("payload/Anwendung/backend/main.py")
 
 
+def test_desktop_app_has_the_same_version():
+    import json
+    assert json.loads(read("desktop/src-tauri/tauri.conf.json"))["version"] == VERSION
+    assert f'\nversion = "{VERSION}"' in read("desktop/src-tauri/Cargo.toml")
+
+
 def test_installer_writes_the_same_version():
     assert f"app_version = '{VERSION}'" in read("Install_ORBIT.ps1")
 
@@ -75,7 +81,7 @@ def test_release_zip_contents(tmp_path):
             assert needed in rel
         for unwanted in ("README.md", "VERSION", ".gitattributes", "ruff.toml", "requirements-dev.txt"):
             assert unwanted not in rel
-        assert not any(r.startswith(("tests/", "tools/")) or "__pycache__" in r for r in rel)
+        assert not any(r.startswith(("tests/", "tools/", "desktop/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
         listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md))'", update_script)

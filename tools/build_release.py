@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 # These files are not part of the package users download.
 # Top level only: payload/Anwendung/tests ships, the update script runs it.
-TOP_SKIP = {"tests", "tools", "dist"}
+TOP_SKIP = {"tests", "tools", "dist", "desktop"}
 SKIP_DIRS = {"__pycache__"}
 SKIP_FILES = {".gitignore", ".gitattributes", "README.md", "VERSION", "ruff.toml", "requirements-dev.txt"}
 WINDOWS_TEXT = {".bat", ".cmd", ".ps1", ".txt"}
