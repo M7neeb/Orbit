@@ -174,12 +174,25 @@ def test_update_bar_and_settings(orbit):
             page.uncheck("#orbitAutoUpdate")
             page.click("#orbitUpdateSave")
             page.wait_for_function("document.querySelector('#orbitUpdateInfo').textContent.includes('fragt')")
+            assert orbit.api("/api/update")[1]["auto_update"] is False
+            # Turning checks off hides the offer and disables the install choice.
+            assert page.is_checked("#orbitUpdateCheck")
+            page.uncheck("#orbitUpdateCheck")
+            assert page.is_disabled("#orbitAutoUpdate")
+            page.click("#orbitUpdateSave")
+            page.wait_for_function("document.querySelector('#orbitUpdateInfo').textContent.includes('sucht nicht')")
+            page.evaluate("refreshUpdate()")
+            bar.wait_for(state="hidden")
+            page.reload()
+            page.locator(".nav[data-id='einstellungen']").first.click(force=True)
+            page.wait_for_function("document.querySelector('#orbitVersionInfo')?.textContent.includes('Installiert')")
+            assert not page.is_checked("#orbitUpdateCheck"), "the choice survives a restart"
             assert not errors, errors
             browser.close()
-        assert orbit.api("/api/update")[1]["auto_update"] is False
+        assert orbit.api("/api/update")[1]["update_check"] is False
     finally:
         orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "progress": None})
-        orbit.api("/api/settings/update", {"auto_update": True})
+        orbit.api("/api/settings/update", {"auto_update": True, "update_check": True})
 
 
 def test_hidden_parts_stay_hidden(orbit):

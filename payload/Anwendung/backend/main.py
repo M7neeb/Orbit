@@ -41,7 +41,7 @@ DEFAULT_SETTINGS = {
     "app_name": "ORBIT", "ollama_url": OLLAMA_URL, "default_model": None, "advanced_model": None,
     "max_loaded_models": 1, "max_parallel_inference": 1, "num_ctx": "auto", "num_predict_chat": 4096,
     "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
-    "auto_update": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
+    "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
 }
 
 
@@ -1298,9 +1298,16 @@ async def update_status():
     recent = reported is not None and time.monotonic() - reported < 24 * 3600
     with db() as con:
         dev_active = bool(dev_task_alive() and con.execute("SELECT 1 FROM dev_runs WHERE status='running'").fetchone())
-    return {**{k: v for k, v in UPDATE.items() if k != "reported_at"}, "current": VERSION, "desktop": recent,
-            "auto_update": bool(settings.get("auto_update", True)), "idle_s": (SCHEDULER["last"] or {}).get("idle_s"),
-            "dev_active": dev_active}
+    status = {**{k: v for k, v in UPDATE.items() if k != "reported_at"}, "current": VERSION, "desktop": recent,
+              "auto_update": bool(settings.get("auto_update", True)), "update_check": update_checks_on(),
+              "idle_s": (SCHEDULER["last"] or {}).get("idle_s"), "dev_active": dev_active}
+    if not status["update_check"]:
+        status.update(available=False, install_requested=False)
+    return status
+
+
+def update_checks_on() -> bool:
+    return bool(settings.get("update_check", True))
 
 
 @app.post("/api/update/state")
@@ -1315,7 +1322,7 @@ async def update_report(body: UpdateState):
 
 @app.post("/api/update/install")
 async def update_install():
-    if not UPDATE["available"]:
+    if not UPDATE["available"] or not update_checks_on():
         raise HTTPException(status_code=409, detail="Es ist kein Update verfügbar.")
     UPDATE["install_requested"] = True
     log(f"Update auf {UPDATE['version']} angefordert")
@@ -1324,13 +1331,18 @@ async def update_install():
 
 class UpdateSettings(BaseModel):
     auto_update: bool
+    update_check: Optional[bool] = None
 
 
 @app.post("/api/settings/update")
 async def select_update(body: UpdateSettings):
     settings["auto_update"] = body.auto_update
+    if body.update_check is not None:
+        settings["update_check"] = body.update_check
+        if not body.update_check:
+            UPDATE["install_requested"] = False
     save_settings()
-    return {"ok": True, "auto_update": body.auto_update}
+    return {"ok": True, "auto_update": body.auto_update, "update_check": update_checks_on()}
 
 
 @app.get("/api/ollama/test")

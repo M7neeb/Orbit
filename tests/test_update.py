@@ -7,8 +7,9 @@ import pytest
 @pytest.fixture
 def update(orbit):
     orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "error": None})
-    orbit.api("/api/settings/update", {"auto_update": True})
+    orbit.api("/api/settings/update", {"auto_update": True, "update_check": True})
     yield
+    orbit.api("/api/settings/update", {"auto_update": True, "update_check": True})
     orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "error": None})
 
 
@@ -40,3 +41,19 @@ def test_auto_update_setting_is_saved(orbit, update):
 
 def test_unknown_state_is_refused(orbit, update):
     assert orbit.api("/api/update/state", {"state": "kaputt"})[0] == 422
+
+
+def test_update_checks_can_be_turned_off(orbit, update):
+    orbit.api("/api/update/state", {"available": True, "version": "9.9.1", "notes": "- neu"})
+    body = orbit.api("/api/settings/update", {"auto_update": True, "update_check": False})[1]
+    assert body["update_check"] is False
+    status = orbit.api("/api/update")[1]
+    # The app reads this before every check and then does not contact GitHub at all.
+    assert status["update_check"] is False
+    assert status["available"] is False, "no update offered while checks are off"
+    assert orbit.api("/api/update/install", {})[0] == 409
+    # An older dashboard that only sends auto_update must not turn checks back on.
+    orbit.api("/api/settings/update", {"auto_update": False})
+    assert orbit.api("/api/update")[1]["update_check"] is False
+    orbit.api("/api/settings/update", {"auto_update": True, "update_check": True})
+    assert orbit.api("/api/update")[1]["update_check"] is True

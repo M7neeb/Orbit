@@ -46,6 +46,11 @@ fn api_get() -> Option<Value> {
         .ok()
 }
 
+/// The user can turn update checks off; then ORBIT does not contact GitHub at all.
+pub fn checks_allowed(status: Option<&Value>) -> bool {
+    status.is_none_or(|s| s["update_check"] != json!(false))
+}
+
 fn report(state: Value) {
     let _ = ureq::post(&format!("http://127.0.0.1:{PORT}/api/update/state"))
         .timeout(Duration::from_secs(15))
@@ -126,15 +131,25 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(FIRST_CHECK);
         wait_until_up();
         let current = app.package_info().version.to_string();
-        let mut update = check(&app);
+        let mut allowed = checks_allowed(api_get().as_ref());
+        let mut update = if allowed { check(&app) } else { None };
         let mut checked = Instant::now();
         loop {
             std::thread::sleep(POLL_EVERY);
-            if checked.elapsed() >= CHECK_EVERY {
+            let Some(status) = api_get() else { continue };
+            let now_allowed = checks_allowed(Some(&status));
+            if !now_allowed {
+                update = None;
+                allowed = false;
+                continue;
+            }
+            if !allowed || checked.elapsed() >= CHECK_EVERY {
+                // Turned back on, or time for the regular check.
+                allowed = true;
                 update = check(&app);
                 checked = Instant::now();
+                continue;
             }
-            let Some(status) = api_get() else { continue };
             let Some(found) = update.as_ref() else {
                 if status["desktop"] != json!(true) {
                     // The backend restarted and forgot that it runs inside the app.
@@ -177,6 +192,14 @@ mod tests {
         assert!(!is_patch("0.6.1", "0.6.1"));
         assert!(!is_patch("0.6.2", "0.6.1"));
         assert!(!is_patch("0.6.0", "0.6.1-beta"));
+    }
+
+    #[test]
+    fn update_checks_can_be_turned_off() {
+        assert!(checks_allowed(None), "backend not reachable yet: keep the default");
+        assert!(checks_allowed(Some(&json!({"update_check": true}))));
+        assert!(checks_allowed(Some(&json!({}))), "older backend without the setting");
+        assert!(!checks_allowed(Some(&json!({"update_check": false}))));
     }
 
     #[test]
