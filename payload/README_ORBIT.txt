@@ -1,5 +1,8 @@
-ORBIT 0.6.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.6.2 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.6.2 (Fehlerbehebung)
+- Oben im Dashboard stand eine leere grüne Leiste. Sie erscheint jetzt nur noch, wenn es ein Update gibt.
 
 NEU IN 0.6.1 (Fehlerbehebung)
 - Einstellungen → Updates sagt jetzt richtig, wann kleine Fehlerbehebungen von selbst kommen: wenn der PC 15 Minuten ruht.

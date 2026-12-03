@@ -1,6 +1,6 @@
 [package]
 name = "orbit"
-version = "0.6.1"
+version = "0.6.2"
 description = "ORBIT desktop app"
 license = "MIT"
 edition = "2021"
