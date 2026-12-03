@@ -78,8 +78,8 @@ def test_release_zip_contents(tmp_path):
         assert not any(r.startswith(("tests/", "tools/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "versteckter Ordner im Paket"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
-        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt))'", update_script)
-        assert len(listed_files) >= 9
+        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html))'", update_script)
+        assert len(listed_files) >= 10
         for listed in listed_files:
             assert "payload/" + listed.replace("\\", "/") in rel, f"Update braucht {listed}"
         for n in names:

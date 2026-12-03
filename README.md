@@ -6,7 +6,7 @@ geprüften Schritten weiter.
 
 ## Installation
 
-1. Unter [Releases](https://github.com/M7neeb/orbit/releases) die neueste `ORBIT_<Version>.zip` laden
+1. Unter [Releases](https://github.com/M7neeb/Orbit/releases) die neueste `ORBIT_<Version>.zip` laden
    und vollständig entpacken.
 2. `INSTALL-ORBIT.bat` doppelklicken (bestehende Installation: `UPDATE-ORBIT.bat`).
 3. Danach `Start_ORBIT.bat` starten und http://127.0.0.1:8765 öffnen.

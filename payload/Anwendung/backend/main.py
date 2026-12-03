@@ -42,7 +42,7 @@ NUM_CTX = int(settings.get("num_ctx", 16384))  # explizites Kontextfenster statt
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))
 INFERENCE_TIMEOUT_S = int(settings.get("inference_timeout_s", 600))
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 app = FastAPI(title="ORBIT", version=VERSION, description="Lokaler ORBIT-Assistent mit kontrollierter Selbstentwicklung")
 app.mount("/static", StaticFiles(directory=str(FRONTEND)), name="static")

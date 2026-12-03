@@ -1,5 +1,12 @@
-ORBIT 0.3.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.3.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.3.1 (Fehlerbehebung)
+- Selbstentwicklung unter Windows: Gueltige Aenderungen wurden abgelehnt, wenn der ORBIT-Ordner ueber einen Kurznamen oder eine Verknuepfung erreicht wurde. Behoben.
+- Die Selbstentwicklung schliesst ihre Datenbankverbindungen wieder; vorher blieb die Datenbank unter Windows gesperrt.
+- Dashboard auf dem Handy: Der Arbeitsbereich scrollt jetzt, vorher war alles unterhalb des ersten Bildschirms abgeschnitten.
+- Das Update ersetzt jetzt auch das Dashboard (frontend/index.html). Die alte Datei liegt in Backups_und_Versionen\Anwendung.
+- Umlaute in den Installationsfenstern werden richtig angezeigt.
 
 NEU IN 0.3.0 (Fehlerbehebung)
 - Ollama-Aufruf mit Streaming, festem Kontext (num_ctx 16384) und Laengenbegrenzung; Fehlermeldungen nennen jetzt den genauen Fehlertyp.
