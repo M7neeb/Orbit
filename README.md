@@ -12,7 +12,12 @@ The app's interface is currently in German. An English interface is planned.
 - Memory: ORBIT notes what stays important from your chats (dates, plans, people, preferences) and
   uses it later. "Merk dir, ..." saves something right away, "Vergiss, ..." removes it again. The
   memory screen lists everything it knows, with search, edit and delete
-- Daily backup of chats and memory to a folder on another drive, kept for 14 days
+- Tasks, projects, notes and appointments, added by simply saying so in the chat ("Neue Aufgabe:
+  Referat bis Freitag", "Erinner mich morgen um 15 Uhr an ...") or in their own screens. Finish,
+  move and list them by chat too
+- Reminders as Windows notifications, also while the window is closed, with "done" and "snooze"
+  buttons. Missed reminders arrive as one summary
+- Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
 - Settings that adapt to your hardware: the context size follows your graphics card's memory
