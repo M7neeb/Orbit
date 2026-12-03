@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import phone
+from . import notify, phone, push
 from . import planner as plan
 from .workshop import Workshop
 
@@ -152,6 +152,7 @@ def init_db() -> None:
         mem.init(con)
         plan.init(con)
         phone.init(con)
+        push.init(con)
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -353,6 +354,7 @@ async def startup() -> None:
     if resume:
         spawn_dev_task(str(resume['id']))
     SCHEDULER["task"] = asyncio.create_task(idle_scheduler())
+    spawn_background(reminder_sender())
     spawn_background(index_memory())
 
 
@@ -972,7 +974,17 @@ async def backup_step(force: bool = False) -> list[str]:
 
 
 @app.post("/api/chat")
-async def chat(body: ChatRequest):
+async def chat(body: ChatRequest, request: Request):
+    reply = await answer_chat(body)
+    device = request.state.device
+    if device is not None:
+        # The phone that asked gets a buzz; it stays quiet while ORBIT is open in front.
+        message = {"title": "ORBIT", "body": reply["response"][:140], "tag": "reply", "url": "/"}
+        spawn_background(asyncio.to_thread(push_now, message, device["id"]))
+    return reply
+
+
+async def answer_chat(body: ChatRequest) -> dict:
     conversation_id = body.conversation_id or "main"
     model = settings.get("default_model")
     save_message(conversation_id, "user", body.message, model)
@@ -1633,7 +1645,78 @@ async def reminders_done(body: ReminderItem):
     with db() as con:
         if body.kind == "task":
             con.execute("UPDATE plan_tasks SET done_at=COALESCE(done_at,?),updated_at=? WHERE id=?", (now_iso(), now_iso(), body.id))
-        plan.mark_reminded(con, body.kind, body.id, local_now())
+        plan.close_everywhere(con, body.kind, body.id, local_now(), morning(), event_lead())
+    return {"ok": True}
+
+
+def push_folder() -> Path:
+    return DB_PATH.parent
+
+
+def push_now(message: dict, device_id: Optional[int] = None) -> int:
+    with db() as con:
+        return push.send(con, push_folder(), message, device_id, log=log)
+
+
+def send_push(con, message: dict) -> bool:
+    payload = {k: v for k, v in message.items() if k != "items"}
+    return push.send(con, push_folder(), payload, log=log) > 0
+
+
+def reminder_channels(con) -> dict:
+    """The channels that can deliver right now."""
+    channels = {}
+    if push.has_subscribers(con):
+        channels["push"] = send_push
+    return channels
+
+
+def send_reminders() -> None:
+    if not settings.get("reminders", True):
+        return
+    with db() as con:
+        notify.tick(con, local_now(), morning(), event_lead(), reminder_channels(con))
+
+
+async def reminder_sender() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(send_reminders)
+        except Exception as exc:
+            log(f"Erinnerungen senden fehlgeschlagen: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(30)
+
+
+@app.post("/api/push/tick")
+async def push_tick(request: Request):
+    """Sends what is due now instead of waiting for the next round."""
+    pc_only(request)
+    await asyncio.to_thread(send_reminders)
+    return {"ok": True}
+
+
+@app.get("/api/push/key")
+async def push_key():
+    return {"key": await asyncio.to_thread(push.public_key, push_folder())}
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(pattern=r"^https?://", max_length=1000)
+    keys: PushKeys
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(body: PushSubscription, request: Request):
+    device = request.state.device
+    if device is None:
+        raise HTTPException(status_code=403, detail="Benachrichtigungen gibt es nur auf einem gekoppelten Handy.")
+    with db() as con:
+        push.subscribe(con, device["id"], body.endpoint, body.keys.p256dh, body.keys.auth, now_iso())
     return {"ok": True}
 
 

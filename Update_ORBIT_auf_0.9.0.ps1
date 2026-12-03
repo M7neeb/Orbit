@@ -12,7 +12,7 @@ try {
     $files = @(
         'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py',
         'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',
-        'Anwendung\backend\memory.py', 'Anwendung\backend\planner.py', 'Anwendung\tests\test_planner.py', 'Anwendung\backend\phone.py', 'Anwendung\backend\secrets_store.py', 'Anwendung\tests\test_phone.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
+        'Anwendung\backend\memory.py', 'Anwendung\backend\planner.py', 'Anwendung\tests\test_planner.py', 'Anwendung\backend\phone.py', 'Anwendung\backend\secrets_store.py', 'Anwendung\backend\push.py', 'Anwendung\backend\notify.py', 'Anwendung\tests\test_phone.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
         'Anwendung\frontend\index.html', 'Anwendung\docs\DEVELOPMENT_GOALS.md',
         'Anwendung\frontend\fonts\Spectral-400.woff2', 'Anwendung\frontend\fonts\Spectral-600.woff2',
         'Anwendung\frontend\fonts\IBMPlexSans-400.woff2', 'Anwendung\frontend\fonts\IBMPlexSans-500.woff2',

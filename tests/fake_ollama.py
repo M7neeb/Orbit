@@ -6,17 +6,19 @@ Besides the real endpoints it has /test/* endpoints that let a test put the fake
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import re
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
 
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "plan": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": []}
+         "facts": [], "plan": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
+         "pushes": [], "push_status": {}}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -107,7 +109,7 @@ async def set_state(body: dict):
         state["loaded"] = {n: MODELS.get(n, 1) for n in body["loaded"]}
     if "vram_share" in body:
         state["vram_share"] = body["vram_share"]
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan"):
+    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "push_status"):
         if key in body:
             state[key] = body[key]
     if body.get("reset"):
@@ -118,9 +120,21 @@ async def set_state(body: dict):
         state["plan"], state["plan_asks"] = None, 0
         state["prompts"].clear()
         state["pulls"].clear()
+        state["pushes"].clear()
+        state["push_status"] = {}
     return state
 
 
 @app.get("/test/state")
 async def get_state():
     return state
+
+
+@app.post("/test/push/{name}")
+async def push_service(name: str, request: Request):
+    """Stands in for Apple's and Google's push services: keeps the encrypted body for the test to open."""
+    status = state["push_status"].get(name, 201)
+    if status < 300:
+        state["pushes"].append({"name": name, "body": base64.b64encode(await request.body()).decode(),
+                                "headers": {k.lower(): v for k, v in request.headers.items()}})
+    return Response(status_code=status)

@@ -449,6 +449,21 @@ def mark_reminded(con: sqlite3.Connection, kind: str, item_id: int, now: dt.date
     con.execute(f"UPDATE {table(kind)} SET reminded_at=? WHERE id=?", (now.isoformat(timespec="seconds"), item_id))
 
 
+OTHER_CHANNELS = ("push", "telegram")
+
+
+def close_everywhere(con: sqlite3.Connection, kind: str, item_id: int, now: dt.datetime, morning: str,
+                     lead_min: int = EVENT_LEAD_MIN) -> None:
+    """"Erledigt" on any channel: no channel shows this reminder again."""
+    mark_reminded(con, kind, item_id, now)
+    row = con.execute(f"SELECT * FROM {table(kind)} WHERE id=?", (item_id,)).fetchone()
+    at = row and (task_reminder(row, morning) if kind == "task" else event_reminder(row, morning, lead_min))
+    if at:
+        item = {"kind": kind, "id": item_id, "at": at.isoformat(timespec="minutes")}
+        for channel in OTHER_CHANNELS:
+            mark_sent(con, channel, [item], now)
+
+
 def mark_sent(con: sqlite3.Connection, channel: str, items: list[dict], now: dt.datetime) -> None:
     con.executemany("INSERT OR IGNORE INTO plan_sent(kind, item_id, channel, at, sent_at) VALUES(?,?,?,?,?)",
                     [(i["kind"], i["id"], channel, i["at"], now.isoformat(timespec="seconds")) for i in items])
