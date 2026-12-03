@@ -1,5 +1,12 @@
-ORBIT 0.8.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.9.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.9.0
+- Aufgaben, Projekte, Notizen und Termine. Sag es im Chat („Neue Aufgabe: Referat bis Freitag“, „Notiz für Projekt Mathe: …“, „Termin am 12.12. um 10 Uhr Zahnarzt“), ORBIT trägt es ein.
+- „Erinner mich Freitag um 15 Uhr an das Referat“: ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Mit „Erledigt“ und „In 1 Stunde“. Termine 15 Minuten vorher, Aufgaben ohne Uhrzeit um 8 Uhr. Was verpasst wurde, kommt gesammelt in einer Nachricht.
+- Im Chat abhaken, verschieben, löschen und fragen: „Referat ist erledigt“, „Verschieb den Zahnarzt auf Montag“, „Was steht diese Woche an?“.
+- Neue Bereiche „Aufgaben“ (Alt + 3) und „Notizen“ (Alt + 4). Termine (Alt + 2) liegen jetzt in der ORBIT-Datenbank und sind in der täglichen Sicherung. Alte Termine aus dem Kalender werden einmal übernommen.
+- Einstellungen → Erinnerungen: an oder aus, Uhrzeit für Aufgaben, Vorlauf für Termine.
 
 NEU IN 0.8.1
 - Einstellungen → Updates → „Nach Updates suchen“ lässt sich ausschalten. Dann fragt ORBIT GitHub gar nicht mehr.
