@@ -477,6 +477,37 @@ async def phone_pair(body: PairBody, request: Request):
     return response
 
 
+# device id -> (visible, monotonic time); the phone reports when ORBIT comes to the front or leaves it.
+PHONE_FRONT: dict[int, tuple[bool, float]] = {}
+
+
+def phone_in_front(device_id: int) -> bool:
+    visible, at = PHONE_FRONT.get(device_id, (False, 0.0))
+    return visible and time.monotonic() - at < 60
+
+
+class PhoneActive(BaseModel):
+    visible: bool
+
+
+@app.post("/api/phone/active")
+async def phone_active(body: PhoneActive, request: Request):
+    if request.state.device is not None:
+        PHONE_FRONT[request.state.device["id"]] = (body.visible, time.monotonic())
+    return {"ok": True}
+
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return FileResponse(FRONTEND / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+async def service_worker():
+    # Served from the root so it may handle the whole app; never cached, so updates arrive.
+    return FileResponse(FRONTEND / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/phone/me")
 async def phone_me(request: Request):
     device = request.state.device
@@ -977,8 +1008,8 @@ async def backup_step(force: bool = False) -> list[str]:
 async def chat(body: ChatRequest, request: Request):
     reply = await answer_chat(body)
     device = request.state.device
-    if device is not None:
-        # The phone that asked gets a buzz; it stays quiet while ORBIT is open in front.
+    if device is not None and not phone_in_front(device["id"]):
+        # The phone that asked gets a buzz, unless ORBIT is open in front on it.
         message = {"title": "ORBIT", "body": reply["response"][:140], "tag": "reply", "url": "/"}
         spawn_background(asyncio.to_thread(push_now, message, device["id"]))
     return reply

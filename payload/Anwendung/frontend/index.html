@@ -4,12 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ORBIT – Personal AI Assistant</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ORBIT">
+<meta name="theme-color" content="#14161b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f1ece0" media="(prefers-color-scheme: light)">
 <script>
 // Theme and settings level before the first paint, so nothing flashes.
 (()=>{const d=document.documentElement,get=(k,v)=>{try{return JSON.parse(localStorage.getItem(k))||v}catch(e){return v}};
 const light=matchMedia('(prefers-color-scheme: light)');
 const apply=()=>{const c=get('orbit.theme','system');d.dataset.theme=c==='system'?(light.matches?'light':'dark'):c};
-d.dataset.mode=get('orbit.mode','einfach');apply();light.addEventListener('change',apply);window.orbitTheme=apply})();
+d.dataset.mode=get('orbit.mode','einfach');apply();
+// Opened through Tailscale (the phone) or on the PC itself: some parts exist only on one of them.
+d.dataset.where=['127.0.0.1','localhost','[::1]'].includes(location.hostname)?'pc':'phone';light.addEventListener('change',apply);window.orbitTheme=apply})();
 </script>
 <style>
 @font-face{font-family:Spectral;src:url(/static/fonts/Spectral-400.woff2) format('woff2');font-weight:400;font-display:swap}
@@ -152,6 +160,32 @@ input[type=checkbox]{accent-color:var(--cu);width:16px;height:16px;margin:0}
 .time{min-width:46px;font:500 13px var(--mono);color:var(--cu-txt)}
 .del{width:28px;height:28px;border:0;border-radius:var(--r);background:none;display:grid;place-items:center;color:var(--faint);opacity:0}.ap:hover .del,.del:focus-visible{opacity:1}.del:hover{background:var(--hover);color:var(--txt)}.del svg{width:14px;height:14px}
 @media(hover:none){.del{opacity:1}}
+html[data-where=phone] .pc-only,html[data-where=pc] .phone-only{display:none!important}
+.gate{position:fixed;inset:0;z-index:50;background:var(--bg);overflow:auto;display:flex;justify-content:center;
+  padding:calc(env(safe-area-inset-top) + 56px) 24px calc(env(safe-area-inset-bottom) + 32px)}
+.gate[hidden]{display:none}
+.gate-in{width:100%;max-width:380px}
+.gate .mark{display:block;transform:scale(1.4);transform-origin:left center;margin:4px 0 34px}
+.gate h1{font:600 28px/1.15 var(--serif);margin:0 0 12px;letter-spacing:-.01em}
+.gate p{margin:0 0 14px;color:var(--mute);line-height:1.55}
+.gate ol{margin:22px 0;padding:0;list-style:none;counter-reset:s;border-top:1px solid var(--line)}
+.gate ol li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);line-height:1.5}
+.gate ol li::before{content:counter(s);font:500 13px var(--mono);color:var(--cu-txt);padding-top:2px}
+.gate ol svg{width:18px;height:18px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:1.6;margin:0 2px}
+.gate label{display:block;font-size:13px;color:var(--mute);margin:18px 0 6px}
+.gate .code{font:500 30px var(--mono);letter-spacing:.32em;text-align:center;padding:12px 8px}
+.gate .btn{width:100%;margin-top:18px;min-height:46px}
+.gate .btn+.btn{margin-top:10px}
+.gate .err{color:var(--err);margin-top:12px;min-height:1.5em}
+#reminderBar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--cu);background:var(--cu-wash)}
+#reminderBar[hidden]{display:none}
+#reminderBar .t{flex:1;min-width:160px}#reminderBar .t b{display:block;font-weight:600}#reminderBar .t small{color:var(--mute)}
+.phone-connect{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;margin:14px 0 22px;padding:14px;border:1px solid var(--line);background:var(--well)}
+.phone-connect img.qr{width:156px;height:156px;display:block;background:#fff;padding:6px}
+.phone-connect .big{font:500 26px var(--mono);letter-spacing:.18em;color:var(--cu-txt);margin:6px 0 2px}
+.phone-connect .addr{font:500 13px var(--mono);word-break:break-all;user-select:all}
+@media(max-width:560px){.phone-connect{grid-template-columns:1fr}}
+.ts-problem{color:var(--warn)}.ts-problem a,.gate a{color:var(--cu-txt);text-underline-offset:3px}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .add{margin:0;min-width:0}.form .w,.form .btn{grid-column:1/-1}
 .tb{container-type:inline-size}
 .cg b.k::after{content:'';position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--cu)}
@@ -321,8 +355,10 @@ h1{font-size:26px}
   <header class="top"><h1 id="gr"></h1><span id="dt"></span></header>
   <div class="orbit-alert" id="orbitProblems" role="status" hidden></div>
   <div class="orbit-alert orbit-update" id="orbitUpdate" role="status" hidden></div>
+  <div id="reminderBar" role="alert" hidden></div>
   <div class="ws" id="ws"></div>
 </main>
+<section class="gate" id="gate" hidden><div class="gate-in" id="gateIn"></div></section>
 <script>
 const I={
 chat:'<path d="M4 5.5h16v10.5H9.5L4 20z"/>',
@@ -352,6 +388,102 @@ manage:'<path d="M4 7h16M4 12h16M4 17h10"/>',
 x:'<path d="M6 6l12 12M18 6L6 18"/>',
 check:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.7 2.7L16 9.5"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24">${I[n]}</svg>`;
+/* Phone: ORBIT opened through Tailscale. Pairing, the Home Screen step on the iPhone, notifications. */
+const ON_PHONE=document.documentElement.dataset.where==='phone';
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+const STANDALONE=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+const PUSH_OK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const SHARE_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>';
+function deviceName(){const u=navigator.userAgent;return /iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android-Handy':'Handy'}
+function gate(html){const g=document.getElementById('gate');document.getElementById('gateIn').innerHTML=`<span class="mark"><i></i></span>${html}`;g.hidden=false;return g}
+function closeGate(){document.getElementById('gate').hidden=true}
+function showGuide(){gate(`<h1>Erst auf den Home-Bildschirm</h1><p>Auf dem iPhone kann ORBIT dir nur als App vom Home-Bildschirm Erinnerungen schicken. Das Koppeln passiert deshalb dort.</p>
+<ol><li><span>Unten in Safari auf ${SHARE_ICON} Teilen tippen.</span></li><li><span>„Zum Home-Bildschirm“ wählen, dann „Hinzufügen“.</span></li><li><span>ORBIT auf dem Home-Bildschirm öffnen und dort koppeln.</span></li></ol>`)}
+function showPairing(){
+  if(IOS&&!STANDALONE)return showGuide();
+  const g=gate(`<h1>Mit deinem PC koppeln</h1><p>Am PC in ORBIT unter Einstellungen → Handy auf „Handy verbinden“ klicken. Dort steht ein sechsstelliger Code.</p>
+<form id="pairForm"><label for="pairCode">Code</label><input class="add code" id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" required>
+<label for="pairName">Name dieses Geräts</label><input class="add" id="pairName" maxlength="60" value="${orbitEscape(deviceName())}">
+<button class="btn pri" id="pairGo">Koppeln</button><p class="err" id="pairErr" role="alert"></p></form>`);
+  const f=g.querySelector('#pairForm'),code=g.querySelector('#pairCode'),err=g.querySelector('#pairErr'),go=g.querySelector('#pairGo');
+  code.oninput=()=>{code.value=code.value.replace(/\D/g,'').slice(0,6);err.textContent=''};
+  f.onsubmit=async e=>{e.preventDefault();if(code.value.length!==6){err.textContent='Der Code hat sechs Ziffern.';return}go.disabled=true;
+    try{await orbitApi('/api/phone/pair',{method:'POST',body:JSON.stringify({code:code.value,name:g.querySelector('#pairName').value})});
+      if(PUSH_OK&&Notification.permission==='default')showPushStep();else{closeGate();start()}}
+    catch(x){err.textContent=x.message==='Code falsch oder abgelaufen'?'Code falsch oder abgelaufen. Am PC einen neuen holen und noch einmal versuchen.':x.message;go.disabled=false;code.select()}};
+  code.focus()}
+function showPushStep(){
+  const g=gate(`<h1>Erinnerungen aufs Handy?</h1><p>ORBIT meldet sich, wenn eine Aufgabe oder ein Termin fällig ist und wenn eine Antwort fertig ist, während du woanders bist.</p>
+<button class="btn pri" id="pushYes">Benachrichtigungen erlauben</button><button class="btn muted" id="pushLater">Später</button><p class="err" id="pushErr" role="alert"></p>`);
+  g.querySelector('#pushLater').onclick=()=>{closeGate();start()};
+  g.querySelector('#pushYes').onclick=async()=>{const r=await enablePush().catch(x=>x.message);if(r==='granted'||r==='denied'){closeGate();start()}else g.querySelector('#pushErr').textContent=r}}
+function showOffline(){gate(`<h1>PC nicht erreichbar</h1><p>ORBIT auf dem PC ist gerade nicht erreichbar.</p><p>Ist der PC an, und ist Tailscale auf dem PC und auf diesem Handy verbunden?</p><button class="btn pri" id="retry">Nochmal versuchen</button>`).querySelector('#retry').onclick=()=>location.reload()}
+const b64key=k=>{const s=atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-k.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
+// Asks for permission (only from a tap) and hands the subscription to the PC. Returns the permission.
+async function enablePush(){
+  if(!PUSH_OK)return 'unsupported';
+  const perm=await Notification.requestPermission();if(perm!=='granted')return perm;
+  await syncPush();return 'granted'}
+async function syncPush(){
+  if(!PUSH_OK||Notification.permission!=='granted')return false;
+  const reg=await navigator.serviceWorker.ready,{key}=await orbitApi('/api/push/key');
+  let sub=await reg.pushManager.getSubscription();
+  if(sub&&btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey||[]))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==key){await sub.unsubscribe();sub=null}
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64key(key)});
+  await orbitApi('/api/push/subscribe',{method:'POST',body:JSON.stringify(sub.toJSON())});return true}
+async function wirePushSettings(root){
+  const box=root.querySelector('#pushSection');if(!box||!ON_PHONE)return;
+  const info=box.querySelector('#pushInfo'),btn=box.querySelector('#pushOn');
+  orbitApi('/api/phone/me').then(m=>{box.querySelector('#pushName').textContent=`Gekoppelt als „${m.name}“.`}).catch(()=>{});
+  const show=()=>{btn.hidden=true;
+    if(!PUSH_OK)info.textContent=IOS?'Benachrichtigungen gehen auf dem iPhone nur in der App vom Home-Bildschirm, ab iOS 16.4.':'Dieser Browser kann keine Benachrichtigungen empfangen.';
+    else if(Notification.permission==='denied')info.textContent=IOS?'Blockiert. In den iPhone-Einstellungen → Mitteilungen → ORBIT wieder erlauben.':'Blockiert. In den Einstellungen des Browsers für diese Seite wieder erlauben.';
+    else if(Notification.permission==='granted')info.textContent='An. Erinnerungen und Antworten kommen aufs Handy.';
+    else{info.textContent='Aus.';btn.hidden=false}};
+  show();btn.onclick=async()=>{btn.disabled=true;try{await enablePush()}catch(x){info.textContent=x.message}btn.disabled=false;show()}}
+const TS_TEXT={missing:'Tailscale ist auf diesem PC nicht installiert. Lade es von <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a>, melde dich an und installiere die App auch auf dem Handy, mit demselben Konto.',
+  stopped:'Tailscale ist installiert, aber nicht verbunden. Unten rechts im Tray auf Tailscale klicken und „Connect“ wählen, dann hier „Aktualisieren“.',
+  https_off:'Tailscale muss ORBIT einmal erlauben, eine sichere Adresse zu benutzen. Diese Seite öffnen, bestätigen und dann noch einmal „Handy verbinden“:',
+  failed:'Tailscale hat die Adresse nicht eingerichtet. Tailscale neu starten und noch einmal versuchen.'};
+function tsLine(t){
+  if(!t)return 'Tailscale wird geprüft …';
+  if(!t.problem)return t.url?`Tailscale ist verbunden. Adresse: <span class="addr">${orbitEscape(t.url)}</span>`:'Tailscale ist verbunden.';
+  const link=t.problem==='https_off'?` <a href="${orbitEscape(t.enable_url||'https://login.tailscale.com/admin/dns')}" target="_blank" rel="noopener">${orbitEscape(t.enable_url||'login.tailscale.com/admin/dns')}</a>`:'';
+  return `<span class="ts-problem">${TS_TEXT[t.problem]||TS_TEXT.failed}</span>${link}`}
+async function wirePhoneSettings(root){
+  const box=root.querySelector('#phoneSection');if(!box||ON_PHONE)return;
+  const ts=box.querySelector('#phoneTs'),out=box.querySelector('#phoneConnect'),list=box.querySelector('#phoneList'),go=box.querySelector('#phoneConnectBtn');
+  const when=v=>v?new Date(v.replace(' ','T')).toLocaleString('de-DE',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'noch nie';
+  const showCode=(t,p)=>{if(!t||t.problem||!t.url||!p){out.innerHTML='';return}
+    out.innerHTML=`<div class="phone-connect"><img class="qr" src="/api/phone/qr.svg?t=${Date.now()}" alt="QR-Code mit der Adresse"><div><p class="mu">1. QR-Code mit der Handy-Kamera scannen (Tailscale muss auf dem Handy an sein).</p><p class="addr">${orbitEscape(t.url)}</p><p class="mu" style="margin-top:12px">2. Auf dem Handy diesen Code eingeben:</p><div class="big" id="phoneCode">${p.code.slice(0,3)} ${p.code.slice(3)}</div><small class="mu">gilt bis ${new Date(p.expires_at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})} Uhr</small></div></div>`};
+  const load=async()=>{try{const d=await orbitApi('/api/phone');ts.innerHTML=tsLine(d.tailscale);
+      list.innerHTML=d.devices.map(x=>`<li data-dev="${x.id}"><span style="flex:1">${orbitEscape(x.name)}<small class="meta" style="display:block">zuletzt da: ${when(x.last_seen)}</small></span><button class="btn muted" data-rm="${x.id}">Entfernen</button></li>`).join('')||'<li class="mu">Noch kein Handy gekoppelt.</li>';
+      if(!out.innerHTML)showCode(d.tailscale,d.pairing)}catch(x){ts.textContent=x.message}};
+  go.onclick=async()=>{go.disabled=true;ts.textContent='Richte Tailscale ein …';try{const d=await orbitApi('/api/phone/connect',{method:'POST'});ts.innerHTML=tsLine(d.tailscale);showCode(d.tailscale,d.pairing)}catch(x){ts.textContent=x.message}go.disabled=false};
+  box.querySelector('#phoneReload').onclick=load;
+  list.onclick=e=>{const b=e.target.closest('[data-rm]');if(b)confirmClick(b,()=>orbitApi('/api/phone/devices/'+b.dataset.rm,{method:'DELETE'}).then(load).catch(x=>{ts.textContent=x.message}),'Wirklich entfernen?')};
+  load()}
+async function showReminderBar(){
+  const m=/^\?reminder=(task|event):(\d+)$/.exec(location.search);if(!m)return;
+  history.replaceState(null,'','/');
+  const kind=m[1],id=+m[2],item=(kind==='task'?PLAN.tasks:PLAN.events).find(x=>x.id===id);
+  if(!item||item.done_at)return;
+  const bar=document.getElementById('reminderBar');
+  bar.innerHTML=`<div class="t"><b>${orbitEscape(item.title)}</b><small>${orbitEscape(kind==='task'?sayDate(item.due_date,item.due_time):sayDate(item.date,item.time))}</small></div><button class="btn pri" data-act="done">Erledigt</button><button class="btn muted" data-act="snooze">In 1 Stunde</button>`;
+  bar.hidden=false;
+  bar.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;b.disabled=true;
+    try{await orbitApi('/api/reminders/'+b.dataset.act,{method:'POST',body:JSON.stringify({kind,id,...(b.dataset.act==='snooze'?{minutes:60}:{})})});bar.hidden=true;refreshPlan()}catch(x){b.disabled=false}}}
+function reportFront(){if(!ON_PHONE)return;fetch('/api/phone/active',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({visible:document.visibilityState==='visible'})}).catch(()=>{})}
+function start(){
+  render();refreshUpdate();refreshProblems();setInterval(refreshProblems,30000);
+  importOldPlan().then(refreshPlan).then(showReminderBar);
+  if(ON_PHONE){reportFront();document.addEventListener('visibilitychange',reportFront);setInterval(()=>{if(document.visibilityState==='visible')reportFront()},30000);syncPush().catch(()=>{})}}
+async function boot(){
+  if(ON_PHONE&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  if(!ON_PHONE)return start();
+  let me;try{me=await orbitApi('/api/phone/me')}catch(x){return showOffline()}
+  if(!me.paired)return showPairing();
+  start()}
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const NAV=[['sprechen','Chat','chat'],['kalender','Termine','cal'],['aufgaben','Aufgaben','check'],['notizen','Notizen','note'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
 const TT=Object.fromEntries(NAV.map(n=>[n[0],n]));
@@ -367,7 +499,7 @@ const BODY={
 sprechen:()=>`<div class="orbit-chat" data-orbit-chat>
   <div class="orbit-chat-head"><span class="orbit-chat-model" id="orbitChatModel">Lokales Modell wird geprüft …</span><span class="orbit-chat-ready" id="orbitChatState">Verbinde …</span></div>
   <div class="orbit-chat-log" id="orbitChatLog"><div class="orbit-chat-empty">ORBIT ist bereit für deine Aufgaben.</div></div>
-  <div class="orbit-chat-compose"><textarea id="orbitChatInput" rows="2" placeholder="Schreibe ORBIT … (Strg + Enter zum Senden)"></textarea><button class="btn pri" id="orbitChatSend">${ic('send')}Senden</button></div>
+  <div class="orbit-chat-compose"><textarea id="orbitChatInput" rows="2" placeholder="Schreibe ORBIT …${ON_PHONE?'':' (Strg + Enter zum Senden)'}"></textarea><button class="btn pri" id="orbitChatSend">${ic('send')}Senden</button></div>
   <div class="orbit-chat-note">Deine Nachrichten werden lokal in der ORBIT-Datenbank gespeichert. „Entwickle dich selbst“ startet den autonomen Entwicklungsmodus.</div>
 </div>`,
 entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
@@ -405,6 +537,8 @@ einstellungen:()=>`<div class="orbit-settings">
 <section class="set"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu ex">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p></section>
 <section class="set ex"><h3>Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p></section>
 <section class="set ex"><h3>Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p></section>
+<section class="set pc-only" id="phoneSection"><h3>Handy</h3><p class="mu">Mit Tailscale erreichst du ORBIT auch unterwegs, über WLAN oder mobile Daten. Nur deine eigenen, gekoppelten Geräte kommen hinein.</p><p class="mu" id="phoneTs">Prüfe Tailscale …</p><div class="orbit-settings-row"><button class="btn pri" id="phoneConnectBtn">Handy verbinden</button><button class="btn muted" id="phoneReload">Aktualisieren</button></div><div id="phoneConnect"></div><h3 class="orbit-settings-sub">Gekoppelte Geräte</h3><ul class="list" id="phoneList"></ul></section>
+<section class="set phone-only" id="pushSection"><h3>Dieses Handy</h3><p class="mu" id="pushName"></p><p class="mu" id="pushInfo">Prüfe Benachrichtigungen …</p><div class="orbit-settings-row"><button class="btn pri" id="pushOn" hidden>Benachrichtigungen erlauben</button></div></section>
 <section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
 <section class="set"><h3>Updates</h3><p class="mu" id="orbitVersionInfo">Version wird geprüft …</p><label class="orbit-check"><input type="checkbox" id="orbitUpdateCheck"> Nach Updates suchen (fragt GitHub alle 6 Stunden)</label><label class="orbit-check"><input type="checkbox" id="orbitAutoUpdate"> Kleine Fehlerbehebungen von selbst installieren, wenn der PC 15 Minuten ruht</label><div class="orbit-settings-row"><button class="btn" id="orbitUpdateSave">Übernehmen</button></div><p id="orbitUpdateInfo" class="mu"></p></section>
@@ -434,7 +568,7 @@ function sayDate(d,h){
 const projectName=id=>(PLAN.projects.find(p=>p.id===id)||{}).name;
 const projectOptions=(sel,none='Kein Projekt')=>`<option value="">${none}</option>`+PLAN.projects.filter(p=>!p.archived_at||p.id===sel).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('');
 // Deleting needs a second click on the same button.
-function confirmClick(b,fn){if(b.dataset.sure){fn()}else{b.dataset.sure=1;const old=b.textContent;b.textContent='Wirklich löschen?';b.classList.add('warn');setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=old;b.classList.remove('warn')}},4000)}}
+function confirmClick(b,fn,ask='Wirklich löschen?'){if(b.dataset.sure){fn()}else{b.dataset.sure=1;const old=b.textContent;b.textContent=ask;b.classList.add('warn');setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=old;b.classList.remove('warn')}},4000)}}
 function planError(el,e){let p=el.querySelector('.plan-err');if(!p){p=document.createElement('p');p.className='mu plan-err';el.prepend(p)}p.textContent=e.message}
 const LEADS=[['','Standard'],['0','Zur Startzeit'],['15','15 Minuten vorher'],['30','30 Minuten vorher'],['60','1 Stunde vorher'],['1440','1 Tag vorher']];
 
@@ -626,7 +760,7 @@ function wireMap(){
   new ResizeObserver(()=>{const r=host.getBoundingClientRect();w=r.width;h=r.height;if(!inited&&w>0){inited=true;home()}else draw()}).observe(host);
   dk()}
 /* Layout-Baum: Blatt {t:'l',id} oder Teilung {t:'s',d:'h'|'v',r,a,b} */
-let tree=store.get('orbit.tree.v2',{t:'s',d:'h',r:.66,a:{t:'l',id:'sprechen'},b:{t:'l',id:'entwicklung'}}),K=0,D=null,sup=false,foc=null,von=false,vm=false;
+let tree=store.get('orbit.tree.v2',ON_PHONE?{t:'s',d:'v',r:.5,a:{t:'l',id:'sprechen'},b:{t:'l',id:'aufgaben'}}:{t:'s',d:'h',r:.66,a:{t:'l',id:'sprechen'},b:{t:'l',id:'entwicklung'}}),K=0,D=null,sup=false,foc=null,von=false,vm=false;
 const ws=document.getElementById('ws'),save=()=>store.set('orbit.tree.v2',tree);
 const has=(n,id)=>!!n&&(n.t==='l'?n.id===id:has(n.a,id)||has(n.b,id));
 const find=(n,k)=>n.t==='l'?null:n.k===k?n:find(n.a,k)||find(n.b,k);
@@ -652,7 +786,10 @@ function wire(){
   if(PLAN)planTiles();
 }
 function orbitEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
+async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));
+  // A phone that was removed at the PC: back to the pairing screen.
+  if(r.status===401&&ON_PHONE&&path!=='/api/phone/pair'){showPairing();throw new Error('Nicht gekoppelt')}
+  if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
 // New memories and kept changes carry a copper dot until their panel has been on screen once.
 const SEEN={};
 function isNew(key,at){
@@ -738,6 +875,8 @@ async function wireSettings(){
   const root=ws.querySelector('.tile[data-id=einstellungen] .orbit-settings');if(!root)return;
   wireLook(root);
   wireReminderSettings(root);
+  wirePhoneSettings(root);
+  wirePushSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
     const d=await orbitApi('/api/models');
@@ -813,15 +952,13 @@ async function refreshUpdate(){
   if(!busy&&u.available){const btn=document.createElement('button');btn.className='btn pri';btn.id='orbitUpdateNow';btn.textContent='Jetzt aktualisieren';
     btn.onclick=async()=>{btn.disabled=true;try{await orbitApi('/api/update/install',{method:'POST'});refreshUpdate()}catch(e){btn.disabled=false;alert(e.message)}};bar.append(btn)}
 }
-refreshUpdate();
 async function refreshProblems(){
   const box=document.getElementById('orbitProblems');if(!box)return;
-  let list=[];try{list=(await orbitApi('/api/health')).problems||[]}catch(e){list=[{level:'error',text:'ORBIT-Server antwortet nicht.',fix:'Start_ORBIT.bat ausführen.'}]}
+  let list=[];try{list=(await orbitApi('/api/health')).problems||[]}catch(e){list=[ON_PHONE?{level:'error',text:'ORBIT auf dem PC ist gerade nicht erreichbar.',fix:'Ist der PC an und Tailscale auf beiden Geräten verbunden? ORBIT versucht es gleich wieder.'}:{level:'error',text:'ORBIT-Server antwortet nicht.',fix:'Start_ORBIT.bat ausführen.'}]}
   if(!list.length){box.hidden=true;return}
   const p=list.find(x=>x.level==='error')||list[0];box.hidden=false;box.className='orbit-alert'+(p.level==='error'?' error':'');
   box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
 }
-refreshProblems();setInterval(refreshProblems,30000);
 function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;return d}
 function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();log.appendChild(orbitMakeBubble(role,text));log.scrollTop=log.scrollHeight}
 function orbitShowHistory(log,messages){
@@ -948,8 +1085,7 @@ const h=new Date().getHours();
 document.getElementById('gr').textContent=(h<11?'Guten Morgen':h<18?'Guten Tag':'Guten Abend')+'.';
 document.getElementById('dt').textContent=new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 if(tree&&!leaves(tree).every(i=>TT[i]&&BODY[i]))tree=null;
-render();
-importOldPlan().then(refreshPlan);
+boot();
 setInterval(()=>{if(ws.querySelector('[data-orbit-dev]'))refreshDevStatus()},6000);
 </script>
 </body>

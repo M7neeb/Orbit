@@ -84,14 +84,16 @@ def test_release_zip_contents(tmp_path):
         assert not any(r.startswith(("tests/", "tools/", "desktop/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
-        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md))'", update_script)
+        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md|js|webmanifest|png|woff2))'", update_script)
         assert len(listed_files) >= 10
         listed_set = {"payload/" + f.replace("\\", "/") for f in listed_files}
         # Every backend module and shipped test must be updated, or an updated install fails to start.
         for needed in rel:
             code = needed.startswith(("payload/Anwendung/backend/", "payload/Anwendung/tests/")) and needed.endswith(".py") \
                 and "/extensions/" not in needed
-            docs = needed.startswith("payload/Anwendung/docs/")
+            # The original template never changes, so the installer's copy stays good.
+            docs = needed.startswith(("payload/Anwendung/docs/", "payload/Anwendung/frontend/")) \
+                and not needed.endswith("ORBIT_Originalvorlage.html")
             launcher = re.fullmatch(r"payload/[^/]+\.bat", needed)
             if code or docs or launcher:
                 assert needed in listed_set, f"update script misses {needed}"

@@ -152,3 +152,13 @@ def test_removed_phone_loses_its_subscription(orbit, tmp_path):
         due_task(api, "Lernen")
         tick(api)
         assert phone.received() == []
+
+
+def test_no_reply_buzz_while_orbit_is_open_on_the_phone(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        phone = Phone(orbit, api, "a")
+        assert ask(api, "/api/phone/active", {"visible": True}, host=PHONE, cookie=phone.cookie)[0] == 200
+        ask(api, "/api/chat", {"message": "Hallo"}, host=PHONE, cookie=phone.cookie)
+        ask(api, "/api/phone/active", {"visible": False}, host=PHONE, cookie=phone.cookie)
+        ask(api, "/api/chat", {"message": "Noch was"}, host=PHONE, cookie=phone.cookie)
+        assert [g["body"] for g in wait(phone.received)] == ["Antwort auf: Noch was"]
