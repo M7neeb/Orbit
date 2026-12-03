@@ -220,6 +220,8 @@ h1{font-size:21px}
 .orbit-settings h3{margin:0 0 10px}.orbit-settings .orbit-settings-sub{margin:28px 0 6px;font-size:15px}
 .orbit-hw{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:10px 0 0}.orbit-hw dt{color:var(--mute)}.orbit-hw dd{margin:0}
 .orbit-alert{margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,190,70,.45);background:rgba(255,190,70,.1);line-height:1.45}
+.orbit-update{border-color:rgba(117,197,160,.45);background:rgba(117,197,160,.08);display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.orbit-update>div{flex:1;min-width:220px}.orbit-update pre{margin:6px 0 0;font:inherit;font-size:13px;color:var(--mute);white-space:pre-wrap;max-height:120px;overflow:auto}
 .orbit-alert.error{border-color:rgba(255,105,97,.55);background:rgba(255,105,97,.12)}.orbit-alert b{display:block}.orbit-alert span{color:var(--mute)}.orbit-settings-row{display:flex;gap:10px;align-items:center;margin:18px 0;flex-wrap:wrap}.orbit-settings-row select{min-width:240px;flex:1}.orbit-settings .mu{color:var(--mute);line-height:1.55}
 </style>
 </head>
@@ -233,6 +235,7 @@ h1{font-size:21px}
 <main class="main">
   <header class="top"><h1 id="gr"></h1><span id="dt"></span></header>
   <div class="orbit-alert" id="orbitProblems" role="status" hidden></div>
+  <div class="orbit-alert orbit-update" id="orbitUpdate" role="status" hidden></div>
   <div class="ws" id="ws"></div>
 </main>
 <script>
@@ -292,6 +295,7 @@ einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p clas
 <h3 class="orbit-settings-sub">Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p>
 <h3 class="orbit-settings-sub">Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p>
 <h3 class="orbit-settings-sub">Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p>
+<h3 class="orbit-settings-sub">Updates</h3><p class="mu" id="orbitVersionInfo">Version wird geprüft …</p><label class="orbit-check"><input type="checkbox" id="orbitAutoUpdate"> Kleine Fehlerbehebungen von selbst installieren (beim Start oder wenn der PC ruht)</label><div class="orbit-settings-row"><button class="btn" id="orbitUpdateSave">Übernehmen</button></div><p id="orbitUpdateInfo" class="mu"></p>
 <h3 class="orbit-settings-sub">Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></div>`};
 
 /* Termine + Weltkarte */
@@ -451,6 +455,7 @@ async function wireSystemSettings(root){
   ctx.value=String(d.num_ctx);ctxInfo.textContent=`Zurzeit: ${d.num_ctx_effective.toLocaleString('de-DE')} Tokens`;
   ctxSave.onclick=async()=>{ctxSave.disabled=true;try{const v=ctx.value==='auto'?'auto':Number(ctx.value);const r=await orbitApi('/api/settings/context',{method:'POST',body:JSON.stringify({num_ctx:v})});ctxInfo.textContent=`Gespeichert. Zurzeit: ${r.effective.toLocaleString('de-DE')} Tokens`}catch(e){ctxInfo.textContent='Nicht übernommen: '+e.message}finally{ctxSave.disabled=false}};
   wireSelfDevSettings(root,d.selfdev);
+  wireUpdateSettings(root);
   const h=d.hardware,rows=[['Prozessor',h.cpu||'unbekannt'],['Arbeitsspeicher',h.ram_gb?String(h.ram_gb).replace('.',',')+' GB':'unbekannt'],...(h.gpus.length?h.gpus.map(g=>['Grafikkarte',`${g.name} · ${String(g.vram_gb).replace('.',',')} GB`]):[['Grafikkarte','nicht erkannt']]),['System',h.os]];
   for(const l of d.loaded)rows.push(['Geladen',`${l.name}${l.gpu_share!=null?` · ${Math.round(l.gpu_share*100)} % im Grafikspeicher`:''}`]);
   hw.innerHTML='';for(const[k,v]of rows){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;hw.append(dt,dd)}
@@ -466,6 +471,32 @@ function wireSelfDevSettings(root,sd){
   auto.checked=sd.auto_dev;min.value=sd.idle_minutes;remote.value=sd.git_remote||'';info.textContent=selfDevInfo(sd);
   save.onclick=async()=>{save.disabled=true;try{const r=await orbitApi('/api/settings/selfdev',{method:'POST',body:JSON.stringify({auto_dev:auto.checked,idle_minutes:Number(min.value),git_remote:remote.value.trim()||null})});info.textContent='Gespeichert. '+selfDevInfo(r)}catch(e){info.textContent='Nicht übernommen: '+e.message}finally{save.disabled=false}};
 }
+async function wireUpdateSettings(root){
+  const box=root.querySelector('#orbitAutoUpdate'),save=root.querySelector('#orbitUpdateSave'),info=root.querySelector('#orbitUpdateInfo'),version=root.querySelector('#orbitVersionInfo');
+  let u;try{u=await orbitApi('/api/update')}catch(e){version.textContent=e.message;return}
+  version.textContent=`Installiert: ORBIT ${u.current}`+(u.available?` · verfügbar: ${u.version}`:'')+(u.desktop?'':' · Updates gibt es in der Desktop-App.');
+  box.checked=u.auto_update;
+  save.onclick=async()=>{save.disabled=true;try{const r=await orbitApi('/api/settings/update',{method:'POST',body:JSON.stringify({auto_update:box.checked})});info.textContent=r.auto_update?'Gespeichert: Fehlerbehebungen kommen von selbst.':'Gespeichert: ORBIT fragt vor jedem Update.'}catch(e){info.textContent='Nicht übernommen: '+e.message}finally{save.disabled=false}};
+}
+const UPDATE_WORDS={downloading:'Update wird geladen',installing:'ORBIT wird aktualisiert und startet gleich neu.',checking:'Suche nach Updates …'};
+let updateTimer=null;
+async function refreshUpdate(){
+  const bar=document.getElementById('orbitUpdate');if(!bar)return;
+  let u;try{u=await orbitApi('/api/update')}catch(e){bar.hidden=true;return}
+  clearTimeout(updateTimer);
+  const busy=u.install_requested||u.state==='downloading'||u.state==='installing';
+  updateTimer=setTimeout(refreshUpdate,busy?2000:30000);
+  if(!u.desktop||!(u.available||u.state==='failed')){bar.hidden=true;return}
+  bar.hidden=false;bar.textContent='';
+  const text=document.createElement('div'),b=document.createElement('b');text.append(b);
+  if(u.state==='failed'){b.textContent='Das Update hat nicht geklappt.';const sp=document.createElement('span');sp.textContent=u.error||'';text.append(sp)}
+  else if(busy){b.textContent=u.state==='downloading'?`${UPDATE_WORDS.downloading} … ${u.progress??0} %`:(UPDATE_WORDS[u.state]||'Update wird vorbereitet …')}
+  else{b.textContent=`ORBIT ${u.version} ist da.`;if(u.notes){const pre=document.createElement('pre');pre.textContent=u.notes;text.append(pre)}}
+  bar.append(text);
+  if(!busy&&u.available){const btn=document.createElement('button');btn.className='btn';btn.id='orbitUpdateNow';btn.textContent='Jetzt aktualisieren';
+    btn.onclick=async()=>{btn.disabled=true;try{await orbitApi('/api/update/install',{method:'POST'});refreshUpdate()}catch(e){btn.disabled=false;alert(e.message)}};bar.append(btn)}
+}
+refreshUpdate();
 async function refreshProblems(){
   const box=document.getElementById('orbitProblems');if(!box)return;
   let list=[];try{list=(await orbitApi('/api/health')).problems||[]}catch(e){list=[{level:'error',text:'ORBIT-Server antwortet nicht.',fix:'Start_ORBIT.bat ausführen.'}]}

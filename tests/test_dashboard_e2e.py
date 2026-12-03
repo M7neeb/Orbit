@@ -141,3 +141,37 @@ def test_message_sent_while_history_still_loads(orbit):
         assert text.rstrip().endswith("Antwort auf: Schnell geschrieben"), text
         assert not errors, errors
         browser.close()
+
+
+def test_update_bar_and_settings(orbit):
+    orbit.api("/api/update/state", {"available": True, "version": "9.9.1", "notes": "- Chat schneller\n- Fehler behoben", "state": "idle", "error": None})
+    try:
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+            page.goto(orbit.url)
+            bar = page.locator("#orbitUpdate")
+            bar.wait_for(state="visible")
+            assert "ORBIT 9.9.1 ist da." in bar.inner_text() and "Chat schneller" in bar.inner_text()
+            page.screenshot(path=str(SHOTS / "update-phone.png"))
+            page.click("#orbitUpdateNow")
+            page.wait_for_function("document.querySelector('#orbitUpdate').innerText.includes('Update wird vorbereitet')")
+            assert orbit.api("/api/update")[1]["install_requested"] is True
+            orbit.api("/api/update/state", {"state": "downloading", "progress": 55})
+            page.wait_for_function("document.querySelector('#orbitUpdate').innerText.includes('55 %')", timeout=10000)
+
+            page.locator(".nav[data-id='einstellungen']").first.click(force=True)
+            page.wait_for_function("document.querySelector('#orbitVersionInfo')?.textContent.includes('verfügbar: 9.9.1')")
+            assert page.is_checked("#orbitAutoUpdate")
+            page.uncheck("#orbitAutoUpdate")
+            page.click("#orbitUpdateSave")
+            page.wait_for_function("document.querySelector('#orbitUpdateInfo').textContent.includes('fragt')")
+            assert not errors, errors
+            browser.close()
+        assert orbit.api("/api/update")[1]["auto_update"] is False
+    finally:
+        orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "progress": None})
+        orbit.api("/api/settings/update", {"auto_update": True})
