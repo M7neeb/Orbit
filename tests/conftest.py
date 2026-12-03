@@ -86,3 +86,9 @@ def orbit(tmp_path_factory):
         for p in procs:
             p.terminate()
             p.wait(10)
+        # Keep the server logs next to the screenshots so a failed CI run can be read afterwards.
+        logs = REPO / "dist" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        for name in ("fake_ollama.log", "orbit_server.log", "Protokolle/orbit.log"):
+            if (root / name).exists():
+                shutil.copy(root / name, logs / name.replace("/", "_"))

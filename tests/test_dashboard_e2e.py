@@ -41,7 +41,8 @@ def test_dashboard_screens_and_chat(orbit, width, height, name):
         page.wait_for_function("document.querySelector('#orbitChatState').textContent === 'Lokal verbunden'")
         page.fill("#orbitChatInput", f"Hallo vom {name}")
         page.click("#orbitChatSend")
-        page.wait_for_function(f"document.querySelector('#orbitChatLog').innerText.includes('Antwort auf: Hallo vom {name}')")
+        page.wait_for_function(f"(t => t.includes('Antwort auf: Hallo vom {name}') || t.includes('ORBIT-Fehler'))(document.querySelector('#orbitChatLog').innerText)")
+        assert f"Antwort auf: Hallo vom {name}" in page.inner_text("#orbitChatLog"), page.inner_text("#orbitChatLog")
         assert page.inner_text("#orbitChatState") == "Bereit"
         assert page.evaluate("document.documentElement.scrollWidth") <= width + 1
         page.screenshot(path=str(SHOTS / f"chat-{name}.png"))
