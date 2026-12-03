@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
+from . import phone
 from . import planner as plan
 from .workshop import Workshop
 
@@ -149,6 +150,7 @@ def init_db() -> None:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         mem.init(con)
         plan.init(con)
+        phone.init(con)
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -391,6 +393,77 @@ def load_extensions() -> None:
 @app.get("/")
 async def home():
     return FileResponse(FRONTEND / "index.html")
+
+
+# Phones -------------------------------------------------------------------------------------------
+# What a phone may load before it is paired: the page itself and what the pairing screen needs.
+OPEN_PATHS = {"/", "/manifest.webmanifest", "/sw.js", "/api/phone/me", "/api/phone/pair"}
+
+
+@app.middleware("http")
+async def phone_guard(request: Request, call_next):
+    request.state.remote = phone.is_remote(request.headers.get("host", ""), request.headers)
+    request.state.device = None
+    if request.state.remote:
+        with db() as con:
+            request.state.device = phone.device_for(con, request.cookies.get(phone.COOKIE), local_now())
+        path = request.url.path
+        if request.state.device is None and path not in OPEN_PATHS and not path.startswith("/static/"):
+            return JSONResponse({"detail": "Nicht gekoppelt"}, status_code=401)
+    return await call_next(request)
+
+
+def pc_only(request: Request) -> None:
+    """Pairing and removing phones happens at the PC, never from a phone."""
+    if request.state.remote:
+        raise HTTPException(status_code=403, detail="Das geht nur am PC.")
+
+
+@app.get("/api/phone")
+async def phone_overview(request: Request):
+    pc_only(request)
+    with db() as con:
+        return {"devices": phone.devices(con), "pairing": phone.current_code(con, local_now())}
+
+
+@app.post("/api/phone/code")
+async def phone_code(request: Request):
+    pc_only(request)
+    with db() as con:
+        phone.new_code(con, local_now())
+        return phone.current_code(con, local_now())
+
+
+class PairBody(BaseModel):
+    code: str = Field(min_length=1, max_length=12)
+    name: str = Field(default="", max_length=200)
+
+
+@app.post("/api/phone/pair")
+async def phone_pair(body: PairBody, request: Request):
+    with db() as con:
+        token = phone.pair(con, body.code, body.name, local_now())
+        device = phone.device_for(con, token, local_now()) if token else None
+    if not device:
+        raise HTTPException(status_code=400, detail="Code falsch oder abgelaufen")
+    response = JSONResponse({"name": device["name"]})
+    response.set_cookie(phone.COOKIE, token, max_age=phone.COOKIE_DAYS * 86400, httponly=True, samesite="strict")
+    return response
+
+
+@app.get("/api/phone/me")
+async def phone_me(request: Request):
+    device = request.state.device
+    return {"remote": request.state.remote, "paired": device is not None, "name": device["name"] if device else None}
+
+
+@app.delete("/api/phone/devices/{device_id}")
+async def phone_remove(device_id: int, request: Request):
+    pc_only(request)
+    with db() as con:
+        if not phone.remove(con, device_id):
+            raise HTTPException(status_code=404, detail="Dieses Handy gibt es nicht.")
+    return {"ok": True}
 
 
 def gpu_share(loaded: dict) -> Optional[float]:
