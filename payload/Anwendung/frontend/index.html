@@ -209,6 +209,10 @@ h1{font-size:21px}
 .orbit-dev-actions{display:flex;gap:8px;flex-wrap:wrap}.orbit-dev-actions .btn{font-size:13px;padding:9px 12px}
 .orbit-dev-progress{height:6px;border-radius:10px;background:rgba(0,0,0,.18);overflow:hidden}.orbit-dev-progress>div{height:100%;background:var(--acc);transition:width .25s}
 .orbit-dev-log{flex:1;min-height:100px;max-height:280px;overflow:auto;padding:12px;border-radius:12px;background:rgba(0,0,0,.12);font-size:12px;color:var(--mute);white-space:pre-wrap}
+.orbit-dev-summary{padding:12px 14px;border-left:3px solid var(--acc);background:rgba(0,0,0,.08);font-size:13px;line-height:1.5}
+.orbit-dev-summary h4{margin:0 0 4px;font-size:13px;font-weight:600}.orbit-dev-summary ul{margin:6px 0 0;padding-left:18px}
+.orbit-dev-summary li small{color:var(--mute)}.orbit-dev-summary a{color:inherit}
+.orbit-check{display:flex;align-items:center;gap:8px;font-size:14px}
 @media(max-width:760px){.orbit-chat{min-height:280px}.orbit-chat-compose{flex-direction:column}.orbit-chat-compose .btn{align-self:flex-end}}
 
 
@@ -276,16 +280,18 @@ sprechen:()=>`<div class="orbit-chat" data-orbit-chat>
 </div>`,
 entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
   <div class="orbit-dev-state"><span class="orbit-dev-dot" id="devDot"></span><div><b id="devState">Prüfe Entwicklungsstatus …</b><small id="devDetail">Ein Modell gleichzeitig · Änderungen erst nach Prüfungen</small></div></div>
-  <div class="orbit-dev-actions"><button class="btn" id="devStart">${ic('orbit')}Entwickle dich selbst</button><button class="btn muted" id="devStop">Stoppen</button></div>
+  <div class="orbit-dev-actions"><button class="btn" id="devStart">${ic('orbit')}Entwickle dich selbst</button><button class="btn muted" id="devStep">Ein Schritt</button><button class="btn muted" id="devStop">Stoppen</button></div>
+  <div class="orbit-dev-summary" id="devSummary"><h4>Letzte 24 Stunden</h4><span>Wird geladen …</span></div>
   <div class="orbit-dev-progress"><div id="devProgress" style="width:0%"></div></div>
   <div class="orbit-dev-log" id="devLog">Noch kein Entwicklungsdurchlauf.</div>
-  <div class="orbit-dev-note">ORBIT arbeitet in einer getrennten Staging-Kopie. Nur erlaubte App-Dateien können geändert werden. Vor jeder Übernahme laufen Syntax- und Sicherheitsprüfungen; Sicherungskopien ermöglichen Rollback.</div>
+  <div class="orbit-dev-note">ORBIT arbeitet in seiner Werkstatt, einer Git-Kopie von sich selbst. Jede Änderung muss dort die Tests und eine Startprobe bestehen, bevor sie übernommen wird; startet ORBIT danach nicht, kommt die alte Fassung von selbst zurück. Wenn der PC ruht, arbeitet ORBIT allein und hört sofort auf, wenn du zurück bist.</div>
 </div>`,
 kalender:()=>`<div class="seg"><span class="on">Tag</span><span>Woche</span><span>Monat</span></div><h4>Nächste Termine</h4>${[['09:30','Team-Check-in','Videocall'],['13:00','Mittagspause','Auszeit'],['16:45','Projekt-Review','Raum 2']].map(e=>`<div class="ev"><span class="time">${e[0]}</span><div><b>${e[1]}</b><small>${e[2]}</small></div></div>`).join('')}<h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`,
 karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),tools:()=>cardsOf('tools'),
 einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den tatsächlich installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p>
 <h3 class="orbit-settings-sub">Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p>
 <h3 class="orbit-settings-sub">Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p>
+<h3 class="orbit-settings-sub">Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p>
 <h3 class="orbit-settings-sub">Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></div>`};
 
 /* Termine + Weltkarte */
@@ -444,9 +450,21 @@ async function wireSystemSettings(root){
   for(const c of d.context_choices){const o=document.createElement('option');o.value=c;o.textContent=c.toLocaleString('de-DE')+' Tokens';ctx.append(o)}
   ctx.value=String(d.num_ctx);ctxInfo.textContent=`Zurzeit: ${d.num_ctx_effective.toLocaleString('de-DE')} Tokens`;
   ctxSave.onclick=async()=>{ctxSave.disabled=true;try{const v=ctx.value==='auto'?'auto':Number(ctx.value);const r=await orbitApi('/api/settings/context',{method:'POST',body:JSON.stringify({num_ctx:v})});ctxInfo.textContent=`Gespeichert. Zurzeit: ${r.effective.toLocaleString('de-DE')} Tokens`}catch(e){ctxInfo.textContent='Nicht übernommen: '+e.message}finally{ctxSave.disabled=false}};
+  wireSelfDevSettings(root,d.selfdev);
   const h=d.hardware,rows=[['Prozessor',h.cpu||'unbekannt'],['Arbeitsspeicher',h.ram_gb?String(h.ram_gb).replace('.',',')+' GB':'unbekannt'],...(h.gpus.length?h.gpus.map(g=>['Grafikkarte',`${g.name} · ${String(g.vram_gb).replace('.',',')} GB`]):[['Grafikkarte','nicht erkannt']]),['System',h.os]];
   for(const l of d.loaded)rows.push(['Geladen',`${l.name}${l.gpu_share!=null?` · ${Math.round(l.gpu_share*100)} % im Grafikspeicher`:''}`]);
   hw.innerHTML='';for(const[k,v]of rows){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;hw.append(dt,dd)}
+}
+function selfDevInfo(sd){
+  const parts=[sd.git?'Git gefunden.':'Git fehlt: INSTALL-ORBIT.bat erneut ausführen.'];
+  if(!sd.idle_supported)parts.push('Ruhezeit lässt sich auf diesem System nicht erkennen; nur manuelle Starts.');
+  parts.push(sd.git_remote?`Commits gehen in den Zweig orbit-selbst von ${sd.git_remote}. Einmalig GitHub_Anmelden.bat ausführen.`:'Ohne GitHub-Ziel bleiben die Commits im Ordner Werkstatt.');
+  return parts.join(' ');
+}
+function wireSelfDevSettings(root,sd){
+  const auto=root.querySelector('#orbitAutoDev'),min=root.querySelector('#orbitIdleMin'),remote=root.querySelector('#orbitGitRemote'),save=root.querySelector('#orbitDevSave'),info=root.querySelector('#orbitDevInfo');
+  auto.checked=sd.auto_dev;min.value=sd.idle_minutes;remote.value=sd.git_remote||'';info.textContent=selfDevInfo(sd);
+  save.onclick=async()=>{save.disabled=true;try{const r=await orbitApi('/api/settings/selfdev',{method:'POST',body:JSON.stringify({auto_dev:auto.checked,idle_minutes:Number(min.value),git_remote:remote.value.trim()||null})});info.textContent='Gespeichert. '+selfDevInfo(r)}catch(e){info.textContent='Nicht übernommen: '+e.message}finally{save.disabled=false}};
 }
 async function refreshProblems(){
   const box=document.getElementById('orbitProblems');if(!box)return;
@@ -467,19 +485,35 @@ async function wireOrbitChat(){
     try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});orbitBubble(log,'assistant',d.response);model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
   send.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
 }
+const RUN_WORDS={running:'Selbstentwicklung läuft',restarting:'Startet neu …',paused_user_back:'Pausiert, du bist zurück',paused_step_limit:'Schritt fertig',paused_errors:'Pausiert nach drei verworfenen Änderungen',paused_rolled_back:'Pausiert, letzte Änderung zurückgenommen',paused_model_error:'Pausiert wegen eines Modellfehlers',paused_after_restart:'Pausiert nach Neustart',paused_cycle_limit:'Pausiert nach 30 Zyklen',stopped:'Gestoppt',error:'Fehler',model_reported_done:'Modell meldet Ziel erreicht'};
+const CYCLE_WORDS={accepted:'übernommen',rejected:'verworfen',rolled_back:'zurückgenommen',model_error:'Modellfehler',model_reported_done:'Modell meldet Ziel erreicht'};
+async function refreshDevSummary(root){
+  const box=root.querySelector('#devSummary');if(!box)return;
+  let d;try{d=await orbitApi('/api/dev/summary')}catch(e){return}
+  box.textContent='';const h=document.createElement('h4');h.textContent='Letzte 24 Stunden';box.append(h);
+  const line=document.createElement('span');line.textContent=`${d.kept.length} übernommen · ${d.rejected} verworfen · ${d.rolled_back.length} zurückgenommen`+(d.unpushed&&d.remote?` · ${d.unpushed} noch nicht hochgeladen`:'');box.append(line);
+  if(!d.kept.length&&!d.rolled_back.length)return;
+  const ul=document.createElement('ul');
+  for(const k of d.kept.slice(-5).reverse()){const li=document.createElement('li');li.append(k.summary+' ');const sm=document.createElement('small');
+    if(k.url){const a=document.createElement('a');a.href=k.url;a.target='_blank';a.rel='noopener';a.textContent=k.commit.slice(0,7);sm.append(a)}else sm.textContent=k.commit?k.commit.slice(0,7)+(d.remote?' (noch lokal)':''):'';li.append(sm);ul.append(li)}
+  for(const r of d.rolled_back){const li=document.createElement('li');li.textContent='Zurückgenommen: '+(r.summary||'');ul.append(li)}
+  box.append(ul);
+}
 async function refreshDevStatus(){
   const root=ws.querySelector('[data-orbit-dev]');if(!root)return;
   const state=root.querySelector('#devState'),detail=root.querySelector('#devDetail'),dot=root.querySelector('#devDot'),bar=root.querySelector('#devProgress'),log=root.querySelector('#devLog');
-  try{const d=await orbitApi('/api/dev/status');const r=d.run;const active=d.active;dot.classList.toggle('active',active);state.textContent=active?'Selbstentwicklung läuft':(r?.status==='model_reported_done'?'Modell meldet Ziel erreicht':(r?.status||'Noch nicht gestartet'));
+  try{const d=await orbitApi('/api/dev/status');const r=d.run;const active=d.active;dot.classList.toggle('active',active);state.textContent=active?(r?.started_by==='idle'?'Arbeitet in der Ruhezeit':'Selbstentwicklung läuft'):(RUN_WORDS[r?.status]||r?.status||'Noch nicht gestartet');
     detail.textContent=r?`${r.cycles_completed} Zyklen · ${r.summary||''}`:'Ein Modell gleichzeitig · Änderungen erst nach Prüfungen';bar.style.width=Math.min(100,(Number(r?.cycles_completed||0)/30)*100)+'%';
-    log.textContent=(d.cycles||[]).slice().reverse().map(c=>`Zyklus ${c.cycle_no} · ${c.status}
+    log.textContent=(d.cycles||[]).slice().reverse().map(c=>`Zyklus ${c.cycle_no} · ${CYCLE_WORDS[c.status]||c.status}
 ${c.summary||c.error||''}
 ${c.test_report||''}`).join('\n\n')||'Noch kein Entwicklungsdurchlauf.';
   }catch(e){state.textContent='Status nicht verfügbar';detail.textContent=e.message}
+  refreshDevSummary(root);
 }
 function wireDevelopment(){
   const root=ws.querySelector('[data-orbit-dev]');if(!root)return;
-  const start=root.querySelector('#devStart'),stop=root.querySelector('#devStop');
+  const start=root.querySelector('#devStart'),step=root.querySelector('#devStep'),stop=root.querySelector('#devStop');
+  step.onclick=async()=>{step.disabled=true;try{await orbitApi('/api/dev/start',{method:'POST',body:JSON.stringify({steps:1})});await refreshDevStatus()}catch(e){alert(e.message)}finally{step.disabled=false}};
   start.onclick=async()=>{start.disabled=true;try{await orbitApi('/api/dev/start',{method:'POST'});await refreshDevStatus()}catch(e){alert(e.message)}finally{start.disabled=false}};
   stop.onclick=async()=>{stop.disabled=true;try{await orbitApi('/api/dev/stop',{method:'POST'});await refreshDevStatus()}catch(e){alert(e.message)}finally{stop.disabled=false}};
   refreshDevStatus();

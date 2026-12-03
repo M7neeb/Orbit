@@ -81,12 +81,37 @@ def test_settings_screen_and_problem_banner(orbit):
             page.select_option("#orbitAdvSelect", "grossmodell:latest")
             page.click("#orbitAdvSave")
             page.wait_for_function("document.querySelector('#orbitAdvInfo').textContent.includes('grossmodell')")
+            assert page.is_checked("#orbitAutoDev") is False
+            page.check("#orbitAutoDev")
+            page.fill("#orbitIdleMin", "30")
+            page.click("#orbitDevSave")
+            page.wait_for_function("document.querySelector('#orbitDevInfo').textContent.startsWith('Gespeichert')")
+            assert "Git gefunden" in page.inner_text("#orbitDevInfo")
             page.screenshot(path=str(SHOTS / "settings-desktop.png"), full_page=True)
             assert not errors, errors
             browser.close()
         system = orbit.api("/api/system")[1]
         assert system["num_ctx"] == 8192 and system["advanced_model"] == "grossmodell:latest"
+        assert (system["selfdev"]["auto_dev"], system["selfdev"]["idle_minutes"]) == (True, 30)
     finally:
+        orbit.api("/api/settings/selfdev", {"auto_dev": False, "idle_minutes": 15})
         orbit.fake({"loaded": [], "vram_share": 1.0})
         orbit.api("/api/models/advanced", {"model": None})
         orbit.api("/api/settings/context", {"num_ctx": "auto"})
+
+
+def test_development_panel(orbit):
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+        page.goto(orbit.url)
+        page.locator('.nav[data-id="entwicklung"]').first.click()
+        page.wait_for_function("document.querySelector('#devSummary')?.textContent.includes('übernommen ·')")
+        assert page.locator("#devStep").is_visible()
+        assert "Werkstatt" in page.inner_text(".orbit-dev-note")
+        page.screenshot(path=str(SHOTS / "development-desktop.png"), full_page=True)
+        assert not errors, errors
+        browser.close()
