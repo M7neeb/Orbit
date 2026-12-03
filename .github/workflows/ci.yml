@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Abhängigkeiten installieren
+      - name: Install dependencies
         run: |
           python -m pip install -r requirements-dev.txt
           python -m playwright install chromium
@@ -20,10 +20,10 @@ jobs:
         run: python -m ruff check .
       - name: Tests
         run: python -m pytest tests payload/Anwendung/tests -q
-      - name: Paket bauen
+      - name: Build package
         run: python tools/build_release.py dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: orbit-paket-und-screenshots
+          name: orbit-package-and-screenshots
           path: dist/

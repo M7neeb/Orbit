@@ -1,7 +1,7 @@
-ORBIT 0.3.1 - ERSTE SCHRITTE (kurz)
+ORBIT 0.4.0 - ERSTE SCHRITTE (kurz)
 ===================================
 
-A) Du hast ORBIT 0.2.0 oder 0.3.0 schon installiert (empfohlen, behaelt alles)
+A) Du hast ORBIT 0.2.0 bis 0.3.1 schon installiert (empfohlen, behaelt alles)
  1. Stop_ORBIT.bat ausfuehren, ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
  2. ZIP komplett entpacken, UPDATE-ORBIT.bat doppelklicken.
  3. Den Ordner deiner Installation eingeben (z. B. D:\ORBIT). Warten, bis "Update fertig" steht.

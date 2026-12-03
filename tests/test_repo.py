@@ -1,4 +1,4 @@
-"""Prüfungen für das Repository und das Installationspaket (laufen nicht beim Nutzer)."""
+"""Checks for the repository and the install package (these do not ship to users)."""
 from __future__ import annotations
 
 import re
@@ -49,16 +49,16 @@ def test_user_docs_name_the_same_version():
 def test_batch_files_call_scripts_that_exist():
     for bat in REPO.rglob("*.bat"):
         for name in re.findall(r"%~dp0([^\"\s]+\.(?:ps1|bat))", bat.read_text(encoding="utf-8", errors="replace")):
-            assert (bat.parent / name.replace("\\", "/")).exists(), f"{bat.name} ruft fehlende Datei {name} auf"
+            assert (bat.parent / name.replace("\\", "/")).exists(), f"{bat.name} calls missing file {name}"
 
 
 @pytest.mark.parametrize("path", sorted(REPO.rglob("*.ps1")), ids=lambda p: p.name)
 def test_powershell_with_umlauts_has_bom(path):
-    # Windows PowerShell 5.1 liest UTF-8 ohne BOM als ANSI: Umlaute werden zerstört,
-    # ein Gedankenstrich kann sogar wie ein Anführungszeichen wirken.
+    # Windows PowerShell 5.1 reads UTF-8 without a BOM as ANSI: umlauts break,
+    # and a dash can even turn into a quote character.
     data = path.read_bytes()
     if any(b > 127 for b in data):
-        assert data.startswith(b"\xef\xbb\xbf"), f"{path.name} braucht UTF-8 mit BOM"
+        assert data.startswith(b"\xef\xbb\xbf"), f"{path.name} needs UTF-8 with BOM"
 
 
 def test_release_zip_contents(tmp_path):
@@ -76,13 +76,19 @@ def test_release_zip_contents(tmp_path):
         for unwanted in ("README.md", "VERSION", ".gitattributes", "ruff.toml", "requirements-dev.txt"):
             assert unwanted not in rel
         assert not any(r.startswith(("tests/", "tools/")) or "__pycache__" in r for r in rel)
-        assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "versteckter Ordner im Paket"
+        assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
         listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html))'", update_script)
         assert len(listed_files) >= 10
+        listed_set = {"payload/" + f.replace("\\", "/") for f in listed_files}
+        # Every backend module and shipped test must be updated, or an updated install fails to start.
+        for needed in rel:
+            if needed.startswith(("payload/Anwendung/backend/", "payload/Anwendung/tests/")) and needed.endswith(".py") \
+                    and "/extensions/" not in needed:
+                assert "payload/" + needed[len("payload/"):] in listed_set, f"update script misses {needed}"
         for listed in listed_files:
-            assert "payload/" + listed.replace("\\", "/") in rel, f"Update braucht {listed}"
+            assert "payload/" + listed.replace("\\", "/") in rel, f"update needs {listed}"
         for n in names:
             if n.endswith((".bat", ".ps1", ".txt")):
                 data = zf.read(n)
-                assert b"\n" not in data.replace(b"\r\n", b""), f"{n} hat keine Windows-Zeilenenden"
+                assert b"\n" not in data.replace(b"\r\n", b""), f"{n} lacks Windows line endings"

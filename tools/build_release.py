@@ -1,6 +1,6 @@
-"""Baut das Installationspaket ORBIT_<Version>.zip aus dem Repository.
+"""Builds the install package ORBIT_<version>.zip from the repository.
 
-Aufruf: python tools/build_release.py [Zielordner]   (Standard: dist/)
+Usage: python tools/build_release.py [output folder]   (default: dist/)
 """
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 
-# Diese Dateien gehören nicht in das Paket für Nutzer.
-# Nur oberste Ebene: payload/Anwendung/tests wird mitgeliefert, das Update-Skript führt es aus.
+# These files are not part of the package users download.
+# Top level only: payload/Anwendung/tests ships, the update script runs it.
 TOP_SKIP = {"tests", "tools", "dist"}
 SKIP_DIRS = {"__pycache__"}
 SKIP_FILES = {".gitignore", ".gitattributes", "README.md", "VERSION", "ruff.toml", "requirements-dev.txt"}
@@ -26,7 +26,7 @@ def package_files() -> list[Path]:
     files = []
     for path in sorted(REPO.rglob("*")):
         rel = path.relative_to(REPO)
-        # Versteckte Ordner (.git, Caches von Werkzeugen) gehören nie ins Paket.
+        # Hidden folders (.git, tool caches) never go into the package.
         if path.is_dir() or rel.parts[0] in TOP_SKIP or any(p in SKIP_DIRS or p.startswith(".") for p in rel.parts[:-1]):
             continue
         if len(rel.parts) == 1 and rel.name in SKIP_FILES:
@@ -40,7 +40,7 @@ def package_files() -> list[Path]:
 def windows_bytes(path: Path) -> bytes:
     data = path.read_bytes()
     if path.suffix.lower() in WINDOWS_TEXT:
-        # Unabhängig vom Checkout immer CRLF ausliefern, sonst verhält sich cmd.exe bei Sprungmarken seltsam.
+        # Always ship CRLF whatever the checkout has; cmd.exe misbehaves with labels otherwise.
         data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     return data
 

@@ -1,4 +1,4 @@
-# Nur echte Fehler prüfen (Syntax, undefinierte Namen, ungenutzte Importe).
+# Real errors only: syntax, undefined names, unused imports.
 line-length = 200
 [lint]
 select = ["E9", "F"]

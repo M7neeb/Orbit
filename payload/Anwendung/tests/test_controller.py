@@ -71,7 +71,7 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(len(backups), 1)
 
     def test_accepted_when_paths_are_written_differently(self):
-        # Unter Windows kommen Pfade oft als Kurzname (RUNNER~1) an; hier simuliert mit "Anwendung/..".
+        # On Windows paths often arrive as short names (RUNNER~1); simulated here with "Anwendung/..".
         with tempfile.TemporaryDirectory() as td:
             root, app, db = make_project(td)
             alias_root = root / "Anwendung" / ".."

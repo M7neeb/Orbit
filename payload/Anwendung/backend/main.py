@@ -19,6 +19,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import hardware
+
 APP_DIR = Path(__file__).resolve().parents[1]
 ROOT = APP_DIR.parent
 CONFIG_PATH = APP_DIR / "config" / "settings.json"
@@ -38,14 +40,49 @@ def load_settings() -> dict:
 settings = load_settings()
 OLLAMA_URL = settings.get("ollama_url", OLLAMA_URL).rstrip("/")
 
-NUM_CTX = int(settings.get("num_ctx", 16384))  # explizites Kontextfenster statt 262144 (Ollama-Standard bei Gemma)
+HARDWARE = hardware.detect()
+CONTEXT_CHOICES = (4096, 8192, 16384, 32768, 65536)
+UNLOAD_TIMEOUT_S = 30
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))
 INFERENCE_TIMEOUT_S = int(settings.get("inference_timeout_s", 600))
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 app = FastAPI(title="ORBIT", version=VERSION, description="Lokaler ORBIT-Assistent mit kontrollierter Selbstentwicklung")
 app.mount("/static", StaticFiles(directory=str(FRONTEND)), name="static")
+
+
+def context_size() -> int:
+    """An explicit context window instead of Ollama's huge default; "auto" follows the graphics card."""
+    value = settings.get("num_ctx", "auto")
+    if isinstance(value, int) and value > 0:
+        return value
+    return hardware.recommended_context(HARDWARE)
+
+
+def save_settings() -> None:
+    # Write the whole file first, then swap it in: a crash mid-write must not destroy the settings.
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(CONFIG_PATH)
+
+
+def own_models() -> set[str]:
+    # Earlier choices count too: after switching the default, the old model may still be loaded for a while.
+    current = {settings.get("default_model"), settings.get("advanced_model"), *settings.get("former_models", [])}
+    return {m for m in current if m}
+
+
+def remember_former(model: Optional[str]) -> None:
+    if not model:
+        return
+    former = [m for m in settings.get("former_models", []) if m != model]
+    settings["former_models"] = [model, *former][:10]
+
+
+def dev_model() -> Optional[str]:
+    """Self-development uses the stronger advanced model when one is set."""
+    return settings.get("advanced_model") or settings.get("default_model")
 
 
 def now_iso() -> str:
@@ -53,7 +90,7 @@ def now_iso() -> str:
 
 
 def log(message: str) -> None:
-    """Einfaches Protokoll in Protokolle/orbit.log (hilft bei der Fehlersuche)."""
+    """Plain log in Protokolle/orbit.log, for troubleshooting."""
     try:
         path = ROOT / "Protokolle" / "orbit.log"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -136,11 +173,46 @@ async def assert_single_model(model: str) -> None:
         raise HTTPException(status_code=409, detail=f"Sicherheitsstopp: '{next(iter(names))}' ist geladen, ORBIT benötigt aber '{model}'. Bitte das andere Modell erst entladen.")
 
 
+async def unload_model(name: str) -> None:
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": 0})
+            response.raise_for_status()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Modell '{name}' konnte nicht entladen werden: {type(exc).__name__}: {exc}")
+
+
+async def ensure_model(model: str) -> None:
+    """Make sure no other model is loaded before a request.
+
+    ORBIT unloads its own models (default, advanced and earlier choices) and only then switches.
+    A model that another program loaded is never touched.
+    """
+    others = {str(m.get("name")) for m in await loaded_models() if m.get("name")} - {model}
+    if not others:
+        return
+    foreign = others - own_models()
+    if foreign:
+        name = sorted(foreign)[0]
+        raise HTTPException(status_code=409, detail=f"Ein anderes Programm hat das Modell '{name}' geladen. ORBIT benutzt nur ein Modell gleichzeitig. Beende es mit dem Befehl 'ollama stop {name}' oder warte, bis Ollama es entlädt.")
+    started = time.monotonic()
+    for name in sorted(others):
+        await unload_model(name)
+    while True:
+        still = {str(m.get("name")) for m in await loaded_models()} & others
+        if not still:
+            break
+        if time.monotonic() - started > UNLOAD_TIMEOUT_S:
+            raise HTTPException(status_code=409, detail=f"Modellwechsel abgebrochen: '{sorted(still)[0]}' ist nach {UNLOAD_TIMEOUT_S} Sekunden noch geladen.")
+        await asyncio.sleep(0.5)
+    log(f"Modellwechsel: {', '.join(sorted(others))} entladen nach {time.monotonic() - started:.1f}s, jetzt {model}")
+
+
 async def _stream_chat(payload: dict) -> str:
-    """Streamt die Antwort von Ollama. Dadurch gibt es keinen stillen 15-Minuten-Wartezustand mehr."""
+    """Stream the answer from Ollama so a slow model never looks like a silent 15-minute hang."""
     parts: list[str] = []
     done_reason = ""
-    timeout = httpx.Timeout(300.0, connect=10.0)  # 300 s ohne ein einziges Byte = Fehler (Prefill grosser Prompts)
+    timeout = httpx.Timeout(300.0, connect=10.0)  # 300 s without a single byte counts as an error (prefill of large prompts)
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream("POST", f"{OLLAMA_URL}/api/chat", json=payload) as response:
             if response.status_code >= 400:
@@ -161,15 +233,15 @@ async def _stream_chat(payload: dict) -> str:
     return text
 
 
-async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False) -> str:
+async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False, model: Optional[str] = None) -> str:
     """The only inference gateway. Chat and the self-developer share MODEL_LOCK."""
-    model = settings.get("default_model")
+    model = model or settings.get("default_model")
     if not model:
         raise HTTPException(status_code=400, detail="Kein Standardmodell ausgewählt. Bitte zuerst im Modellbereich ein lokales Modell setzen.")
     if fail_if_busy and MODEL_LOCK.locked():
         raise HTTPException(status_code=423, detail="Das Modell wird gerade von der Selbstentwicklung benutzt. Bitte erst stoppen (Dashboard oder /api/dev/stop) oder warten.")
     async with MODEL_LOCK:
-        await assert_single_model(model)
+        await ensure_model(model)
         payload = {
             "model": model,
             "messages": messages,
@@ -177,7 +249,7 @@ async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_b
             "keep_alive": "5m",
             "options": {
                 "temperature": 0.2 if json_mode else 0.65,
-                "num_ctx": NUM_CTX,
+                "num_ctx": context_size(),
                 "num_predict": NUM_PREDICT_DEV if json_mode else NUM_PREDICT_CHAT,
             },
         }
@@ -207,9 +279,9 @@ async def startup() -> None:
     init_db()
     # Recover an interrupted autonomous run after an intentional code-reload or restart.
     with db() as con:
-        # Ein Lauf, der beim Start noch 'running' ist, wurde von aussen beendet (Fenster zu, Stop_ORBIT, Absturz): NICHT automatisch fortsetzen.
+        # A run still 'running' at startup was ended from outside (window closed, Stop_ORBIT, crash): do NOT resume it.
         con.execute("UPDATE dev_runs SET status='paused_after_restart', finished_at=?, last_error='ORBIT wurde beendet, waehrend die Entwicklung lief. Mit Entwickle dich selbst oder /api/dev/start fortsetzen.' WHERE status='running'", (now_iso(),))
-        # Nur ein von ORBIT selbst ausgeloester, geprueft uebernommener Backend-Neustart ('restarting') wird automatisch fortgesetzt.
+        # Only a restart that ORBIT triggered itself after a checked change ('restarting') resumes automatically.
         resume = con.execute("SELECT id FROM dev_runs WHERE status='restarting' AND stop_requested=0 ORDER BY started_at DESC LIMIT 1").fetchone()
         if resume:
             con.execute("UPDATE dev_runs SET status='running', finished_at=NULL WHERE id=?", (resume['id'],))
@@ -225,7 +297,7 @@ def load_extensions() -> None:
     for path in sorted(ext_dir.glob("*.py")):
         if path.name.startswith("_"):
             continue
-        # Eine defekte Erweiterung darf ORBIT NIE am Starten hindern: ueberspringen, protokollieren, beiseite legen.
+        # A broken extension must NEVER stop ORBIT from starting: skip it, log it, set it aside.
         try:
             spec = importlib.util.spec_from_file_location(f"orbit_extension_{path.stem}", path)
             if not spec or not spec.loader:
@@ -248,14 +320,46 @@ async def home():
     return FileResponse(FRONTEND / "index.html")
 
 
-@app.get("/api/health")
-async def health():
-    result = {"app": "online", "version": VERSION, "ollama": "offline", "root": str(ROOT), "default_model": settings.get("default_model"), "max_loaded_models": 1}
+def gpu_share(loaded: dict) -> Optional[float]:
+    size, vram = loaded.get("size"), loaded.get("size_vram")
+    if not size or vram is None:
+        return None
+    return round(vram / size, 2)
+
+
+async def find_problems() -> list[dict]:
+    """What currently stops or slows ORBIT down, each with a concrete fix."""
     try:
         await ollama_get("/api/version")
-        result["ollama"] = "online"
     except HTTPException:
-        pass
+        return [{"code": "ollama_offline", "level": "error", "text": "Ollama läuft nicht.", "fix": "Ollama über das Startmenü starten und die Seite neu laden."}]
+    if not settings.get("default_model"):
+        return [{"code": "no_model", "level": "error", "text": "Es ist noch kein Modell ausgewählt.", "fix": "Unter Einstellungen ein installiertes Modell wählen."}]
+    problems = []
+    names = {m.get("name") for m in await installed_models()}
+    for key, label in (("default_model", "Standardmodell"), ("advanced_model", "Zusatzmodell")):
+        wanted = settings.get(key)
+        if wanted and wanted not in names:
+            problems.append({"code": f"{key}_missing", "level": "error", "text": f"Das {label} '{wanted}' ist in Ollama nicht installiert.", "fix": f"Mit 'ollama pull {wanted}' installieren oder unter Einstellungen ein anderes wählen."})
+    for item in await loaded_models():
+        name = str(item.get("name"))
+        if name not in own_models():
+            problems.append({"code": "foreign_model", "level": "warning", "text": f"Ein anderes Programm hat das Modell '{name}' geladen.", "fix": f"Mit 'ollama stop {name}' beenden, sonst wartet ORBIT, bis es entladen ist."})
+        share = gpu_share(item)
+        if share is not None and share < 0.95:
+            problems.append({"code": "model_on_cpu", "level": "warning", "text": f"'{name}' liegt nur zu {round(share * 100)} % im Grafikspeicher und antwortet deshalb langsam.", "fix": "Unter Einstellungen ein kleineres Kontextfenster oder ein kleineres Modell wählen."})
+    return problems
+
+
+@app.get("/api/health")
+async def health():
+    result = {"app": "online", "version": VERSION, "ollama": "offline", "root": str(ROOT), "default_model": settings.get("default_model"), "advanced_model": settings.get("advanced_model"), "max_loaded_models": 1}
+    try:
+        result["problems"] = await find_problems()
+    except HTTPException as exc:
+        result["problems"] = [{"code": "check_failed", "level": "warning", "text": "Ollama-Status konnte nicht vollständig geprüft werden.", "fix": str(exc.detail)}]
+    if not any(p["code"] == "ollama_offline" for p in result["problems"]):
+        result["ollama"] = "online"
     return result
 
 
@@ -281,10 +385,65 @@ async def select_model(body: ModelSelection):
     names = {m.get("name") for m in found}
     if body.model not in names:
         raise HTTPException(status_code=404, detail="Dieses Modell ist nicht lokal in Ollama installiert.")
-    await assert_single_model(body.model)
+    # No load check here: the switch happens safely on the next request (ensure_model).
+    if settings.get("default_model") != body.model:
+        remember_former(settings.get("default_model"))
     settings["default_model"] = body.model
-    CONFIG_PATH.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    save_settings()
     return {"ok": True, "default_model": body.model}
+
+
+class AdvancedSelection(BaseModel):
+    model: Optional[str] = Field(default=None, max_length=200)
+
+
+@app.post("/api/models/advanced")
+async def select_advanced_model(body: AdvancedSelection):
+    if body.model:
+        names = {m.get("name") for m in await installed_models()}
+        if body.model not in names:
+            raise HTTPException(status_code=404, detail="Dieses Modell ist nicht lokal in Ollama installiert.")
+        if body.model == settings.get("default_model"):
+            raise HTTPException(status_code=400, detail="Das Zusatzmodell muss sich vom Standardmodell unterscheiden.")
+    if settings.get("advanced_model") != (body.model or None):
+        remember_former(settings.get("advanced_model"))
+    settings["advanced_model"] = body.model or None
+    save_settings()
+    return {"ok": True, "advanced_model": settings["advanced_model"]}
+
+
+class ContextSelection(BaseModel):
+    num_ctx: str | int
+
+
+@app.post("/api/settings/context")
+async def select_context(body: ContextSelection):
+    if body.num_ctx != "auto" and body.num_ctx not in CONTEXT_CHOICES:
+        raise HTTPException(status_code=400, detail=f"Erlaubt sind 'auto' oder {', '.join(map(str, CONTEXT_CHOICES))}.")
+    settings["num_ctx"] = body.num_ctx
+    save_settings()
+    return {"ok": True, "num_ctx": body.num_ctx, "effective": context_size()}
+
+
+@app.get("/api/system")
+async def system():
+    result = {
+        "hardware": HARDWARE,
+        "num_ctx": settings.get("num_ctx", "auto"),
+        "num_ctx_effective": context_size(),
+        "num_ctx_recommended": hardware.recommended_context(HARDWARE),
+        "context_choices": list(CONTEXT_CHOICES),
+        "default_model": settings.get("default_model"),
+        "advanced_model": settings.get("advanced_model"),
+        "models": [],
+        "loaded": [],
+    }
+    try:
+        result["models"] = [{"name": m.get("name"), "size": m.get("size"), "fits_gpu": hardware.model_fits(m.get("size"), HARDWARE)} for m in await installed_models()]
+        result["loaded"] = [{"name": m.get("name"), "gpu_share": gpu_share(m)} for m in await loaded_models()]
+    except HTTPException:
+        pass
+    return result
 
 
 class ChatRequest(BaseModel):
@@ -297,7 +456,7 @@ SELF_DEV_COMMANDS = ("entwickle dich selbst", "entwickle dich selbstständig", "
 
 def is_self_dev_command(message: str) -> bool:
     lower = re.sub(r"\s+", " ", message.lower()).strip()
-    # Nur kurze, eindeutige Befehle: normale Saetze, in denen 'weiterentwickeln' vorkommt, starten nichts mehr.
+    # Only short, clear commands: an ordinary sentence that happens to contain 'weiterentwickeln' starts nothing.
     return len(lower) <= 60 and any(command in lower for command in SELF_DEV_COMMANDS)
 
 
@@ -316,11 +475,15 @@ def create_dev_run() -> str:
     return run_id
 
 
+async def ask_dev_model(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False) -> str:
+    return await ask_ollama(messages, json_mode=json_mode, fail_if_busy=fail_if_busy, model=dev_model())
+
+
 async def _run_dev_and_restart(run_id: str, step_limit: Optional[int] = None) -> None:
     from .self_development import run_self_development
     try:
         while True:
-            result = await run_self_development(run_id, ROOT, APP_DIR, DB_PATH, ask_ollama, step_limit)
+            result = await run_self_development(run_id, ROOT, APP_DIR, DB_PATH, ask_dev_model, step_limit)
             log(f"Entwicklungslauf {run_id}: {result.get('status')}")
             if result.get("restart_required"):
                 with db() as con:
@@ -338,7 +501,7 @@ async def _run_dev_and_restart(run_id: str, step_limit: Optional[int] = None) ->
                 continue
             return
     except asyncio.CancelledError:
-        # /api/dev/stop bricht auch eine laufende Modellanfrage sofort ab.
+        # /api/dev/stop also cancels a model request that is still running.
         with db() as con:
             con.execute("UPDATE dev_runs SET status='stopped', finished_at=?, summary='Auf Nutzerwunsch gestoppt.' WHERE id=?", (now_iso(), run_id))
         log(f"Entwicklungslauf {run_id} gestoppt")
@@ -495,10 +658,10 @@ async def dev_stop():
     cancelled = False
     for task in list(BACKGROUND_TASKS):
         if not task.done():
-            task.cancel()  # bricht auch eine laufende Modellanfrage ab
+            task.cancel()  # also cancels a running model request
             cancelled = True
     if not cancelled:
-        # Kein Hintergrundprozess mehr vorhanden, aber die Datenbank sagt 'running' -> Zustand korrigieren.
+        # No background task left, but the database still says 'running': fix the state.
         with db() as con:
             con.execute("UPDATE dev_runs SET status='stopped', finished_at=?, summary='Auf Nutzerwunsch gestoppt.' WHERE id=?", (now_iso(), row["id"]))
     log("Stopp angefordert")
@@ -507,9 +670,9 @@ async def dev_stop():
 
 @app.get("/api/ollama/test")
 async def ollama_test():
-    """Kleiner Selbsttest: erreicht ORBIT Ollama und antwortet das Modell? Zeigt den genauen Fehler."""
+    """Quick self-test: can ORBIT reach Ollama and does the model answer? Shows the exact error."""
     model = settings.get("default_model")
-    result = {"model": model, "num_ctx": NUM_CTX, "version": None, "installed": None, "loaded": None, "answer": None, "seconds": None}
+    result = {"model": model, "num_ctx": context_size(), "version": None, "installed": None, "loaded": None, "answer": None, "seconds": None}
     try:
         result["version"] = (await ollama_get("/api/version")).get("version")
         result["installed"] = model in {m.get("name") for m in await installed_models()}

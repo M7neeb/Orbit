@@ -213,7 +213,10 @@ h1{font-size:21px}
 
 
 .orbit-settings{max-width:760px;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
-.orbit-settings h3{margin:0 0 10px}.orbit-settings-row{display:flex;gap:10px;align-items:center;margin:18px 0;flex-wrap:wrap}.orbit-settings-row select{min-width:240px;flex:1}.orbit-settings .mu{color:var(--mute);line-height:1.55}
+.orbit-settings h3{margin:0 0 10px}.orbit-settings .orbit-settings-sub{margin:28px 0 6px;font-size:15px}
+.orbit-hw{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:10px 0 0}.orbit-hw dt{color:var(--mute)}.orbit-hw dd{margin:0}
+.orbit-alert{margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,190,70,.45);background:rgba(255,190,70,.1);line-height:1.45}
+.orbit-alert.error{border-color:rgba(255,105,97,.55);background:rgba(255,105,97,.12)}.orbit-alert b{display:block}.orbit-alert span{color:var(--mute)}.orbit-settings-row{display:flex;gap:10px;align-items:center;margin:18px 0;flex-wrap:wrap}.orbit-settings-row select{min-width:240px;flex:1}.orbit-settings .mu{color:var(--mute);line-height:1.55}
 </style>
 </head>
 <body>
@@ -225,6 +228,7 @@ h1{font-size:21px}
 </aside>
 <main class="main">
   <header class="top"><h1 id="gr"></h1><span id="dt"></span></header>
+  <div class="orbit-alert" id="orbitProblems" role="status" hidden></div>
   <div class="ws" id="ws"></div>
 </main>
 <script>
@@ -279,7 +283,10 @@ entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
 </div>`,
 kalender:()=>`<div class="seg"><span class="on">Tag</span><span>Woche</span><span>Monat</span></div><h4>Nächste Termine</h4>${[['09:30','Team-Check-in','Videocall'],['13:00','Mittagspause','Auszeit'],['16:45','Projekt-Review','Raum 2']].map(e=>`<div class="ev"><span class="time">${e[0]}</span><div><b>${e[1]}</b><small>${e[2]}</small></div></div>`).join('')}<h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`,
 karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),tools:()=>cardsOf('tools'),
-einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den tatsächlich installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p></div>`};
+einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den tatsächlich installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p>
+<h3 class="orbit-settings-sub">Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p>
+<h3 class="orbit-settings-sub">Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p>
+<h3 class="orbit-settings-sub">Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></div>`};
 
 /* Termine + Weltkarte */
 const CITIES={Berlin:[52.52,13.405,'DE'],Hamburg:[53.551,9.994,'DE'],München:[48.137,11.575,'DE'],Köln:[50.938,6.96,'DE'],Frankfurt:[50.11,8.682,'DE'],Düsseldorf:[51.227,6.773,'DE'],Recklinghausen:[51.614,7.197,'DE'],Wien:[48.208,16.374,'AT'],Zürich:[47.377,8.541,'CH'],Amsterdam:[52.37,4.895,'NL'],Paris:[48.857,2.352,'FR'],London:[51.507,-0.128,'GB'],Madrid:[40.417,-3.704,'ES'],Rom:[41.903,12.496,'IT'],'New York':[40.713,-74.006,'US'],'San Francisco':[37.775,-122.419,'US'],Tokio:[35.676,139.65,'JP'],Sydney:[-33.869,151.209,'AU']};
@@ -422,7 +429,33 @@ async function wireSettings(){
     save.disabled=false;
     save.onclick=async()=>{save.disabled=true;try{const result=await orbitApi('/api/models/select',{method:'POST',body:JSON.stringify({model:select.value})});info.textContent=`Standardmodell gespeichert: ${result.default_model}`;}catch(e){info.textContent='Modell nicht übernommen: '+e.message;}finally{save.disabled=false}};
   }catch(e){select.innerHTML='<option value="">Ollama nicht erreichbar</option>';save.disabled=true;info.textContent=e.message}
+  wireSystemSettings(root);
 }
+function orbitGb(bytes){return bytes?(bytes/1024**3).toFixed(1).replace('.',',')+' GB':'?'}
+async function wireSystemSettings(root){
+  const adv=root.querySelector('#orbitAdvSelect'),advSave=root.querySelector('#orbitAdvSave'),advInfo=root.querySelector('#orbitAdvInfo');
+  const ctx=root.querySelector('#orbitCtxSelect'),ctxSave=root.querySelector('#orbitCtxSave'),ctxInfo=root.querySelector('#orbitCtxInfo'),hw=root.querySelector('#orbitHw');
+  let d;try{d=await orbitApi('/api/system')}catch(e){hw.textContent=e.message;return}
+  adv.innerHTML='';const none=document.createElement('option');none.value='';none.textContent='Kein Zusatzmodell';adv.append(none);
+  for(const m of d.models){if(m.name===d.default_model)continue;const o=document.createElement('option');o.value=m.name;o.textContent=`${m.name} (${orbitGb(m.size)}${m.fits_gpu===false?', zu groß für den Grafikspeicher':''})`;if(m.name===d.advanced_model)o.selected=true;adv.append(o)}
+  advInfo.textContent=d.advanced_model?`Aktiv: ${d.advanced_model}`:'Die Selbstentwicklung nutzt das Standardmodell.';
+  advSave.onclick=async()=>{advSave.disabled=true;try{const r=await orbitApi('/api/models/advanced',{method:'POST',body:JSON.stringify({model:adv.value||null})});advInfo.textContent=r.advanced_model?`Gespeichert: ${r.advanced_model}`:'Gespeichert: kein Zusatzmodell';}catch(e){advInfo.textContent='Nicht übernommen: '+e.message}finally{advSave.disabled=false}};
+  ctx.innerHTML='';const auto=document.createElement('option');auto.value='auto';auto.textContent=`Automatisch (${d.num_ctx_recommended.toLocaleString('de-DE')} für diesen PC)`;ctx.append(auto);
+  for(const c of d.context_choices){const o=document.createElement('option');o.value=c;o.textContent=c.toLocaleString('de-DE')+' Tokens';ctx.append(o)}
+  ctx.value=String(d.num_ctx);ctxInfo.textContent=`Zurzeit: ${d.num_ctx_effective.toLocaleString('de-DE')} Tokens`;
+  ctxSave.onclick=async()=>{ctxSave.disabled=true;try{const v=ctx.value==='auto'?'auto':Number(ctx.value);const r=await orbitApi('/api/settings/context',{method:'POST',body:JSON.stringify({num_ctx:v})});ctxInfo.textContent=`Gespeichert. Zurzeit: ${r.effective.toLocaleString('de-DE')} Tokens`}catch(e){ctxInfo.textContent='Nicht übernommen: '+e.message}finally{ctxSave.disabled=false}};
+  const h=d.hardware,rows=[['Prozessor',h.cpu||'unbekannt'],['Arbeitsspeicher',h.ram_gb?String(h.ram_gb).replace('.',',')+' GB':'unbekannt'],...(h.gpus.length?h.gpus.map(g=>['Grafikkarte',`${g.name} · ${String(g.vram_gb).replace('.',',')} GB`]):[['Grafikkarte','nicht erkannt']]),['System',h.os]];
+  for(const l of d.loaded)rows.push(['Geladen',`${l.name}${l.gpu_share!=null?` · ${Math.round(l.gpu_share*100)} % im Grafikspeicher`:''}`]);
+  hw.innerHTML='';for(const[k,v]of rows){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;hw.append(dt,dd)}
+}
+async function refreshProblems(){
+  const box=document.getElementById('orbitProblems');if(!box)return;
+  let list=[];try{list=(await orbitApi('/api/health')).problems||[]}catch(e){list=[{level:'error',text:'ORBIT-Server antwortet nicht.',fix:'Start_ORBIT.bat ausführen.'}]}
+  if(!list.length){box.hidden=true;return}
+  const p=list.find(x=>x.level==='error')||list[0];box.hidden=false;box.className='orbit-alert'+(p.level==='error'?' error':'');
+  box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
+}
+refreshProblems();setInterval(refreshProblems,30000);
 function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight}
 async function wireOrbitChat(){
   const root=ws.querySelector('[data-orbit-chat]');if(!root)return;

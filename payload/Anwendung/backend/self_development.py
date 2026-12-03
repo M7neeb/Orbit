@@ -72,7 +72,7 @@ def _now() -> str:
 
 @contextmanager
 def _db(db_path: Path):
-    # "with sqlite3.connect()" schliesst die Verbindung nicht; unter Windows bleibt die Datei sonst gesperrt.
+    # "with sqlite3.connect()" does not close the connection; on Windows the file would stay locked.
     con = sqlite3.connect(db_path, timeout=30)
     con.row_factory = sqlite3.Row
     try:
@@ -293,8 +293,8 @@ def _parse_response(raw: str) -> dict:
 
 
 async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: Path, ask_model: Callable[..., Awaitable[str]], step_limit: int | None = None) -> dict:
-    # Einheitliche, aufgelöste Pfade: sonst passen Kurznamen (RUNNER~1) oder verknüpfte Ordner nicht
-    # zu den aufgelösten Zielpfaden und jede Änderung wird abgelehnt.
+    # Resolve once: otherwise short names (RUNNER~1) or linked folders don't match the resolved
+    # target paths and every change gets rejected.
     root, app_dir = root.resolve(), app_dir.resolve()
     cycle_no = 0
     steps_this_call = 0
@@ -324,7 +324,7 @@ async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: 
             )
             try:
                 raw = await ask_model([{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_prompt}], json_mode=True)
-                if _stop_requested(db_path, run_id):  # Stopp kam waehrend der Modellantwort: nichts mehr uebernehmen
+                if _stop_requested(db_path, run_id):  # stop arrived while the model was answering: apply nothing
                     _update_run(db_path, run_id, status="stopped", finished_at=_now(), summary="Auf Nutzerwunsch gestoppt.")
                     return {"status": "stopped", "restart_required": restart_required}
                 data = _parse_response(raw)

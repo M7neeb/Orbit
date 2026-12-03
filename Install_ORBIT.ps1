@@ -156,13 +156,13 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
     Step 'Konfiguration schreiben'
     $config = [ordered]@{
         app_name = 'ORBIT'
-        app_version = '0.3.1'
+        app_version = '0.4.0'
         ollama_url = 'http://127.0.0.1:11434'
         default_model = $defaultModel
         advanced_model = $null
         max_loaded_models = 1
         max_parallel_inference = 1
-        num_ctx = 16384
+        num_ctx = 'auto'
         num_predict_chat = 4096
         num_predict_dev = 3072
         inference_timeout_s = 600

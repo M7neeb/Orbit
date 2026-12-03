@@ -1,0 +1,85 @@
+"""Starts ORBIT the way a user runs it (a copied install folder, uvicorn) against the fake Ollama."""
+from __future__ import annotations
+
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_for(url: str, proc: subprocess.Popen, seconds: float = 30) -> None:
+    end = time.time() + seconds
+    while time.time() < end:
+        if proc.poll() is not None:
+            raise RuntimeError(f"server exited: {proc.stdout.read() if proc.stdout else ''}")
+        try:
+            urllib.request.urlopen(url, timeout=1)
+            return
+        except Exception:
+            time.sleep(0.2)
+    raise TimeoutError(url)
+
+
+def start(args: list[str], cwd: Path, url: str) -> subprocess.Popen:
+    proc = subprocess.Popen([sys.executable, "-m", "uvicorn", *args], cwd=cwd,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    wait_for(url, proc)
+    return proc
+
+
+def call(url: str, data: dict | None = None, method: str | None = None) -> tuple[int, dict]:
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body, method=method or ("POST" if body is not None else "GET"),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+
+@dataclass
+class Orbit:
+    url: str
+    ollama: str
+    root: Path
+
+    def api(self, path: str, data: dict | None = None):
+        return call(self.url + path, data)
+
+    def fake(self, data: dict | None = None):
+        return call(self.ollama + "/test/state", data)[1]
+
+
+@pytest.fixture(scope="session")
+def orbit(tmp_path_factory):
+    root = tmp_path_factory.mktemp("orbit")
+    shutil.copytree(REPO / "payload", root, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    o_port, a_port = free_port(), free_port()
+    (root / "Anwendung" / "config").mkdir(parents=True, exist_ok=True)
+    (root / "Anwendung" / "config" / "settings.json").write_text(json.dumps({
+        "ollama_url": f"http://127.0.0.1:{o_port}", "default_model": "testmodell:latest", "max_loaded_models": 1,
+    }), encoding="utf-8")
+    procs = [start(["fake_ollama:app", "--port", str(o_port)], REPO / "tests", f"http://127.0.0.1:{o_port}/api/version")]
+    try:
+        procs.append(start(["backend.main:app", "--port", str(a_port)], root / "Anwendung", f"http://127.0.0.1:{a_port}/api/health"))
+        yield Orbit(f"http://127.0.0.1:{a_port}", f"http://127.0.0.1:{o_port}", root)
+    finally:
+        for p in procs:
+            p.terminate()
+            p.wait(10)

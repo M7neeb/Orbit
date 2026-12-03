@@ -1,5 +1,13 @@
-ORBIT 0.3.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.4.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.4.0
+- Sicherer Modellwechsel: ORBIT entlädt sein eigenes Modell selbst, bevor es ein anderes lädt. Ein Modell, das ein anderes Programm geladen hat, wird nicht angefasst; ORBIT sagt dann genau, was zu tun ist.
+- Zusatzmodell für schwere Aufgaben (Einstellungen): die Selbstentwicklung nutzt es, der Chat bleibt beim Standardmodell.
+- ORBIT erkennt Prozessor, Arbeitsspeicher und Grafikkarte und wählt das Kontextfenster passend ("Automatisch"). Bestehende Installationen behalten ihren Wert, bis unter Einstellungen "Automatisch" gewählt wird.
+- Hinweisleiste oben im Dashboard: Ollama aus, Modell fehlt, fremdes Modell geladen oder Modell nur teilweise im Grafikspeicher, jeweils mit Lösung.
+- Behoben: Ein neues Standardmodell ließ sich nicht wählen, solange das alte noch geladen war.
+- Einstellungen werden sicher gespeichert (erst vollständig schreiben, dann ersetzen).
 
 NEU IN 0.3.1 (Fehlerbehebung)
 - Selbstentwicklung unter Windows: Gueltige Aenderungen wurden abgelehnt, wenn der ORBIT-Ordner ueber einen Kurznamen oder eine Verknuepfung erreicht wurde. Behoben.
