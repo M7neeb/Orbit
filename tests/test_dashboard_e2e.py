@@ -177,3 +177,17 @@ def test_update_bar_and_settings(orbit):
     finally:
         orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "progress": None})
         orbit.api("/api/settings/update", {"auto_update": True})
+
+
+def test_hidden_parts_stay_hidden(orbit):
+    # The update bar and other rows use display:flex; that must not override the hidden attribute.
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+        page.goto(orbit.url)
+        page.wait_for_function("document.querySelector('#orbitChatState')?.textContent !== 'Verbinde …'")
+        page.wait_for_timeout(500)
+        assert page.locator("#orbitUpdate").get_attribute("hidden") is not None
+        assert not page.is_visible("#orbitUpdate")
+        browser.close()

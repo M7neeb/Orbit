@@ -8,6 +8,8 @@
 :root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#343940;--side:#292E34;--main:#3A4047;--card:#414850;--active:#454C55;--line:rgba(255,255,255,.07);--txt:#E4E7EB;--mute:#9AA3AE;--acc:#8FA3B8;--r:18px;--shadow:0 6px 18px rgba(0,0,0,.18)}
 *{box-sizing:inherit}
+/* Styles that set display (flex rows, banners) must not bring back what the page hid. */
+[hidden]{display:none!important}
 html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;gap:12px;padding:12px;overflow:hidden}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
