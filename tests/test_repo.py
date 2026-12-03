@@ -109,3 +109,27 @@ def test_bundled_python_finds_its_libraries():
 
     assert prepare_runtime.pth_text("3.12.10") == "python312.zip\n.\nLib\\site-packages\nimport site\n"
     assert prepare_runtime.embed_url("3.12.10").endswith("/3.12.10/python-3.12.10-embed-amd64.zip")
+
+
+def test_update_notes_come_from_the_readme():
+    import make_latest_json
+
+    readme = read("payload/README_ORBIT.txt")
+    text = make_latest_json.notes(readme, VERSION)
+    assert text.startswith("- ") and "NEU IN" not in text
+    assert make_latest_json.notes("NEU IN 0.6.1 (Fehlerbehebung)\n- a\n- b\n\nNEU IN 0.6.0\n- c\n", "0.6.1") == "- a\n- b"
+    with pytest.raises(SystemExit):
+        make_latest_json.notes(readme, "99.0.0")
+    entry = make_latest_json.latest("0.6.1", "ORBIT_0.6.1_x64-setup.exe", "c2ln\n", "NEU IN 0.6.1\n- a\n")
+    assert entry["platforms"]["windows-x86_64"] == {
+        "signature": "c2ln", "url": "https://github.com/M7neeb/Orbit/releases/download/v0.6.1/ORBIT_0.6.1_x64-setup.exe"}
+
+
+def test_app_looks_for_updates_where_releases_put_them():
+    import json
+    updater = json.loads(read("desktop/src-tauri/tauri.conf.json"))["plugins"]["updater"]
+    assert updater["endpoints"] == ["https://github.com/M7neeb/Orbit/releases/latest/download/latest.json"]
+    assert updater["pubkey"]
+    release = read(".github/workflows/release.yml")
+    assert "latest.json" in release and "--config src-tauri/tauri.updater.conf.json" in release
+    assert json.loads(read("desktop/src-tauri/tauri.updater.conf.json")) == {"bundle": {"createUpdaterArtifacts": True}}
