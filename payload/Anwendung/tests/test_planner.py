@@ -84,7 +84,7 @@ class Commands(unittest.TestCase):
         found = cmd("Termin am 12.12. um 10 Uhr Zahnarzt")
         self.assertEqual((found["action"], found["title"], found["date"], found["time"]), ("event", "Zahnarzt", "2026-12-12", "10:00"))
         self.assertEqual(cmd("Notiz: Ideen für das Logo: blau, rund")["body"], "Ideen für das Logo: blau, rund")
-        self.assertEqual(cmd("Notiz für Projekt Courseify: Preise prüfen")["project"], "Courseify")
+        self.assertEqual(cmd("Notiz für Projekt Courseify: Preise prüfen"), {"action": "note", "body": "Preise prüfen", "project": "Courseify"})
         self.assertEqual(cmd("Neues Projekt: Courseify"), {"action": "project", "name": "Courseify"})
         self.assertEqual(cmd("Leg ein Projekt Mathe an"), {"action": "project", "name": "Mathe"})
 

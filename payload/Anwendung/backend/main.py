@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
+from . import planner as plan
 from .workshop import Workshop
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -42,6 +43,7 @@ DEFAULT_SETTINGS = {
     "max_loaded_models": 1, "max_parallel_inference": 1, "num_ctx": "auto", "num_predict_chat": 4096,
     "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
+    "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
 }
 
 
@@ -146,6 +148,7 @@ def init_db() -> None:
             if column not in {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         mem.init(con)
+        plan.init(con)
         try:
             con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(conversation_id UNINDEXED, role UNINDEXED, content, created_at UNINDEXED)")
         except sqlite3.OperationalError:
@@ -915,8 +918,20 @@ async def chat(body: ChatRequest):
         save_message(conversation_id, "assistant", answer, model, forgotten=True)
         return {"conversation_id": conversation_id, "model": model, "response": answer, "forgotten": facts, "messages_hidden": messages}
 
+    found = plan.parse_command(body.message, local_now())
+    if found is None and model and plan.needs_model(body.message):
+        if idle_run_active():
+            await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+        found = await plan_from_model(body.message, conversation_id)
+    if found:
+        done = await run_plan_command(found, body.message, conversation_id)
+        if done:
+            save_message(conversation_id, "assistant", done["text"], model)
+            return {"conversation_id": conversation_id, "model": model, "response": done["text"], "plan": done.get("plan")}
+
     with db() as con:
         rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? AND forgotten=0 ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
+        planned = plan_context(con)
     history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
     system = {
         "role": "system",
@@ -930,6 +945,7 @@ async def chat(body: ChatRequest):
     if idle_run_active():
         # The user is back: work done at night must never make them wait.
         await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+    system["content"] += "\n\n" + planned
     known = await recall(body.message, conversation_id)
     if known:
         system["content"] += "\n\n" + known
@@ -1136,35 +1152,569 @@ async def backup_now():
     return {"ok": True, "written": written}
 
 
-@app.get("/api/projects")
-async def projects():
-    result = []
-    buckets = [(ROOT / "Zwischenspeicher" / "Aktive_Projekte", "in_progress"), (ROOT / "Zwischenspeicher" / "Unterbrochene_Projekte", "paused"), (ROOT / "Projekte_Fertig", "finished")]
-    for bucket, status in buckets:
-        if bucket.exists():
-            for path in bucket.iterdir():
-                if path.is_dir():
-                    result.append({"name": path.name, "status": status})
-    return {"projects": result}
+# planner ------------------------------------------------------------------------------------------
+DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+TIME_RE = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
-class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+def local_now() -> datetime:
+    return datetime.now().replace(second=0, microsecond=0)
 
 
-@app.post("/api/projects")
-async def create_project(body: ProjectCreate):
-    safe = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß _.-]", "", body.name).strip(" .")
-    if not safe:
-        raise HTTPException(status_code=400, detail="Ungültiger Projektname.")
-    path = ROOT / "Zwischenspeicher" / "Aktive_Projekte" / safe
-    if path.exists():
-        raise HTTPException(status_code=409, detail="Das Projekt existiert bereits.")
-    for name in ["Quellcode", "Dokumentation", "Tests", "Ergebnisse", "Protokolle"]:
-        (path / name).mkdir(parents=True, exist_ok=True)
-    status = {"project_name": safe, "status": "in_progress", "completed_steps": [], "open_tasks": [], "known_errors": [], "last_checkpoint": now_iso(), "next_step": "Projektanforderungen festlegen", "tests_passed": False, "completion_verified": False}
-    (path / "Projektstatus.json").write_text(json.dumps(status, indent=2, ensure_ascii=False), encoding="utf-8")
-    return {"ok": True, "project": safe}
+def morning() -> str:
+    value = str(settings.get("reminder_morning") or "08:00")
+    return value if re.fullmatch(TIME_RE, value) else "08:00"
+
+
+def event_lead() -> int:
+    return int(settings.get("event_lead_min", plan.EVENT_LEAD_MIN))
+
+
+def check_date(value: Optional[str]) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Ungültiges Datum: {value}") from None
+
+
+def project_id_for(con, name: Optional[str], *, create: bool = True) -> tuple[Optional[int], bool]:
+    """Find a project by name (any case); make it if it does not exist yet."""
+    if not name:
+        return None, False
+    row = con.execute("SELECT id FROM plan_projects WHERE name=? COLLATE NOCASE", (name,)).fetchone()
+    if row:
+        return row["id"], False
+    rows = con.execute("SELECT id,name FROM plan_projects WHERE archived_at IS NULL").fetchall()
+    close = plan.best_match(rows, name, "name")
+    if close:
+        return close["id"], False
+    if not create:
+        return None, False
+    stamp = now_iso()
+    cur = con.execute("INSERT INTO plan_projects(name,created_at,updated_at) VALUES(?,?,?)", (name[:80], stamp, stamp))
+    return cur.lastrowid, True
+
+
+def check_project(con, project_id: Optional[int]) -> Optional[int]:
+    if project_id is None:
+        return None
+    if not con.execute("SELECT 1 FROM plan_projects WHERE id=?", (project_id,)).fetchone():
+        raise HTTPException(status_code=404, detail="Projekt nicht gefunden.")
+    return project_id
+
+
+def add_task(con, title: str, *, project_id=None, due_date=None, due_time=None, remind_at=None, source="user") -> int:
+    stamp = now_iso()
+    cur = con.execute("INSERT INTO plan_tasks(title,project_id,due_date,due_time,remind_at,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (title, project_id, due_date, due_time if due_date else None, remind_at, source, stamp, stamp))
+    return cur.lastrowid
+
+
+def add_event(con, title: str, day: str, *, time_=None, place="", remind_before=None, source="user") -> int:
+    stamp = now_iso()
+    cur = con.execute("INSERT INTO plan_events(title,date,time,place,remind_before,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (title, day, time_, place or "", remind_before, source, stamp, stamp))
+    return cur.lastrowid
+
+
+def add_note(con, body: str, *, title: str = "", project_id=None) -> int:
+    stamp = now_iso()
+    title = title or body.strip().split("\n", 1)[0][:60]
+    cur = con.execute("INSERT INTO plan_notes(title,body,project_id,created_at,updated_at) VALUES(?,?,?,?,?)", (title, body, project_id, stamp, stamp))
+    return cur.lastrowid
+
+
+def plan_snapshot(con) -> dict:
+    since = (local_now() - timedelta(days=30)).date().isoformat()
+    projects = [dict(r) for r in con.execute(
+        "SELECT p.*, (SELECT COUNT(*) FROM plan_tasks t WHERE t.project_id=p.id AND t.done_at IS NULL) AS open_tasks, "
+        "(SELECT COUNT(*) FROM plan_notes n WHERE n.project_id=p.id) AS notes FROM plan_projects p ORDER BY p.archived_at IS NOT NULL, p.name COLLATE NOCASE")]
+    tasks = [dict(r) for r in con.execute(
+        "SELECT * FROM plan_tasks WHERE done_at IS NULL OR done_at>=? ORDER BY done_at IS NOT NULL, due_date IS NULL, due_date, due_time, id", (since,))]
+    events = [dict(r) for r in con.execute("SELECT * FROM plan_events WHERE date>=? ORDER BY date, time IS NOT NULL, time, id", (since,))]
+    notes = [dict(r) for r in con.execute("SELECT * FROM plan_notes ORDER BY updated_at DESC")]
+    return {"projects": projects, "tasks": tasks, "events": events, "notes": notes, "today": local_now().date().isoformat()}
+
+
+@app.get("/api/plan")
+async def plan_all():
+    with db() as con:
+        return plan_snapshot(con)
+
+
+class TaskBody(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    project_id: Optional[int] = None
+    due_date: Optional[str] = None
+    due_time: Optional[str] = Field(default=None, pattern=TIME_RE)
+    done: Optional[bool] = None
+
+
+@app.post("/api/plan/tasks")
+async def plan_task_add(body: TaskBody):
+    if not body.title:
+        raise HTTPException(status_code=400, detail="Die Aufgabe braucht einen Titel.")
+    with db() as con:
+        task_id = add_task(con, body.title.strip(), project_id=check_project(con, body.project_id), due_date=check_date(body.due_date), due_time=body.due_time)
+        return dict(con.execute("SELECT * FROM plan_tasks WHERE id=?", (task_id,)).fetchone())
+
+
+@app.put("/api/plan/tasks/{task_id}")
+async def plan_task_edit(task_id: int, body: TaskBody):
+    fields = body.model_fields_set
+    with db() as con:
+        row = con.execute("SELECT * FROM plan_tasks WHERE id=?", (task_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden.")
+        new = dict(row)
+        if "title" in fields and body.title:
+            new["title"] = body.title.strip()
+        if "project_id" in fields:
+            new["project_id"] = check_project(con, body.project_id)
+        if "due_date" in fields:
+            new["due_date"] = check_date(body.due_date)
+        if "due_time" in fields:
+            new["due_time"] = body.due_time
+        if not new["due_date"]:
+            new["due_time"] = None
+        if (new["due_date"], new["due_time"]) != (row["due_date"], row["due_time"]):
+            # A new date means a new reminder.
+            new.update(remind_at=None, snooze_until=None, reminded_at=None)
+        if "done" in fields:
+            new["done_at"] = (row["done_at"] or now_iso()) if body.done else None
+        con.execute("UPDATE plan_tasks SET title=?,project_id=?,due_date=?,due_time=?,remind_at=?,snooze_until=?,reminded_at=?,done_at=?,updated_at=? WHERE id=?",
+                    (new["title"], new["project_id"], new["due_date"], new["due_time"], new["remind_at"], new["snooze_until"], new["reminded_at"], new["done_at"], now_iso(), task_id))
+        return dict(con.execute("SELECT * FROM plan_tasks WHERE id=?", (task_id,)).fetchone())
+
+
+@app.delete("/api/plan/tasks/{task_id}")
+async def plan_task_delete(task_id: int):
+    with db() as con:
+        if not con.execute("DELETE FROM plan_tasks WHERE id=?", (task_id,)).rowcount:
+            raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden.")
+    return {"ok": True}
+
+
+class EventBody(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    date: Optional[str] = None
+    time: Optional[str] = Field(default=None, pattern=TIME_RE)
+    place: Optional[str] = Field(default=None, max_length=80)
+    remind_before: Optional[int] = Field(default=None, ge=0, le=60 * 24 * 14)
+
+
+@app.post("/api/plan/events")
+async def plan_event_add(body: EventBody):
+    if not body.title or not body.date:
+        raise HTTPException(status_code=400, detail="Ein Termin braucht Titel und Datum.")
+    with db() as con:
+        event_id = add_event(con, body.title.strip(), check_date(body.date), time_=body.time, place=(body.place or "").strip(), remind_before=body.remind_before)
+        return dict(con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone())
+
+
+@app.put("/api/plan/events/{event_id}")
+async def plan_event_edit(event_id: int, body: EventBody):
+    fields = body.model_fields_set
+    with db() as con:
+        row = con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Termin nicht gefunden.")
+        new = dict(row)
+        if "title" in fields and body.title:
+            new["title"] = body.title.strip()
+        if "date" in fields and body.date:
+            new["date"] = check_date(body.date)
+        if "time" in fields:
+            new["time"] = body.time
+        if "place" in fields:
+            new["place"] = (body.place or "").strip()
+        if "remind_before" in fields:
+            new["remind_before"] = body.remind_before
+        if (new["date"], new["time"], new["remind_before"]) != (row["date"], row["time"], row["remind_before"]):
+            new.update(snooze_until=None, reminded_at=None)
+        con.execute("UPDATE plan_events SET title=?,date=?,time=?,place=?,remind_before=?,snooze_until=?,reminded_at=?,updated_at=? WHERE id=?",
+                    (new["title"], new["date"], new["time"], new["place"], new["remind_before"], new["snooze_until"], new["reminded_at"], now_iso(), event_id))
+        return dict(con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone())
+
+
+@app.delete("/api/plan/events/{event_id}")
+async def plan_event_delete(event_id: int):
+    with db() as con:
+        if not con.execute("DELETE FROM plan_events WHERE id=?", (event_id,)).rowcount:
+            raise HTTPException(status_code=404, detail="Termin nicht gefunden.")
+    return {"ok": True}
+
+
+class NoteBody(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    body: Optional[str] = Field(default=None, max_length=100_000)
+    project_id: Optional[int] = None
+
+
+@app.post("/api/plan/notes")
+async def plan_note_add(body: NoteBody):
+    with db() as con:
+        note_id = add_note(con, body.body or "", title=(body.title or "").strip(), project_id=check_project(con, body.project_id))
+        return dict(con.execute("SELECT * FROM plan_notes WHERE id=?", (note_id,)).fetchone())
+
+
+@app.put("/api/plan/notes/{note_id}")
+async def plan_note_edit(note_id: int, body: NoteBody):
+    fields = body.model_fields_set
+    with db() as con:
+        row = con.execute("SELECT * FROM plan_notes WHERE id=?", (note_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
+        new = dict(row)
+        if "title" in fields:
+            new["title"] = (body.title or "").strip()
+        if "body" in fields:
+            new["body"] = body.body or ""
+        if "project_id" in fields:
+            new["project_id"] = check_project(con, body.project_id)
+        con.execute("UPDATE plan_notes SET title=?,body=?,project_id=?,updated_at=? WHERE id=?", (new["title"], new["body"], new["project_id"], now_iso(), note_id))
+        return dict(con.execute("SELECT * FROM plan_notes WHERE id=?", (note_id,)).fetchone())
+
+
+@app.delete("/api/plan/notes/{note_id}")
+async def plan_note_delete(note_id: int):
+    with db() as con:
+        if not con.execute("DELETE FROM plan_notes WHERE id=?", (note_id,)).rowcount:
+            raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
+    return {"ok": True}
+
+
+class ProjectBody(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    description: Optional[str] = Field(default=None, max_length=5000)
+    due_date: Optional[str] = None
+    archived: Optional[bool] = None
+
+
+@app.post("/api/plan/projects")
+async def plan_project_add(body: ProjectBody):
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Das Projekt braucht einen Namen.")
+    with db() as con:
+        if con.execute("SELECT 1 FROM plan_projects WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+            raise HTTPException(status_code=409, detail=f"Das Projekt „{name}“ gibt es schon.")
+        stamp = now_iso()
+        cur = con.execute("INSERT INTO plan_projects(name,description,due_date,created_at,updated_at) VALUES(?,?,?,?,?)",
+                          (name, body.description or "", check_date(body.due_date), stamp, stamp))
+        return dict(con.execute("SELECT * FROM plan_projects WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+@app.put("/api/plan/projects/{project_id}")
+async def plan_project_edit(project_id: int, body: ProjectBody):
+    fields = body.model_fields_set
+    with db() as con:
+        row = con.execute("SELECT * FROM plan_projects WHERE id=?", (project_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Projekt nicht gefunden.")
+        new = dict(row)
+        if "name" in fields and body.name and body.name.strip():
+            name = body.name.strip()
+            if con.execute("SELECT 1 FROM plan_projects WHERE name=? COLLATE NOCASE AND id<>?", (name, project_id)).fetchone():
+                raise HTTPException(status_code=409, detail=f"Das Projekt „{name}“ gibt es schon.")
+            new["name"] = name
+        if "description" in fields:
+            new["description"] = body.description or ""
+        if "due_date" in fields:
+            new["due_date"] = check_date(body.due_date)
+        if "archived" in fields:
+            new["archived_at"] = (row["archived_at"] or now_iso()) if body.archived else None
+        con.execute("UPDATE plan_projects SET name=?,description=?,due_date=?,archived_at=?,updated_at=? WHERE id=?",
+                    (new["name"], new["description"], new["due_date"], new["archived_at"], now_iso(), project_id))
+        return dict(con.execute("SELECT * FROM plan_projects WHERE id=?", (project_id,)).fetchone())
+
+
+@app.delete("/api/plan/projects/{project_id}")
+async def plan_project_delete(project_id: int):
+    """The project goes; its tasks and notes stay, without a project."""
+    with db() as con:
+        con.execute("UPDATE plan_tasks SET project_id=NULL WHERE project_id=?", (project_id,))
+        con.execute("UPDATE plan_notes SET project_id=NULL WHERE project_id=?", (project_id,))
+        if not con.execute("DELETE FROM plan_projects WHERE id=?", (project_id,)).rowcount:
+            raise HTTPException(status_code=404, detail="Projekt nicht gefunden.")
+    return {"ok": True}
+
+
+class QuickBody(BaseModel):
+    kind: Literal["task", "event"]
+    text: str = Field(min_length=1, max_length=300)
+    project_id: Optional[int] = None
+
+
+@app.post("/api/plan/quick")
+async def plan_quick(body: QuickBody):
+    """The quick field in the panels reads dates the same way the chat does: "Referat bis Freitag 15 Uhr"."""
+    now = local_now()
+    project, text = plan.take_project(body.text)
+    day, clock, rest = plan.parse_when(text, now)
+    title = plan.clean_title(rest) or plan.clean_title(body.text)
+    with db() as con:
+        project_id = check_project(con, body.project_id) if body.project_id is not None else project_id_for(con, project)[0]
+        if body.kind == "event":
+            day = day or now.date()
+            item_id = add_event(con, title, day.isoformat(), time_=clock)
+            return {"kind": "event", **dict(con.execute("SELECT * FROM plan_events WHERE id=?", (item_id,)).fetchone())}
+        item_id = add_task(con, title, project_id=project_id, due_date=day.isoformat() if day else None, due_time=clock)
+        return {"kind": "task", **dict(con.execute("SELECT * FROM plan_tasks WHERE id=?", (item_id,)).fetchone())}
+
+
+class ImportBody(BaseModel):
+    tasks: list[dict] = Field(default_factory=list, max_length=2000)
+    events: list[dict] = Field(default_factory=list, max_length=2000)
+
+
+@app.post("/api/plan/import")
+async def plan_import(body: ImportBody):
+    """Tasks and appointments that older versions kept in the browser only. Importing twice adds nothing."""
+    added = {"tasks": 0, "events": 0}
+    now = local_now()
+    with db() as con:
+        for item in body.tasks:
+            title = str(item.get("t") or "").strip()[:200]
+            if not title or con.execute("SELECT 1 FROM plan_tasks WHERE title=? AND source='import'", (title,)).fetchone():
+                continue
+            task_id = add_task(con, title, source="import")
+            if item.get("d"):
+                con.execute("UPDATE plan_tasks SET done_at=? WHERE id=?", (now_iso(), task_id))
+            added["tasks"] += 1
+        for item in body.events:
+            title, day = str(item.get("t") or "").strip()[:200], str(item.get("d") or "")
+            clock = str(item.get("h") or "") or None
+            if not title or not re.fullmatch(DATE_RE, day) or (clock and not re.fullmatch(TIME_RE, clock)):
+                continue
+            if con.execute("SELECT 1 FROM plan_events WHERE title=? AND date=? AND source='import'", (title, day)).fetchone():
+                continue
+            event_id = add_event(con, title, day, time_=clock, place=str(item.get("p") or "")[:80], source="import")
+            if day < now.date().isoformat():
+                plan.mark_reminded(con, "event", event_id, now)  # never remind about the past
+            added["events"] += 1
+    if any(added.values()):
+        log(f"Planer: {added['tasks']} Aufgaben und {added['events']} Termine aus dem Browser übernommen")
+    return {"ok": True, "added": added}
+
+
+# reminders: the desktop app asks every half minute and shows Windows notifications
+@app.get("/api/reminders/due")
+async def reminders_due():
+    if not settings.get("reminders", True):
+        return {"due": [], "missed": [], "quiet": False, "enabled": False}
+    with db() as con:
+        found = plan.due_reminders(con, local_now(), morning(), event_lead())
+    # While a game or video runs fullscreen, the app waits.
+    return {**found, "quiet": bool(idle.idle_state().get("busy")), "enabled": True}
+
+
+class ReminderItem(BaseModel):
+    kind: Literal["task", "event"]
+    id: int
+
+
+class ReminderShown(BaseModel):
+    items: list[ReminderItem] = Field(max_length=500)
+
+
+@app.post("/api/reminders/shown")
+async def reminders_shown(body: ReminderShown):
+    now = local_now()
+    with db() as con:
+        for item in body.items:
+            plan.mark_reminded(con, item.kind, item.id, now)
+    return {"ok": True}
+
+
+@app.post("/api/reminders/done")
+async def reminders_done(body: ReminderItem):
+    with db() as con:
+        if body.kind == "task":
+            con.execute("UPDATE plan_tasks SET done_at=COALESCE(done_at,?),updated_at=? WHERE id=?", (now_iso(), now_iso(), body.id))
+        plan.mark_reminded(con, body.kind, body.id, local_now())
+    return {"ok": True}
+
+
+class ReminderSnooze(ReminderItem):
+    minutes: int = Field(default=60, ge=1, le=60 * 24 * 7)
+
+
+@app.post("/api/reminders/snooze")
+async def reminders_snooze(body: ReminderSnooze):
+    with db() as con:
+        plan.snooze(con, body.kind, body.id, local_now() + timedelta(minutes=body.minutes))
+    return {"ok": True}
+
+
+class ReminderSettings(BaseModel):
+    enabled: bool
+    morning: str = Field(pattern=TIME_RE)
+    event_lead_min: int = Field(ge=0, le=24 * 60)
+
+
+@app.post("/api/settings/reminders")
+async def reminder_settings(body: ReminderSettings):
+    settings.update(reminders=body.enabled, reminder_morning=body.morning, event_lead_min=body.event_lead_min)
+    save_settings()
+    return {"ok": True, "enabled": body.enabled, "morning": body.morning, "event_lead_min": body.event_lead_min}
+
+
+@app.get("/api/settings/reminders")
+async def reminder_settings_get():
+    return {"enabled": bool(settings.get("reminders", True)), "morning": morning(), "event_lead_min": event_lead()}
+
+
+# planner in the chat
+def plan_context(con) -> str:
+    """What the chat model should know: today, open tasks, the coming appointments, project names."""
+    now = local_now()
+    today = now.date()
+    lines = [f"Heute ist {plan.WEEKDAYS[today.weekday()].capitalize()}, der {today.strftime('%d.%m.%Y')}, {now.strftime('%H:%M')} Uhr."]
+    names = {r["id"]: r["name"] for r in con.execute("SELECT id,name FROM plan_projects")}
+    tasks = con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL ORDER BY due_date IS NULL, due_date, due_time LIMIT 40").fetchall()
+    until = (today + timedelta(days=30)).isoformat()
+    events = con.execute("SELECT * FROM plan_events WHERE date>=? AND date<=? ORDER BY date, time LIMIT 40", (today.isoformat(), until)).fetchall()
+    if tasks:
+        lines.append("Offene Aufgaben des Nutzers:")
+        for t in tasks:
+            extra = [plan.say_date(t["due_date"], t["due_time"], today)] if t["due_date"] else []
+            if t["project_id"] in names:
+                extra.append(f"Projekt {names[t['project_id']]}")
+            lines.append(f"- {t['title']}" + (f" ({', '.join(extra)})" if extra else ""))
+    if events:
+        lines.append("Termine in den nächsten 30 Tagen:")
+        for e in events:
+            lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {e['title']}" + (f" in {e['place']}" if e["place"] else ""))
+    if names:
+        lines.append("Projekte: " + ", ".join(sorted(names.values(), key=str.lower)))
+    lines.append("Aufgaben, Termine und Notizen legt ORBIT selbst an, wenn der Nutzer darum bittet; behaupte nie, etwas eingetragen zu haben, was hier nicht steht.")
+    return "\n".join(lines)
+
+
+async def plan_from_model(message: str, conversation_id: str) -> Optional[dict]:
+    with db() as con:
+        rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? AND forgotten=0 ORDER BY id DESC LIMIT 7", (conversation_id,)).fetchall()
+    history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+    if not history or history[-1]["content"] != message:
+        history.append({"role": "user", "content": message})
+    answer = await ask_ollama([{"role": "system", "content": plan.model_prompt(local_now())}, *history], json_mode=True, fail_if_busy=True)
+    return plan.parse_model_answer(answer)
+
+
+def project_note(created: bool, name: Optional[str]) -> str:
+    return f" · Projekt {name}" + (" (neu angelegt)" if created else "") if name else ""
+
+
+async def run_plan_command(found: dict, message: str, conversation_id: str) -> Optional[dict]:
+    """Carry out a planner command from the chat. Returns the reply, or None to answer as normal chat."""
+    now = local_now()
+    today = now.date()
+    if found["action"] == "remind" and found.get("needs_context"):
+        if not settings.get("default_model"):
+            return {"text": "Woran soll ich dich erinnern?"}
+        guess = await plan_from_model(message, conversation_id)
+        if not guess or guess.get("ask"):
+            return {"text": guess["ask"] if guess and guess.get("ask") else "Woran soll ich dich erinnern?"}
+        found = {**found, "title": guess["title"], "project": found.get("project") or guess.get("project"),
+                 "date": found.get("date") or guess.get("date"), "time": found.get("time") or guess.get("time")}
+        if not found["title"]:
+            return {"text": "Woran soll ich dich erinnern?"}
+    if found.get("ask"):
+        return {"text": found["ask"]}
+    action = found["action"]
+    with db() as con:
+        if action == "project":
+            if con.execute("SELECT 1 FROM plan_projects WHERE name=? COLLATE NOCASE", (found["name"],)).fetchone():
+                return {"text": f"Das Projekt „{found['name']}“ gibt es schon."}
+            stamp = now_iso()
+            project_id = con.execute("INSERT INTO plan_projects(name,created_at,updated_at) VALUES(?,?,?)", (found["name"], stamp, stamp)).lastrowid
+            return {"text": f"Projekt angelegt: {found['name']}", "plan": {"kind": "project", "id": project_id}}
+        if action == "note":
+            body = found.get("body") or found.get("title") or ""
+            if not body:
+                return {"text": "Was soll in die Notiz?"}
+            project_id, created = project_id_for(con, found.get("project"))
+            note_id = add_note(con, body, project_id=project_id)
+            return {"text": "Notiz gespeichert" + project_note(created, found.get("project")) + ".", "plan": {"kind": "note", "id": note_id}}
+        if action == "event":
+            if not found.get("title"):
+                return {"text": "Wie heißt der Termin?"}
+            if not found.get("date"):
+                return {"text": f"Wann ist der Termin „{found['title']}“? Schreib zum Beispiel: Termin {found['title']} am Montag um 9 Uhr."}
+            event_id = add_event(con, found["title"], found["date"], time_=found.get("time"))
+            when = plan.say_date(found["date"], found.get("time"), today)
+            hint = f" Ich erinnere dich {event_lead()} Minuten vorher." if found.get("time") and settings.get("reminders", True) else ""
+            return {"text": f"Termin eingetragen: {found['title']} · {when}.{hint}", "plan": {"kind": "event", "id": event_id}}
+        if action in ("task", "remind"):
+            if not found.get("title"):
+                return {"text": "Was ist die Aufgabe?"}
+            if action == "remind" and not found.get("date"):
+                return {"text": f"Wann soll ich dich an „{found['title']}“ erinnern? Zum Beispiel: Erinner mich morgen um 15 Uhr an {found['title']}."}
+            project_id, created = project_id_for(con, found.get("project"))
+            remind_at = f"{found['date']}T{found.get('time') or morning()}" if action == "remind" else None
+            task_id = add_task(con, found["title"], project_id=project_id, due_date=found.get("date"), due_time=found.get("time"), remind_at=remind_at, source="chat")
+            when = plan.say_date(found.get("date"), found.get("time"), today)
+            if action == "remind":
+                text = f"Ich erinnere dich {when}: {found['title']}" + project_note(created, found.get("project"))
+            else:
+                text = f"Aufgabe gespeichert: {found['title']}" + project_note(created, found.get("project")) + (f" · fällig {when}" if found.get("date") else "")
+            return {"text": text + ".", "plan": {"kind": "task", "id": task_id}}
+        if action == "done":
+            rows = con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL").fetchall()
+            row = plan.best_match(rows, found["query"])
+            if not row:
+                return {"text": f"Ich finde keine offene Aufgabe zu „{found['query']}“."}
+            con.execute("UPDATE plan_tasks SET done_at=?,updated_at=? WHERE id=?", (now_iso(), now_iso(), row["id"]))
+            left = con.execute("SELECT COUNT(*) FROM plan_tasks WHERE done_at IS NULL").fetchone()[0]
+            return {"text": f"Erledigt: {row['title']}. Noch {left} offen.", "plan": {"kind": "task", "id": row["id"]}}
+        if action == "move":
+            tasks = con.execute("SELECT *, 'task' AS kind FROM plan_tasks WHERE done_at IS NULL").fetchall()
+            events = con.execute("SELECT *, 'event' AS kind FROM plan_events WHERE date>=?", (today.isoformat(),)).fetchall()
+            row = plan.best_match([*events, *tasks], found["query"])
+            if not row:
+                return {"text": f"Ich finde keinen Termin und keine Aufgabe zu „{found['query']}“."}
+            if row["kind"] == "event":
+                clock = found.get("time") or row["time"]
+                con.execute("UPDATE plan_events SET date=?,time=?,snooze_until=NULL,reminded_at=NULL,updated_at=? WHERE id=?", (found["date"], clock, now_iso(), row["id"]))
+            else:
+                clock = found.get("time") or row["due_time"]
+                con.execute("UPDATE plan_tasks SET due_date=?,due_time=?,remind_at=NULL,snooze_until=NULL,reminded_at=NULL,updated_at=? WHERE id=?", (found["date"], clock, now_iso(), row["id"]))
+            return {"text": f"Verschoben: {row['title']} → {plan.say_date(found['date'], clock, today)}.", "plan": {"kind": row["kind"], "id": row["id"]}}
+        if action == "delete":
+            kind = found["kind"]
+            source = {"task": "plan_tasks", "event": "plan_events", "note": "plan_notes", "project": "plan_projects"}[kind]
+            field = "name" if kind == "project" else "title"
+            row = plan.best_match(con.execute(f"SELECT * FROM {source}").fetchall(), found["query"], field)
+            word = {"task": "Aufgabe", "event": "Termin", "note": "Notiz", "project": "Projekt"}[kind]
+            if not row:
+                return {"text": f"Ich finde keine{'n' if kind == 'event' else 's' if kind == 'project' else ''} {word} „{found['query']}“."}
+            if kind == "project":
+                con.execute("UPDATE plan_tasks SET project_id=NULL WHERE project_id=?", (row["id"],))
+                con.execute("UPDATE plan_notes SET project_id=NULL WHERE project_id=?", (row["id"],))
+            con.execute(f"DELETE FROM {source} WHERE id=?", (row["id"],))
+            return {"text": f"Gelöscht: {word} „{row[field]}“.", "plan": {"kind": kind, "id": row["id"]}}
+        if action == "list":
+            start, end = found["start"], found["end"]
+            events = con.execute("SELECT * FROM plan_events WHERE date>=? AND date<=? ORDER BY date, time IS NOT NULL, time", (start, end)).fetchall()
+            tasks = con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL AND due_date IS NOT NULL AND due_date<=? ORDER BY due_date, due_time", (end,)).fetchall()
+            undated = con.execute("SELECT COUNT(*) FROM plan_tasks WHERE done_at IS NULL AND due_date IS NULL").fetchone()[0]
+            lines = []
+            for e in events:
+                lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {e['title']}" + (f" ({e['place']})" if e["place"] else ""))
+            for t in tasks:
+                late = " (überfällig)" if t["due_date"] < today.isoformat() else ""
+                lines.append(f"- Aufgabe: {t['title']} · {plan.say_date(t['due_date'], t['due_time'], today)}{late}")
+            if not lines:
+                text = f"Für {found['label']} steht nichts an."
+            else:
+                text = f"Das steht {found['label']} an:\n" + "\n".join(lines)
+            if undated:
+                text += f"\n\nDazu {undated} Aufgabe{'n' if undated != 1 else ''} ohne Datum."
+            return {"text": text}
+    return None
 
 
 @app.get("/api/dev/status")

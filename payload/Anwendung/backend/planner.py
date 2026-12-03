@@ -245,7 +245,8 @@ def parse_command(message: str, now: dt.datetime) -> Optional[dict]:
             return {"action": "project", "name": name} if name else None
         if kind == "note":
             project, body = take_project(x)
-            return {"action": "note", "body": body.strip(), "project": project} if body.strip() else None
+            body = re.sub(r"^[\s:,;-]+", "", body).strip()
+            return {"action": "note", "body": body, "project": project} if body else None
         if kind == "delete":
             what = "task" if groups.get("k1", "").lower() == "aufgabe" else "note" if groups.get("k1") else "event" if groups.get("k2") else "project"
             return {"action": "delete", "kind": what, "query": clean_title(x)}

@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": []}
+         "facts": [], "plan": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": []}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -83,6 +83,10 @@ async def chat(body: dict):
     if body.get("format") == "json" and "ORBIT-Langzeitgedächtnis" in system:
         await asyncio.sleep(state["dev_delay"])
         prefix, last = "", json.dumps({"fakten": state["facts"]})
+    elif body.get("format") == "json" and "ORBIT-Planer" in system:
+        state["plan_asks"] += 1
+        state["plan_messages"] = [m["content"] for m in body["messages"]]
+        prefix, last = "", json.dumps(state["plan"] or {"aktion": "keine"})
     elif body.get("format") == "json":
         # Self-development asks for JSON: answer with what the test set up, after "thinking" a while.
         await asyncio.sleep(state["dev_delay"])
@@ -103,7 +107,7 @@ async def set_state(body: dict):
         state["loaded"] = {n: MODELS.get(n, 1) for n in body["loaded"]}
     if "vram_share" in body:
         state["vram_share"] = body["vram_share"]
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing"):
+    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan"):
         if key in body:
             state[key] = body[key]
     if body.get("reset"):
@@ -111,6 +115,7 @@ async def set_state(body: dict):
         state["chats"].clear()
         state["dev_answer"], state["dev_delay"] = None, 0
         state["facts"], state["embed_missing"] = [], False
+        state["plan"], state["plan_asks"] = None, 0
         state["prompts"].clear()
         state["pulls"].clear()
     return state
