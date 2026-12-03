@@ -12,6 +12,7 @@ try {
     $files = @(
         'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py',
         'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',
+        'Anwendung\backend\memory.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
         'Anwendung\frontend\index.html', 'Anwendung\docs\DEVELOPMENT_GOALS.md',
         'Anwendung\tests\test_static.py', 'Anwendung\tests\test_controller.py', 'Anwendung\tests\test_workshop.py',
         'Diagnose_ORBIT.bat', 'Start_ORBIT.bat', 'Start_ORBIT_Server.bat', 'Stop_ORBIT.bat', 'GitHub_Anmelden.bat',
@@ -47,6 +48,9 @@ try {
         if ($LASTEXITCODE -ne 0) { Write-Host "Git konnte nicht installiert werden. Spaeter im Terminal: winget install Git.Git" -ForegroundColor Yellow }
     }
     $venvPython = Join-Path $root 'Anwendung\.venv\Scripts\python.exe'
+    Write-Host 'Installiere fehlende Python-Pakete ...' -ForegroundColor Cyan
+    & $venvPython -m pip install --disable-pip-version-check -q -r (Join-Path $root 'Anwendung\requirements.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Python-Pakete konnten nicht installiert werden (Internet?). Sicherung liegt in: ' + $backup }
     Push-Location (Join-Path $root 'Anwendung')
     try {
         & $venvPython -m unittest discover -s tests -v
