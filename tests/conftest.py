@@ -22,11 +22,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def wait_for(url: str, proc: subprocess.Popen, seconds: float = 30) -> None:
+def wait_for(url: str, proc: subprocess.Popen, log: Path, seconds: float = 30) -> None:
     end = time.time() + seconds
     while time.time() < end:
         if proc.poll() is not None:
-            raise RuntimeError(f"server exited: {proc.stdout.read() if proc.stdout else ''}")
+            raise RuntimeError(f"server exited: {log.read_text(errors='replace')}")
         try:
             urllib.request.urlopen(url, timeout=1)
             return
@@ -35,10 +35,13 @@ def wait_for(url: str, proc: subprocess.Popen, seconds: float = 30) -> None:
     raise TimeoutError(url)
 
 
-def start(args: list[str], cwd: Path, url: str) -> subprocess.Popen:
-    proc = subprocess.Popen([sys.executable, "-m", "uvicorn", *args], cwd=cwd,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    wait_for(url, proc)
+def start(args: list[str], cwd: Path, url: str, log: Path) -> subprocess.Popen:
+    # Log to a file, not a pipe: nobody reads the pipe, and on Windows it fills after ~4 KB and
+    # then blocks the server.
+    with log.open("w") as out:
+        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", *args], cwd=cwd,
+                                stdout=out, stderr=subprocess.STDOUT, text=True)
+    wait_for(url, proc, log)
     return proc
 
 
@@ -75,9 +78,9 @@ def orbit(tmp_path_factory):
     (root / "Anwendung" / "config" / "settings.json").write_text(json.dumps({
         "ollama_url": f"http://127.0.0.1:{o_port}", "default_model": "testmodell:latest", "max_loaded_models": 1,
     }), encoding="utf-8")
-    procs = [start(["fake_ollama:app", "--port", str(o_port)], REPO / "tests", f"http://127.0.0.1:{o_port}/api/version")]
+    procs = [start(["fake_ollama:app", "--port", str(o_port)], REPO / "tests", f"http://127.0.0.1:{o_port}/api/version", root / "fake_ollama.log")]
     try:
-        procs.append(start(["backend.main:app", "--port", str(a_port)], root / "Anwendung", f"http://127.0.0.1:{a_port}/api/health"))
+        procs.append(start(["backend.main:app", "--port", str(a_port)], root / "Anwendung", f"http://127.0.0.1:{a_port}/api/health", root / "orbit_server.log"))
         yield Orbit(f"http://127.0.0.1:{a_port}", f"http://127.0.0.1:{o_port}", root)
     finally:
         for p in procs:
