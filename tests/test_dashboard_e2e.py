@@ -177,3 +177,67 @@ def test_update_bar_and_settings(orbit):
     finally:
         orbit.api("/api/update/state", {"available": False, "version": None, "notes": None, "state": "idle", "progress": None})
         orbit.api("/api/settings/update", {"auto_update": True})
+
+
+def test_memory_screen(orbit, tmp_path):
+    orbit.api("/api/memory/forget-all", {"confirm": "ALLES LÖSCHEN"})
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for width, height in ((1440, 900), (390, 844)):
+            page = browser.new_page(viewport={"width": width, "height": height})
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("http*://**", lambda r: r.continue_() if r.request.url.startswith(orbit.url) else r.abort())
+            page.goto(orbit.url)
+            # Every screen needs its menu button; a new one must not push another out.
+            ids = page.eval_on_selector_all(".nav", "els => els.map(e => e.dataset.id)")
+            assert set(ids) == set(page.evaluate("NAV.map(n => n[0])")), ids
+            page.locator(".nav[data-id='gedaechtnis']").first.click(force=True)
+            page.wait_for_function("document.querySelector('#memState')?.textContent.includes('Suche nach Bedeutung ist an')")
+            if width == 1440:
+                page.fill("#memNew", "Der Nutzer schreibt am 12.12. eine Klausur in Mathe.")
+                page.press("#memNew", "Enter")
+                page.wait_for_function("document.querySelector('#memList').innerText.includes('Klausur in Mathe')")
+                page.fill("#memNew", "<b>Der Nutzer hat eine Katze.</b>")
+                page.click("#memAdd")
+                page.wait_for_function("document.querySelector('#memList').innerText.includes('<b>Der Nutzer hat eine Katze.</b>')")
+                assert page.locator("#memList b").count() == 0, "text is shown as text, not as HTML"
+
+                page.fill("#memSearch", "Prüfung")
+                page.wait_for_function("document.querySelector('#memResults').innerText.includes('Klausur in Mathe')")
+                assert "Katze" not in page.inner_text("#memResults")
+
+                row = page.locator("#memList li", has_text="Katze")
+                row.get_by_role("button", name="Ändern").click()
+                editor = page.locator("#memList li input.add")
+                editor.fill("Der Nutzer hat zwei Katzen.")
+                editor.press("Enter")
+                page.wait_for_function("document.querySelector('#memList').innerText.includes('zwei Katzen')")
+
+                row = page.locator("#memList li", has_text="zwei Katzen")
+                row.get_by_role("button", name="Löschen").click()
+                row.get_by_role("button", name="Wirklich löschen?").click()
+                page.wait_for_function("!document.querySelector('#memList').innerText.includes('Katzen')")
+
+                page.fill("#bkDir", str(tmp_path / "Sicherung"))
+                page.click("#bkSave")
+                page.wait_for_function("document.querySelector('#bkInfo').textContent.includes('1 Sicherungen')")
+                page.fill("#bkDir", "Sicherung")
+                page.click("#bkSave")
+                page.wait_for_function("document.querySelector('#bkInfo').textContent.includes('ganzen Pfad')")
+                page.reload()
+                page.locator(".nav[data-id='gedaechtnis']").first.click(force=True)
+                page.wait_for_function("document.querySelector('#memList')?.innerText.includes('Klausur in Mathe')")
+            page.screenshot(path=str(SHOTS / f"memory-{width}.png"), full_page=True)
+            assert not errors, errors
+            page.close()
+        page = browser.new_page()
+        page.goto(orbit.url)
+        page.locator(".nav[data-id='gedaechtnis']").first.click(force=True)
+        page.wait_for_selector("#memWipe")
+        page.fill("#memWipe", "ALLES LÖSCHEN")
+        page.click("#memWipeGo")
+        page.wait_for_function("document.querySelector('#memWipeInfo').textContent.includes('1 Einträge gelöscht')")
+        browser.close()
+    assert orbit.api("/api/memory")[1]["memories"] == []
+    orbit.api("/api/settings/backup", {})

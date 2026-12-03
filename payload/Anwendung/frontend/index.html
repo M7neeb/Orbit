@@ -213,6 +213,11 @@ h1{font-size:21px}
 .orbit-dev-summary h4{margin:0 0 4px;font-size:13px;font-weight:600}.orbit-dev-summary ul{margin:6px 0 0;padding-left:18px}
 .orbit-dev-summary li small{color:var(--mute)}.orbit-dev-summary a{color:inherit}
 .orbit-check{display:flex;align-items:center;gap:8px;font-size:14px}
+.orbit-memory input.add{width:100%;margin:4px 0 8px}.orbit-memory .orbit-settings-row input.add{flex:1;margin:0}
+.orbit-mem-list{list-style:none;margin:6px 0 12px;padding:0}.orbit-mem-list li{display:flex;gap:8px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--line)}
+.orbit-mem-list li>div{flex:1;min-width:0;overflow-wrap:anywhere}.orbit-mem-list small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.orbit-mem-list button{flex:none;background:none;border:0;color:var(--mute);font:inherit;font-size:13px;padding:2px 6px;cursor:pointer}.orbit-mem-list button:hover{color:var(--txt)}
+.orbit-mem-list button.warn{color:#ff8a80}#memResults h4{margin:10px 0 0;font-size:13px;color:var(--mute);font-weight:600}
 @media(max-width:760px){.orbit-chat{min-height:280px}.orbit-chat-compose{flex-direction:column}.orbit-chat-compose .btn{align-self:flex-end}}
 
 
@@ -256,6 +261,7 @@ route:'<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 1
 info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 calc:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>',
 note:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h5"/>',
+mem:'<path d="M4 5h16v4H4z"/><path d="M5 9v10h14V9"/><path d="M10 13h4"/>',
 search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
 cloud:'<path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/>',
 file:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
@@ -265,7 +271,7 @@ manage:'<path d="M4 7h16M4 12h16M4 17h10"/>',
 x:'<path d="M6 6l12 12M18 6L6 18"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24">${I[n]}</svg>`;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const NAV=[['sprechen','Chat','orbit'],['kalender','Termine / Kalender','cal'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
+const NAV=[['sprechen','Chat','orbit'],['kalender','Termine / Kalender','cal'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
 const TT=Object.fromEntries(NAV.map(n=>[n[0],n]));
 const CARDS={
 karte:[['map','Interaktive Weltkarte','Zoomen, verschieben und entdecken.'],['pin','Standorte','Gespeicherte und aktuelle Orte.'],['route','Routenplanung','Wege und Reisezeiten berechnen.'],['info','Ortsinformationen','Details zu Orten und Umgebung.']],
@@ -290,6 +296,23 @@ entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
   <div class="orbit-dev-note">ORBIT arbeitet in seiner Werkstatt, einer Git-Kopie von sich selbst. Jede Änderung muss dort die Tests und eine Startprobe bestehen, bevor sie übernommen wird; startet ORBIT danach nicht, kommt die alte Fassung von selbst zurück. Wenn der PC ruht, arbeitet ORBIT allein und hört sofort auf, wenn du zurück bist.</div>
 </div>`,
 kalender:()=>`<div class="seg"><span class="on">Tag</span><span>Woche</span><span>Monat</span></div><h4>Nächste Termine</h4>${[['09:30','Team-Check-in','Videocall'],['13:00','Mittagspause','Auszeit'],['16:45','Projekt-Review','Raum 2']].map(e=>`<div class="ev"><span class="time">${e[0]}</span><div><b>${e[1]}</b><small>${e[2]}</small></div></div>`).join('')}<h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`,
+gedaechtnis:()=>`<div class="orbit-settings orbit-memory" data-orbit-memory>
+<h3>Gedächtnis</h3><p class="mu" id="memState">Wird geladen …</p>
+<div class="orbit-settings-row" id="memSetupRow" hidden><button class="btn" id="memSetup">Suche nach Bedeutung einrichten</button><span class="mu" id="memSetupInfo">Lädt einmal das Modell bge-m3 herunter (etwa 1,2 GB). Dann findet „Prüfung“ auch „Klausur“.</span></div>
+<input id="memSearch" class="add" type="search" placeholder="In Erinnerungen und alten Chats suchen" aria-label="Gedächtnis durchsuchen"><div id="memResults"></div>
+<h3 class="orbit-settings-sub">Was ORBIT über dich weiß</h3>
+<div class="orbit-settings-row"><input id="memNew" class="add" maxlength="500" placeholder="Neuer Eintrag, z. B. Meine Mathe-Klausur ist am 12.12." aria-label="Neuer Eintrag"><button class="btn" id="memAdd">Merken</button></div>
+<ul class="orbit-mem-list" id="memList"></ul>
+<label class="orbit-check"><input type="checkbox" id="memAuto"> Aus Gesprächen von selbst lernen</label>
+<p class="mu">Im Chat geht es auch: „Merk dir, …“ und „Vergiss, …“.</p>
+<h3 class="orbit-settings-sub">Chats</h3><ul class="orbit-mem-list" id="memChats"></ul>
+<h3 class="orbit-settings-sub">Sicherung</h3><p class="mu">Jeden Tag eine Kopie aller Chats und Erinnerungen. ORBIT behält die letzten 14 Tage; Gelöschtes ist nach 14 Tagen auch aus den Sicherungen weg.</p>
+<label class="mu" for="bkDir">Ordner auf einem anderen Laufwerk</label><input id="bkDir" class="add" placeholder="z. B. D:\\ORBIT-Sicherung">
+<label class="mu" for="bkCloud">Cloud-Ordner (freiwillig)</label><input id="bkCloud" class="add" placeholder="z. B. C:\\Users\\Name\\iCloudDrive\\ORBIT">
+<div class="orbit-settings-row"><button class="btn" id="bkSave">Übernehmen</button><button class="btn muted" id="bkNow">Jetzt sichern</button></div><p class="mu" id="bkInfo"></p>
+<h3 class="orbit-settings-sub">Alles vergessen</h3><p class="mu">Löscht alle Einträge oben. Chats bleiben, die löschst du einzeln.</p>
+<div class="orbit-settings-row"><input id="memWipe" class="add" placeholder="ALLES LÖSCHEN eintippen" aria-label="Bestätigung"><button class="btn muted" id="memWipeGo">Alles vergessen</button></div><p class="mu" id="memWipeInfo"></p>
+</div>`,
 karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),tools:()=>cardsOf('tools'),
 einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den tatsächlich installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p>
 <h3 class="orbit-settings-sub">Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p>
@@ -421,14 +444,83 @@ function wire(){
   wireOrbitChat();
   wireDevelopment();
   wireSettings();
+  wireMemory();
   const tl=ws.querySelector('.tl'),ta=ws.querySelector('.ta');
   if(tl){tl.onchange=e=>{const t=tasks();t[e.target.dataset.i].d=e.target.checked;store.set('orbit.tasks',t);e.target.closest('li').classList.toggle('done',e.target.checked)};
     ta.onkeydown=e=>{if(e.key==='Enter'&&ta.value.trim()){const t=tasks();t.push({t:ta.value.trim().replace(/[<>&]/g,''),d:false});store.set('orbit.tasks',t);render()}}}}
 
 function orbitEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
+const memDate=s=>s?new Date(s).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric'}):'';
+function memRow(text,meta,actions=[]){
+  const li=document.createElement('li'),box=document.createElement('div'),t=document.createElement('span'),m=document.createElement('small');
+  t.textContent=text;m.textContent=meta;box.append(t,m);li.append(box);
+  for(const [label,fn] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>fn(b,li,t);li.append(b)}
+  return li}
+// Deleting needs a second click on the same button; no pop-up windows.
+const memConfirm=(fn)=>async b=>{if(b.dataset.sure){b.disabled=true;try{await fn()}catch(e){b.disabled=false;b.textContent=e.message}}else{b.dataset.sure=1;b.textContent='Wirklich löschen?';b.classList.add('warn');setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='Löschen';b.classList.remove('warn')}},4000)}};
+async function wireMemory(){
+  const root=ws.querySelector('[data-orbit-memory]');if(!root)return;
+  const $=id=>root.querySelector('#'+id);
+  let setupTimer=null,searchTimer=null;
+  async function load(){
+    let d;try{d=await orbitApi('/api/memory')}catch(e){$('memState').textContent=e.message;return}
+    const n=d.memories.length;
+    $('memState').textContent=`${n} ${n===1?'Eintrag':'Einträge'} · `+(d.meaning_search?'Suche nach Bedeutung ist an':'Suche nur nach genauen Wörtern')+(d.messages_hidden?` · ${d.messages_hidden} vergessene Chat-Nachrichten`:'');
+    const running=d.setup==='running';
+    $('memSetupRow').hidden=d.meaning_search&&!running;
+    $('memSetup').disabled=running;$('memSetup').textContent=running?'Wird eingerichtet …':'Suche nach Bedeutung einrichten';
+    if(d.setup&&d.setup.startsWith('Fehler'))$('memSetupInfo').textContent=d.setup;
+    clearTimeout(setupTimer);if(running)setupTimer=setTimeout(()=>root.isConnected&&load(),3000);
+    $('memAuto').checked=d.auto;
+    const list=$('memList');list.textContent='';
+    if(!n){const li=document.createElement('li');li.className='mu';li.textContent='Noch nichts gespeichert.';list.append(li)}
+    for(const m of d.memories)list.append(memRow(m.text,(m.source==='user'?'von dir':'aus einem Chat')+' · '+memDate(m.updated_at),[
+      ['Ändern',(b,li,t)=>editRow(m,b,li,t)],
+      ['Löschen',memConfirm(async()=>{await orbitApi('/api/memory/'+m.id,{method:'DELETE'});load()})]]));
+  }
+  function editRow(m,b,li,t){
+    const input=document.createElement('input');input.className='add';input.value=m.text;input.maxLength=500;
+    t.replaceWith(input);input.focus();b.textContent='Speichern';
+    const done=async()=>{const text=input.value.trim();if(!text||text===m.text)return load();
+      try{await orbitApi('/api/memory/'+m.id,{method:'PUT',body:JSON.stringify({text})});load()}catch(e){b.textContent=e.message}};
+    b.onclick=done;input.onkeydown=e=>{if(e.key==='Enter')done();if(e.key==='Escape')load()}}
+  async function chats(){
+    const list=$('memChats');let d;try{d=await orbitApi('/api/conversations')}catch(e){list.textContent=e.message;return}
+    list.textContent='';
+    if(!d.conversations.length){const li=document.createElement('li');li.className='mu';li.textContent='Noch keine Chats.';list.append(li)}
+    for(const c of d.conversations)list.append(memRow(c.title,'zuletzt '+memDate(c.updated_at),[
+      ['Löschen',memConfirm(async()=>{await orbitApi('/api/conversations/'+encodeURIComponent(c.id),{method:'DELETE'});chats()})]]));
+  }
+  async function search(){
+    const q=$('memSearch').value.trim(),out=$('memResults');
+    if(!q){out.textContent='';return}
+    let d;try{d=await orbitApi('/api/memory/search?q='+encodeURIComponent(q))}catch(e){out.textContent=e.message;return}
+    if(q!==$('memSearch').value.trim())return;
+    out.textContent='';
+    const head=t=>{const h=document.createElement('h4');h.textContent=t;out.append(h)},ul=()=>{const u=document.createElement('ul');u.className='orbit-mem-list';out.append(u);return u};
+    if(!d.memories.length&&!d.messages.length){head(`Nichts gefunden für „${q}“`+(d.mode==='words'?' (nur genaue Wörter)':''));return}
+    if(d.memories.length){head('Erinnerungen');const u=ul();d.memories.forEach(m=>u.append(memRow(m.text,memDate(m.updated_at))))}
+    if(d.messages.length){head('Aus alten Chats');const u=ul();d.messages.forEach(m=>u.append(memRow(m.content,(m.role==='user'?'du':'ORBIT')+' · '+memDate(m.created_at))))}
+  }
+  async function backups(){
+    let d;try{d=await orbitApi('/api/backup')}catch(e){$('bkInfo').textContent=e.message;return}
+    $('bkDir').value=d.backup_dir||'';$('bkCloud').value=d.backup_cloud_dir||'';
+    $('bkInfo').textContent=d.folders.length?d.folders.map(f=>f.error?`${f.path}: nicht erreichbar (${f.error})`:`${f.path}: ${f.files.length} Sicherungen, zuletzt ${f.last?memDate(f.last):'noch keine'}`).join(' · '):'Noch kein Ordner gewählt.';
+  }
+  $('memSearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(search,300)};
+  $('memAdd').onclick=async()=>{const text=$('memNew').value.trim();if(!text)return;$('memAdd').disabled=true;
+    try{await orbitApi('/api/memory',{method:'POST',body:JSON.stringify({text})});$('memNew').value='';load()}catch(e){$('memState').textContent=e.message}finally{$('memAdd').disabled=false}};
+  $('memNew').onkeydown=e=>{if(e.key==='Enter')$('memAdd').click()};
+  $('memAuto').onchange=async()=>{try{await orbitApi('/api/settings/memory',{method:'POST',body:JSON.stringify({auto:$('memAuto').checked})})}catch(e){$('memState').textContent=e.message}};
+  $('memSetup').onclick=async()=>{try{await orbitApi('/api/memory/setup',{method:'POST'});load()}catch(e){$('memSetupInfo').textContent=e.message}};
+  $('bkSave').onclick=async()=>{$('bkSave').disabled=true;try{await orbitApi('/api/settings/backup',{method:'POST',body:JSON.stringify({backup_dir:$('bkDir').value,backup_cloud_dir:$('bkCloud').value})});await backups()}catch(e){$('bkInfo').textContent=e.message}finally{$('bkSave').disabled=false}};
+  $('bkNow').onclick=async()=>{$('bkNow').disabled=true;try{await orbitApi('/api/backup/now',{method:'POST'});await backups();$('bkInfo').textContent='Gesichert. '+$('bkInfo').textContent}catch(e){$('bkInfo').textContent=e.message}finally{$('bkNow').disabled=false}};
+  $('memWipeGo').onclick=async()=>{try{const r=await orbitApi('/api/memory/forget-all',{method:'POST',body:JSON.stringify({confirm:$('memWipe').value})});$('memWipe').value='';$('memWipeInfo').textContent=`${r.deleted} Einträge gelöscht.`;load()}catch(e){$('memWipeInfo').textContent=e.message}};
+  load();chats();backups();
+}
 async function wireSettings(){
-  const root=ws.querySelector('.orbit-settings');if(!root)return;
+  const root=ws.querySelector('.tile[data-id=einstellungen] .orbit-settings');if(!root)return;
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
     const d=await orbitApi('/api/models');
@@ -620,7 +712,7 @@ document.addEventListener('click',e=>{
   if(x){const id=x.closest('.tile').dataset.id;tree=remove(tree,id);render();save()}});
 
 document.getElementById('logo').innerHTML=ic('orbit');
-document.getElementById('nav').innerHTML=NAV.slice(0,6).map(n=>`<button class="nav" data-id="${n[0]}">${ic(n[2])}<span>${n[1]}</span></button>`).join('');
+document.getElementById('nav').innerHTML=NAV.filter(n=>n[0]!=='einstellungen').map(n=>`<button class="nav" data-id="${n[0]}">${ic(n[2])}<span>${n[1]}</span></button>`).join('');
 document.getElementById('settings').innerHTML=ic('gear')+'<span>Einstellungen</span>';
 const h=new Date().getHours();
 document.getElementById('gr').textContent=(h<11?'Guten Morgen':h<18?'Guten Tag':'Guten Abend')+'.';
