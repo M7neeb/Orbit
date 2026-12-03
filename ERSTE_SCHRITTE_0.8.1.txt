@@ -1,14 +1,14 @@
-ORBIT 0.8.0 - ERSTE SCHRITTE (kurz)
+ORBIT 0.8.1 - ERSTE SCHRITTE (kurz)
 ===================================
 
 Neu: ORBIT sieht anders aus, hell oder dunkel, und die Einstellungen gibt es einfach oder vollstaendig.
 
-A) Du hast schon die ORBIT-App (0.6 oder 0.7)
- Oben im Dashboard steht "ORBIT 0.8.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+A) Du hast schon die ORBIT-App (0.6, 0.7 oder 0.8.0)
+ Oben im Dashboard steht "ORBIT 0.8.1 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
 
 B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
  1. Stop_ORBIT.bat ausfuehren, das ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
- 2. Auf GitHub unter Releases bei "ORBIT 0.8.0" die Datei ORBIT_0.8.0_x64-setup.exe laden und starten.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.8.1" die Datei ORBIT_0.8.1_x64-setup.exe laden und starten.
  3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschuetzt":
     "Weitere Informationen" -> "Trotzdem ausfuehren".
  4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.

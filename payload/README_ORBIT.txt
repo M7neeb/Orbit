@@ -1,5 +1,8 @@
-ORBIT 0.8.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.8.1 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.8.1
+- Einstellungen → Updates → „Nach Updates suchen“ lässt sich ausschalten. Dann fragt ORBIT GitHub gar nicht mehr.
 
 NEU IN 0.8.0
 - Neues Aussehen für alle Bereiche, hell und dunkel. Unter Einstellungen → Aussehen wählst du Hell, Dunkel oder „Wie Windows“.
