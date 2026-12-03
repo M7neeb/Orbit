@@ -52,6 +52,9 @@ def init(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS plan_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', "
                 "body TEXT NOT NULL DEFAULT '', project_id INTEGER REFERENCES plan_projects(id) ON DELETE SET NULL, "
                 "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    # The PC toast uses reminded_at; phones and Telegram each keep their own record per reminder time.
+    con.execute("CREATE TABLE IF NOT EXISTS plan_sent (kind TEXT NOT NULL, item_id INTEGER NOT NULL, channel TEXT NOT NULL, "
+                "at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (kind, item_id, channel, at))")
     con.execute("CREATE INDEX IF NOT EXISTS idx_plan_tasks_open ON plan_tasks(done_at, due_date)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_plan_events_date ON plan_events(date)")
 
@@ -402,21 +405,27 @@ def event_reminder(row, morning: str, lead_min: int = EVENT_LEAD_MIN) -> Optiona
     return _at(row["date"], morning)
 
 
-def due_reminders(con: sqlite3.Connection, now: dt.datetime, morning: str, lead_min: int = EVENT_LEAD_MIN) -> dict:
-    """Reminders whose time has come and that were not shown yet; very old ones are marked done quietly."""
+def due_reminders(con: sqlite3.Connection, now: dt.datetime, morning: str, lead_min: int = EVENT_LEAD_MIN,
+                  channel: str = "pc") -> dict:
+    """Reminders whose time has come and that this channel did not deliver yet; very old ones are dropped."""
     due, missed, stale = [], [], []
-    rows = [("task", r, task_reminder(r, morning)) for r in con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL AND reminded_at IS NULL")]
-    rows += [("event", r, event_reminder(r, morning, lead_min)) for r in con.execute("SELECT * FROM plan_events WHERE reminded_at IS NULL")]
+    pc = channel == "pc"
+    shown = "" if not pc else " AND reminded_at IS NULL"
+    rows = [("task", r, task_reminder(r, morning)) for r in con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL" + shown)]
+    rows += [("event", r, event_reminder(r, morning, lead_min)) for r in con.execute("SELECT * FROM plan_events WHERE 1=1" + shown)]
+    sent = set() if pc else {tuple(r) for r in con.execute("SELECT kind, item_id, at FROM plan_sent WHERE channel=?", (channel,))}
     for kind, row, at in rows:
         if at is None or at > now:
             continue
         if now - at > FORGET_AFTER:
             stale.append((kind, row["id"]))
             continue
+        if (kind, row["id"], at.isoformat(timespec="minutes")) in sent:
+            continue
         item = {"kind": kind, "id": row["id"], "title": row["title"], "at": at.isoformat(timespec="minutes"),
                 "text": reminder_text(kind, row)}
         (missed if now - at > MISSED_AFTER else due).append(item)
-    for kind, item_id in stale:
+    for kind, item_id in stale if pc else ():
         mark_reminded(con, kind, item_id, now)
     due.sort(key=lambda i: i["at"])
     missed.sort(key=lambda i: i["at"])
@@ -438,6 +447,11 @@ def table(kind: str) -> str:
 
 def mark_reminded(con: sqlite3.Connection, kind: str, item_id: int, now: dt.datetime) -> None:
     con.execute(f"UPDATE {table(kind)} SET reminded_at=? WHERE id=?", (now.isoformat(timespec="seconds"), item_id))
+
+
+def mark_sent(con: sqlite3.Connection, channel: str, items: list[dict], now: dt.datetime) -> None:
+    con.executemany("INSERT OR IGNORE INTO plan_sent(kind, item_id, channel, at, sent_at) VALUES(?,?,?,?,?)",
+                    [(i["kind"], i["id"], channel, i["at"], now.isoformat(timespec="seconds")) for i in items])
 
 
 def snooze(con: sqlite3.Connection, kind: str, item_id: int, until: dt.datetime) -> None:

@@ -170,6 +170,29 @@ class Reminders(unittest.TestCase):
         later = planner.due_reminders(self.con, NOW + dt.timedelta(hours=1, minutes=1), "08:00")
         self.assertEqual([i["title"] for i in later["due"]], ["Lernen"])
 
+    def test_each_channel_once(self):
+        self.add_task("Lernen", "2026-12-03", "14:55")
+        item = planner.due_reminders(self.con, NOW, "08:00")["due"][0]
+        planner.mark_reminded(self.con, "task", item["id"], NOW)
+        push = planner.due_reminders(self.con, NOW, "08:00", channel="push")["due"]
+        self.assertEqual([i["title"] for i in push], ["Lernen"], "the PC toast does not use up the phone's turn")
+        planner.mark_sent(self.con, "push", push, NOW)
+        self.assertEqual(planner.due_reminders(self.con, NOW, "08:00", channel="push")["due"], [])
+        self.assertEqual(len(planner.due_reminders(self.con, NOW, "08:00", channel="telegram")["due"]), 1)
+
+    def test_new_time_means_new_reminder_per_channel(self):
+        self.add_task("Lernen", "2026-12-03", "14:55")
+        push = planner.due_reminders(self.con, NOW, "08:00", channel="push")["due"]
+        planner.mark_sent(self.con, "push", push, NOW)
+        planner.snooze(self.con, "task", push[0]["id"], NOW + dt.timedelta(hours=1))
+        self.assertEqual(planner.due_reminders(self.con, NOW + dt.timedelta(minutes=30), "08:00", channel="push")["due"], [])
+        later = planner.due_reminders(self.con, NOW + dt.timedelta(minutes=61), "08:00", channel="push")["due"]
+        self.assertEqual([i["title"] for i in later], ["Lernen"])
+
+    def test_old_reminders_are_skipped_on_other_channels(self):
+        self.add_event("Uralt", "2026-11-01", "10:00")
+        self.assertEqual(planner.due_reminders(self.con, NOW, "08:00", channel="push"), {"due": [], "missed": []})
+
     def test_done_tasks_never_remind(self):
         self.add_task("Fertig", "2026-12-03", "14:55")
         self.con.execute("UPDATE plan_tasks SET done_at='x'")
