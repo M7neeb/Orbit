@@ -9,7 +9,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -1446,6 +1446,7 @@ class QuickBody(BaseModel):
     kind: Literal["task", "event"]
     text: str = Field(min_length=1, max_length=300)
     project_id: Optional[int] = None
+    default_date: Optional[str] = Field(default=None, pattern=DATE_RE)
 
 
 @app.post("/api/plan/quick")
@@ -1453,13 +1454,14 @@ async def plan_quick(body: QuickBody):
     """The quick field in the panels reads dates the same way the chat does: "Referat bis Freitag 15 Uhr"."""
     now = local_now()
     project, text = plan.take_project(body.text)
-    day, clock, rest = plan.parse_when(text, now)
+    picked = check_date(body.default_date) if body.kind == "event" else None
+    day, clock, rest = plan.parse_when(text, now, date.fromisoformat(picked) if picked else None)
     title = plan.clean_title(rest) or plan.clean_title(body.text)
     with db() as con:
         project_id = check_project(con, body.project_id) if body.project_id is not None else project_id_for(con, project)[0]
         if body.kind == "event":
-            day = day or now.date()
-            item_id = add_event(con, title, day.isoformat(), time_=clock)
+            day = day.isoformat() if day else picked or now.date().isoformat()
+            item_id = add_event(con, title, day, time_=clock)
             return {"kind": "event", **dict(con.execute("SELECT * FROM plan_events WHERE id=?", (item_id,)).fetchone())}
         item_id = add_task(con, title, project_id=project_id, due_date=day.isoformat() if day else None, due_time=clock)
         return {"kind": "task", **dict(con.execute("SELECT * FROM plan_tasks WHERE id=?", (item_id,)).fetchone())}

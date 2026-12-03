@@ -118,6 +118,10 @@ def test_panels_edit_and_validate(orbit, tmp_path):
         assert plan(api)["projects"][0]["name"] == "Deutsch"
         event = api("/api/plan/quick", {"kind": "event", "text": "Kino Samstag 20 Uhr"})[1]
         assert (event["title"], event["time"]) == ("Kino", "20:00")
+        picked = api("/api/plan/quick", {"kind": "event", "text": "Arzt 9 Uhr", "default_date": "2030-03-04"})[1]
+        assert (picked["date"], picked["time"]) == ("2030-03-04", "09:00"), "the day picked in the calendar"
+        named = api("/api/plan/quick", {"kind": "event", "text": "Kino Samstag", "default_date": "2030-03-04"})[1]
+        assert named["date"] == event["date"], "a day in the text wins"
         assert api(f"/api/plan/events/{event['id']}", {"place": "Köln", "remind_before": 60}, "PUT")[1]["place"] == "Köln"
 
 
