@@ -9,31 +9,61 @@ The app's interface is currently in German. An English interface is planned.
 ## What works today
 
 - Chat with a local model, with the conversation history stored on your PC
+- Memory: ORBIT notes what stays important from your chats (dates, plans, people, preferences) and
+  uses it later. "Merk dir, ..." saves something right away, "Vergiss, ..." removes it again. The
+  memory screen lists everything it knows, with search, edit and delete
+- Daily backup of chats and memory to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
-- An optional bigger model for hard jobs (self-development uses it)
 - Settings that adapt to your hardware: the context size follows your graphics card's memory
-- A warning banner that says what is wrong and how to fix it (Ollama not running, model missing,
-  model only partly in graphics memory)
+- A banner that says what is wrong and how to fix it (Ollama not running, model missing, model only
+  partly in graphics memory)
 - Self-development: ORBIT proposes a change to its own dashboard or extensions and tries it in its
-  workshop, a git copy of itself. The change has to pass ORBIT's tests and a start probe (a second
-  ORBIT starts with it) before it is committed and applied. If ORBIT then fails to start, the start
-  guard puts the old files back and the commit is reverted
-- Works while the PC is idle: it starts after a set time without keyboard or mouse input, never while
-  a game or video runs fullscreen, and pauses the moment you are back or write in the chat
-- Optional: its commits go to a branch (`orbit-selbst`) on GitHub; the dashboard lists the last 24 hours
+  workshop, a git copy of itself. The change has to pass ORBIT's tests and a start probe before it
+  is committed and applied. If ORBIT then fails to start, the old files come back by themselves.
+  It works while the PC is idle and stops the moment you are back
+- A desktop app with its own window and a tray icon, started with Windows if you want
+- Updates inside the app. Small bug-fix releases can install themselves while the PC is idle
+- Light and dark theme, a simple and a full settings view, Alt + number shortcuts for every screen,
+  and a start screen you arrange yourself by dragging panels
 
-Calendar, mail, map and voice are planned (see the dashboard tiles marked as not ready).
+Mail, tools and voice are planned (their panels are marked as coming later).
 
 ## Install
 
-1. Download the latest `ORBIT_<version>.zip` from
-   [Releases](https://github.com/M7neeb/Orbit/releases) and unzip all of it.
-2. Double-click `INSTALL-ORBIT.bat` (for an existing install: `UPDATE-ORBIT.bat`).
-3. Run `Start_ORBIT.bat` and open http://127.0.0.1:8765.
+Download `ORBIT_<version>_x64-setup.exe` from [Releases](https://github.com/M7neeb/Orbit/releases)
+and run it. To update an existing install, choose its folder; chats and settings stay. After that,
+updates come through the app.
 
-You need Windows 11 and Ollama with at least one model installed. The installer gets Python 3.12
-and Git through WinGet if they are missing. ORBIT never downloads, moves or deletes model files.
+You need Windows 11 and [Ollama](https://ollama.com) with at least one model installed.
+ORBIT never downloads, moves or deletes your chat models. Python comes with the setup; Git is needed
+for self-development.
+
+## Privacy
+
+ORBIT keeps your chats, memory and settings on your PC and sends none of it anywhere. There is no
+telemetry and no account. It goes online only in these cases:
+
+- **Update check:** the app asks GitHub for the latest release every 6 hours. Turn it off under
+  Einstellungen → Updates → "Nach Updates suchen".
+- **World map:** while the map panel is open, it loads map tiles from OpenStreetMap and routes from
+  the public OSRM server. Close the panel and nothing is loaded.
+- **Meaning search:** only when you click "Suche nach Bedeutung einrichten", Ollama downloads the
+  embedding model from ollama.com once.
+- **Self-development on GitHub:** only if you enter a GitHub address in the settings, ORBIT pushes
+  its own code changes there. Without it, they stay on your PC.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [Muneeb Ahmad Khan](https://github.com/M7neeb)
+- Approvers: [Muneeb Ahmad Khan](https://github.com/M7neeb)
+
+Every signed release is built by the GitHub Actions workflow in this repository from the tagged
+source, and each signing request is approved by hand. Only the setup program is signed. See
+[Privacy](#privacy) for what the program sends over the network.
 
 ## Development
 
@@ -47,7 +77,8 @@ python tools/build_release.py
 The tests start ORBIT against a small stand-in for Ollama (`tests/fake_ollama.py`) and drive the
 dashboard in a real browser at desktop and phone width. `tools/build_release.py` builds the install
 package into `dist/`. The "Release" workflow (started by hand or by a `v<version>` tag) builds the
-package and publishes it as release `v<version>`, matching the `VERSION` file.
+package and the Windows setup, and publishes them as release `v<version>`, matching the `VERSION`
+file.
 
 Folder and file names inside the install (`Anwendung`, `Chats_und_Gedaechtnis`, ...) stay German so
 existing installs keep working.
