@@ -11,7 +11,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "app_name": "ORBIT", "ollama_url": OLLAMA_URL, "default_model": None, "advanced_model": None,
     "max_loaded_models": 1, "max_parallel_inference": 1, "num_ctx": "auto", "num_predict_chat": 4096,
     "num_predict_dev": 3072, "inference_timeout_s": 600, "auto_dev": True, "auto_dev_idle_min": 15, "dev_git_remote": None,
+    "auto_update": True,
 }
 
 
@@ -498,6 +499,7 @@ async def system():
         "default_model": settings.get("default_model"),
         "advanced_model": settings.get("advanced_model"),
         "selfdev": selfdev_info(),
+        "auto_update": bool(settings.get("auto_update", True)),
         "models": [],
         "loaded": [],
     }
@@ -872,6 +874,61 @@ async def dev_stop():
             con.execute("UPDATE dev_runs SET status='stopped', finished_at=?, summary='Auf Nutzerwunsch gestoppt.' WHERE id=?", (now_iso(), row["id"]))
     log("Stopp angefordert")
     return {"ok": True, "message": "Stopp ausgeführt. Eine laufende Modellanfrage wurde abgebrochen."}
+
+
+# Filled in by the desktop app, which checks GitHub and installs updates; the dashboard only shows and asks.
+UPDATE = {"available": False, "version": None, "notes": None, "state": "idle", "progress": None, "error": None,
+          "install_requested": False, "reported_at": None}
+
+
+class UpdateState(BaseModel):
+    available: Optional[bool] = None
+    version: Optional[str] = Field(default=None, max_length=40)
+    notes: Optional[str] = Field(default=None, max_length=8000)
+    state: Optional[Literal["idle", "checking", "downloading", "installing", "failed"]] = None
+    progress: Optional[int] = Field(default=None, ge=0, le=100)
+    error: Optional[str] = Field(default=None, max_length=1000)
+
+
+@app.get("/api/update")
+async def update_status():
+    reported = UPDATE["reported_at"]
+    recent = reported is not None and time.monotonic() - reported < 24 * 3600
+    with db() as con:
+        dev_active = bool(dev_task_alive() and con.execute("SELECT 1 FROM dev_runs WHERE status='running'").fetchone())
+    return {**{k: v for k, v in UPDATE.items() if k != "reported_at"}, "current": VERSION, "desktop": recent,
+            "auto_update": bool(settings.get("auto_update", True)), "idle_s": (SCHEDULER["last"] or {}).get("idle_s"),
+            "dev_active": dev_active}
+
+
+@app.post("/api/update/state")
+async def update_report(body: UpdateState):
+    for key in body.model_fields_set:
+        UPDATE[key] = getattr(body, key)
+    if body.state in ("downloading", "installing"):
+        UPDATE["install_requested"] = False  # the app has taken the request
+    UPDATE["reported_at"] = time.monotonic()
+    return {"ok": True}
+
+
+@app.post("/api/update/install")
+async def update_install():
+    if not UPDATE["available"]:
+        raise HTTPException(status_code=409, detail="Es ist kein Update verfügbar.")
+    UPDATE["install_requested"] = True
+    log(f"Update auf {UPDATE['version']} angefordert")
+    return {"ok": True, "version": UPDATE["version"]}
+
+
+class UpdateSettings(BaseModel):
+    auto_update: bool
+
+
+@app.post("/api/settings/update")
+async def select_update(body: UpdateSettings):
+    settings["auto_update"] = body.auto_update
+    save_settings()
+    return {"ok": True, "auto_update": body.auto_update}
 
 
 @app.get("/api/ollama/test")
