@@ -72,6 +72,9 @@ def test_settings_screen_and_problem_banner(orbit):
             assert "50 % im Grafikspeicher" in banner.inner_text()
 
             page.locator("#settings").click()
+            # The simple view hides the technical settings until "Alle" is chosen.
+            assert not page.is_visible("#orbitCtxSelect")
+            page.click("#modeSeg button[data-v=experte]")
             page.wait_for_function("document.querySelectorAll('#orbitHw dt').length >= 4")
             assert "grossmodell:latest" in page.inner_text("#orbitAdvSelect")
             assert "testmodell:latest" not in page.inner_text("#orbitAdvSelect")
@@ -256,3 +259,52 @@ def test_memory_screen(orbit, tmp_path):
         browser.close()
     assert orbit.api("/api/memory")[1]["memories"] == []
     orbit.api("/api/settings/backup", {})
+
+
+def test_look_settings_and_shortcuts(orbit):
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900}, color_scheme="light")
+        errors: list[str] = []
+        outside: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def only_orbit(route):
+            if route.request.url.startswith(orbit.url):
+                return route.continue_()
+            outside.append(route.request.url)
+            return route.abort()
+
+        page.route("http*://**", only_orbit)
+        page.goto(orbit.url)
+        page.wait_for_selector("#nav .nav")
+        theme = "document.documentElement.dataset.theme"
+        assert page.evaluate(theme) == "light", "follows Windows by default"
+        assert page.evaluate("document.fonts.check('16px Spectral')")
+
+        page.keyboard.press("Alt+0")
+        page.wait_for_selector("#themeSeg")
+        page.click("#themeSeg button[data-v=dark]")
+        assert page.evaluate(theme) == "dark"
+        assert not page.is_visible("#orbitHw")
+        page.click("#modeSeg button[data-v=experte]")
+        assert page.is_visible("#orbitHw")
+
+        page.reload()
+        page.wait_for_selector("#nav .nav")
+        assert page.evaluate(theme) == "dark", "the choice survives a restart"
+        assert page.evaluate("document.documentElement.dataset.mode") == "experte"
+
+        page.keyboard.press("Alt+6")
+        page.wait_for_selector("#memList")
+        page.keyboard.press("Alt+6")
+        assert page.locator(".tile[data-id=gedaechtnis]").count() == 1, "a second press does not open it twice"
+
+        page.locator("#settings").click()
+        page.click("#layoutReset")
+        ids = page.eval_on_selector_all(".tile", "els => els.map(e => e.dataset.id)")
+        assert ids == ["sprechen", "entwicklung"], ids
+        page.wait_for_timeout(300)
+        assert not errors, errors
+        assert not outside, outside
+        browser.close()

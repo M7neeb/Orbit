@@ -4,237 +4,277 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ORBIT – Personal AI Assistant</title>
+<script>
+// Theme and settings level before the first paint, so nothing flashes.
+(()=>{const d=document.documentElement,get=(k,v)=>{try{return JSON.parse(localStorage.getItem(k))||v}catch(e){return v}};
+const light=matchMedia('(prefers-color-scheme: light)');
+const apply=()=>{const c=get('orbit.theme','system');d.dataset.theme=c==='system'?(light.matches?'light':'dark'):c};
+d.dataset.mode=get('orbit.mode','einfach');apply();light.addEventListener('change',apply);window.orbitTheme=apply})();
+</script>
 <style>
-:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
---bg:#343940;--side:#292E34;--main:#3A4047;--card:#414850;--active:#454C55;--line:rgba(255,255,255,.07);--txt:#E4E7EB;--mute:#9AA3AE;--acc:#8FA3B8;--r:18px;--shadow:0 6px 18px rgba(0,0,0,.18)}
-*{box-sizing:inherit}
+@font-face{font-family:Spectral;src:url(/static/fonts/Spectral-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Spectral;src:url(/static/fonts/Spectral-600.woff2) format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:'IBM Plex Sans';src:url(/static/fonts/IBMPlexSans-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'IBM Plex Sans';src:url(/static/fonts/IBMPlexSans-500.woff2) format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:'IBM Plex Sans';src:url(/static/fonts/IBMPlexSans-600.woff2) format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:'IBM Plex Mono';src:url(/static/fonts/IBMPlexMono-500.woff2) format('woff2');font-weight:500;font-display:swap}
+:root,:root[data-theme=dark]{color-scheme:dark;
+--bg:#14161b;--rail:#111318;--plate:#1a1d23;--well:#15171c;--line:#2e323a;--line2:#454a54;--txt:#e9e2d2;--mute:#a19b8d;--faint:#8a8478;
+--cu:#c98b4f;--cu-txt:#e0a468;--cu-ink:#1b1510;--cu-wash:rgba(201,139,79,.12);--me:#242832;--hover:rgba(233,226,210,.05);
+--ok:#8fb59a;--warn:#d9a85b;--err:#e58a7f;--map-filter:invert(1) hue-rotate(180deg) brightness(.78) saturate(.25) sepia(.15);
+--serif:Spectral,Georgia,serif;--sans:'IBM Plex Sans','Segoe UI',system-ui,sans-serif;--mono:'IBM Plex Mono',Consolas,monospace;--r:2px}
+:root[data-theme=light]{color-scheme:light;
+--bg:#f1ece0;--rail:#e9e2d3;--plate:#f8f5ee;--well:#f1ece2;--line:#d8d0be;--line2:#bdb39d;--txt:#1d1f24;--mute:#5c5850;--faint:#6b665c;
+--cu:#9a5a24;--cu-txt:#8c4f1c;--cu-ink:#fff8ef;--cu-wash:rgba(154,90,36,.1);--me:#ebe4d5;--hover:rgba(29,31,36,.045);
+--ok:#3e7a52;--warn:#94641c;--err:#b0453b;--map-filter:sepia(.25) saturate(.7) brightness(1.02)}
+*{box-sizing:border-box}
 /* Styles that set display (flex rows, banners) must not bring back what the page hid. */
 [hidden]{display:none!important}
-html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
-body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;gap:12px;padding:12px;overflow:hidden}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:root[data-mode=einfach] .ex{display:none!important}
+html{height:100%;background:var(--bg)}
+body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.5 var(--sans);display:flex;overflow:hidden;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+::selection{background:var(--cu);color:var(--cu-ink)}
+input,textarea,select{caret-color:var(--cu)}
+:focus-visible{outline:1.5px solid var(--cu);outline-offset:2px}
+*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}*::-webkit-scrollbar-thumb{background:var(--line2);border:3px solid transparent;background-clip:content-box;border-radius:6px}*::-webkit-scrollbar-track{background:none}
+a{color:var(--cu-txt);text-underline-offset:3px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button{font:inherit;color:inherit;cursor:pointer}
-.side{width:230px;flex:none;background:var(--side);border:1px solid var(--line);border-radius:22px;padding:16px 12px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
-.logo{display:flex;align-items:center;gap:10px;padding:4px 10px 18px;font-weight:650;letter-spacing:.14em}
-.logo i{width:30px;height:30px;border-radius:10px;background:var(--active);border:1px solid var(--line);display:grid;place-items:center;color:var(--acc)}
-.logo i svg{width:17px;height:17px}
-nav{display:flex;flex-direction:column;gap:4px;flex:1}
-.nav{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:14px;border:1px solid transparent;background:none;color:var(--mute);text-align:left;transition:.2s;cursor:grab;touch-action:none;user-select:none}
-.nav:hover{background:rgba(255,255,255,.04);color:var(--txt)}
-.nav.on{background:var(--active);color:var(--txt);border-color:var(--line);box-shadow:var(--shadow)}
-.spacer{flex:1}
-.main{flex:1;min-width:0;background:var(--main);border:1px solid var(--line);border-radius:22px;padding:22px 24px 24px;box-shadow:var(--shadow);display:flex;flex-direction:column}
-.top{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
-h1{margin:0;font-size:24px;font-weight:600;letter-spacing:-.01em}
-#dt{color:var(--mute)}
-.ws{flex:1;min-height:0;position:relative;display:flex}
+button:disabled{cursor:default;opacity:.55}
+
+/* rail */
+.side{width:232px;flex:none;background:var(--rail);border-right:1px solid var(--line);padding:24px 0 14px;display:flex;flex-direction:column}
+.logo{display:flex;align-items:center;gap:11px;padding:0 22px 24px;font:600 20px/1 var(--serif);letter-spacing:.05em}
+.mark{position:relative;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--txt);flex:none}
+.mark i{position:absolute;inset:-5px;border-radius:50%}
+.mark i::after{content:'';position:absolute;top:1px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--cu)}
+.mark.go i{animation:orbit 1.2s cubic-bezier(.16,1,.3,1)}
+@keyframes orbit{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+nav{display:flex;flex-direction:column;flex:1}
+.nav{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:0 20px 0 22px;height:42px;border:0;background:none;color:var(--mute);text-align:left;cursor:grab;touch-action:none;user-select:none;transition:color .15s,background .15s}
+.nav span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav kbd{font:500 11px var(--mono);color:var(--faint)}
+.nav:hover{color:var(--txt);background:var(--hover)}
+.nav.on{color:var(--txt)}
+.nav.on svg{color:var(--cu)}
+.nav.on::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--cu)}
+.nav .dot{position:absolute;left:34px;top:9px;width:6px;height:6px;border-radius:50%;background:var(--cu);box-shadow:0 0 0 2px var(--rail)}
+.spacer{flex:0}
+#settings{border-top:1px solid var(--line);height:52px;margin-top:8px}
+#settings.on::before{top:16px;bottom:16px}
+
+/* main */
+.main{flex:1;min-width:0;padding:26px 32px 28px;display:flex;flex-direction:column}
+.top{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+h1{margin:0;font:400 36px/1.1 var(--serif);letter-spacing:-.01em}
+#dt{font:500 13px var(--mono);color:var(--mute)}
+.ws{flex:1;min-height:0;position:relative;display:flex;border:1px solid var(--line);background:var(--plate)}
 .ws>*{flex:1;min-width:0;min-height:0}
 .ws>.pv{flex:none}
-.pv{position:absolute;z-index:5;border-radius:var(--r);background:rgba(143,163,184,.16);border:2px solid rgba(143,163,184,.6);opacity:0;pointer-events:none;transition:all .16s}
-.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;color:var(--mute);border:2px dashed rgba(255,255,255,.14);border-radius:var(--r);padding:30px;transition:.2s}
-.empty svg{width:34px;height:34px;opacity:.6}.empty b{color:var(--txt);font-weight:550}
-.ws.over .empty{border-color:var(--acc);background:rgba(143,163,184,.08)}
+.pv{position:absolute;z-index:5;background:var(--cu-wash);outline:1.5px solid var(--cu);outline-offset:-1.5px;opacity:0;pointer-events:none;transition:all .16s cubic-bezier(.16,1,.3,1)}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--mute);padding:30px;transition:background .2s}
+.empty svg{width:40px;height:40px;color:var(--faint);stroke-width:1.2}
+.empty b{font:400 22px var(--serif);color:var(--txt)}
+.empty kbd{font:500 12px var(--mono);color:var(--cu-txt)}
+.ws.over{background:var(--cu-wash)}
 .split{display:flex}.split.h{flex-direction:row}.split.v{flex-direction:column}
 .pane{display:flex;min-width:0;min-height:0}.pane>*{flex:1;min-width:0;min-height:0}
-.gut{flex:none;border-radius:6px;transition:background .2s}.gut:hover{background:rgba(143,163,184,.22)}
-.split.h>.gut{width:12px;cursor:col-resize}.split.v>.gut{height:12px;cursor:row-resize}
-.tile{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;animation:in .25s ease}
-@keyframes in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
-.tile.lift{opacity:.4}.tile.flash{outline:2px solid var(--acc)}
-.tile-h{display:flex;align-items:center;gap:8px;padding:12px 10px 10px 16px;color:var(--mute);font-size:13px;font-weight:550;letter-spacing:.04em;text-transform:uppercase;cursor:grab;touch-action:none;user-select:none;flex:none}
-.tile-h svg{width:16px;height:16px}
-.tile-h span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x{width:28px;height:28px;border-radius:9px;border:0;background:none;display:grid;place-items:center;color:var(--mute)}
-.x:hover{background:rgba(255,255,255,.1);color:var(--txt)}.x svg{width:14px;height:14px}
-.tb{flex:1;overflow:auto;padding:6px 16px 18px;min-height:0}
-.tb h4{margin:16px 0 8px;font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;font-weight:550}
-.dg{position:fixed;z-index:60;pointer-events:none;display:flex;gap:10px;align-items:center;padding:9px 14px;border-radius:14px;background:var(--active);border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.4)}
+.gut{position:relative;flex:none;background:var(--line);transition:background .15s}
+.gut::after{content:'';position:absolute;inset:-5px}
+.gut:hover{background:var(--cu)}
+.split.h>.gut{width:1px;cursor:col-resize}.split.v>.gut{height:1px;cursor:row-resize}
+.tile{display:flex;flex-direction:column;overflow:hidden;animation:in .3s cubic-bezier(.16,1,.3,1)}
+@keyframes in{from{opacity:.2}to{opacity:1}}
+.tile.lift{opacity:.35}.tile.flash{animation:flash .8s ease-out}
+@keyframes flash{from{background:var(--cu-wash)}to{background:transparent}}
+.tile-h{display:flex;align-items:center;gap:10px;height:50px;padding:0 8px 0 18px;flex:none;cursor:grab;touch-action:none;user-select:none}
+.tile-h>svg{width:16px;height:16px;color:var(--faint)}
+.tile-h span{flex:1;font:600 17px/1 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile-h kbd{font:500 11px var(--mono);color:var(--faint)}
+.x{width:30px;height:30px;border:0;border-radius:var(--r);background:none;display:grid;place-items:center;color:var(--faint)}
+.x:hover{background:var(--hover);color:var(--txt)}.x svg{width:14px;height:14px}
+.tb{flex:1;overflow:auto;padding:2px 18px 18px;min-height:0}
+.tb h4{margin:22px 0 8px;font:500 12px var(--mono);color:var(--mute)}
+.mu{color:var(--mute);font-size:13px;margin:0;line-height:1.55}
+.dg{position:fixed;z-index:60;pointer-events:none;display:flex;gap:10px;align-items:center;padding:9px 14px;background:var(--plate);border:1px solid var(--cu);color:var(--txt);box-shadow:0 10px 28px rgba(0,0,0,.28)}
 body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
-.voice{height:100%;min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px}
-.orb{width:clamp(80px,22vmin,140px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#5a6573,#454C55 60%,#3a4047);border:1px solid rgba(255,255,255,.12);box-shadow:0 0 0 10px rgba(255,255,255,.03),0 0 0 22px rgba(255,255,255,.02);animation:idle 4s ease-in-out infinite;margin:12px}
-.orb svg{width:40%;height:40%;stroke-width:1.5}
-.live .orb{animation:pulse 1.4s ease-in-out infinite}
-@keyframes idle{50%{transform:scale(1.03)}}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 8px rgba(143,163,184,.12),0 0 0 18px rgba(143,163,184,.06)}50%{box-shadow:0 0 0 18px rgba(143,163,184,.16),0 0 0 36px rgba(143,163,184,.04)}}
-.status{color:var(--mute);font-size:14px;min-height:21px}
-.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:14px;border:1px solid var(--line);background:var(--active);transition:.2s}
-.btn:hover{background:#505865;transform:translateY(-1px)}.btn.round{padding:10px;border-radius:50%}.btn.muted{color:var(--mute);background:transparent}
-.seg{display:inline-flex;padding:3px;border-radius:12px;background:rgba(0,0,0,.14);gap:2px;margin-top:8px}
-.seg span{padding:5px 14px;border-radius:9px;font-size:13px;color:var(--mute)}.seg .on{background:var(--active);color:var(--txt)}
-.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.list li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:rgba(0,0,0,.1)}
-.list li.done span{text-decoration:line-through;color:var(--mute)}
-.chk{appearance:none;width:18px;height:18px;border-radius:6px;border:1.5px solid var(--mute);display:grid;place-items:center;margin:0;cursor:pointer;flex:none}
-.chk:checked{background:var(--acc);border-color:var(--acc)}
-.chk:checked::after{content:"";width:8px;height:4px;border:2px solid #2b3036;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
-.add{margin-top:10px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.14);color:var(--txt);font:inherit;outline:none}
-.add:focus{border-color:var(--acc)}
-.ev{display:flex;gap:12px;align-items:center;padding:9px 10px;border-radius:12px;background:rgba(0,0,0,.1)}.ev+.ev{margin-top:6px}
-.ev b{display:block;font-weight:550}.ev small{color:var(--mute)}
-.time{min-width:54px;text-align:center;padding:6px 0;border-radius:10px;background:var(--active);font-size:13px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;padding-top:6px}
-.cards .card{background:rgba(0,0,0,.12);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.cards .ic{width:36px;height:36px;border-radius:11px;background:var(--active);display:grid;place-items:center;color:var(--acc)}
-.cards h3{margin:0;font-size:15px;font-weight:600}.cards p{margin:0;color:var(--mute);font-size:13px}
-.badge{align-self:flex-start;font-size:11px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);letter-spacing:.05em;text-transform:uppercase}
-/* Vereinfachtes Design */
-.side,.main,.tile,.nav.on{box-shadow:none}
-.tile{border-color:rgba(255,255,255,.05)}
-.tile-h{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600;color:var(--txt)}
-.tile-h svg{color:var(--mute)}
-.tb h4{text-transform:none;letter-spacing:0;font-size:13px;margin:18px 0 8px}
-.mu{color:var(--mute);font-size:13px;margin:0}
-.cal-h{display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px;font-weight:600;text-transform:capitalize}
-.cal-h button{width:30px;height:30px;border-radius:10px;border:0;background:none;color:var(--mute);font-size:18px}.cal-h button:hover{background:rgba(255,255,255,.08)}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:7px 15px;border-radius:var(--r);border:1px solid var(--line2);background:transparent;color:var(--txt);transition:border-color .15s,background .15s,color .15s}
+.btn svg{width:16px;height:16px}
+.btn:hover:not(:disabled){border-color:var(--txt)}
+.btn.pri{border-color:var(--cu);color:var(--cu-txt)}
+.btn.pri:hover:not(:disabled){background:var(--cu);color:var(--cu-ink);border-color:var(--cu)}
+.btn.muted{border-color:var(--line);color:var(--mute)}.btn.muted:hover:not(:disabled){color:var(--txt);border-color:var(--line2)}
+.btn.warn{border-color:var(--err);color:var(--err)}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--r)}
+.seg>*{padding:6px 14px;border:0;background:none;font:inherit;font-size:13px;color:var(--mute);cursor:pointer}
+.seg>*+*{border-left:1px solid var(--line2)}
+.seg .on{background:var(--txt);color:var(--plate)}
+.add{width:100%;padding:9px 11px;border-radius:var(--r);border:1px solid var(--line2);background:var(--well);color:var(--txt);font:inherit;font-size:14px;outline:none}
+.add::placeholder,textarea::placeholder{color:var(--faint)}
+.add:focus{border-color:var(--cu)}
+select.add{cursor:pointer}
+input[type=checkbox]{accent-color:var(--cu);width:16px;height:16px;margin:0}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.list li:last-child{border-bottom:1px solid var(--line)}
+.list li.done span{text-decoration:line-through;color:var(--faint)}
+.chk{appearance:none;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line2);display:grid;place-items:center;margin:0;cursor:pointer;flex:none}
+.chk:checked{border-color:var(--cu);background:radial-gradient(circle,var(--cu) 0 4px,transparent 4.5px)}
+.tl+.add{margin-top:10px}
+
+/* placeholders for screens that come later */
+.soon{list-style:none;margin:0;padding:0}
+.soon li{display:grid;grid-template-columns:22px 1fr auto;gap:4px 14px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
+.soon li:last-child{border-bottom:1px solid var(--line)}
+.soon svg{color:var(--faint);transform:translateY(3px)}
+.soon b{font-weight:500}.soon p{grid-column:2;margin:0;color:var(--mute);font-size:13px}
+.soon small{grid-row:1;grid-column:3;font:500 11px var(--mono);color:var(--faint)}
+
+/* calendar */
+.cal-h{display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px}
+.cal-h span{font:600 17px var(--serif);text-transform:capitalize}
+.cal-h button{width:32px;height:32px;border:0;border-radius:var(--r);background:none;color:var(--mute);display:grid;place-items:center}.cal-h button:hover{background:var(--hover);color:var(--txt)}
 .cg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:13px}
-.cg i{font-style:normal;color:var(--mute);font-size:11px;padding:4px 0}
-.cg b{font-weight:450;padding:7px 0 11px;border-radius:10px;cursor:pointer;position:relative}
-.cg b:hover{background:rgba(255,255,255,.06)}.cg b.t{background:var(--active);color:#fff}.cg b.s{outline:1.5px solid var(--acc)}
-.cg b.e::after{content:"";position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:#e5484d}
-.ap{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.1)}.ap+.ap{margin-top:6px}
-.ap .d{flex:1;min-width:0}.ap .d b{display:block;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap small{color:var(--mute)}
-.del{width:28px;height:28px;border-radius:9px;border:0;background:none;display:grid;place-items:center;color:var(--mute);opacity:0}.ap:hover .del{opacity:1}.del:hover{background:rgba(255,255,255,.1);color:var(--txt)}.del svg{width:14px;height:14px}
-.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .add{margin:0;min-width:0}.form .w,.form .btn{grid-column:1/-1}.form .btn{justify-content:center}
+.cg i{font:500 11px var(--mono);font-style:normal;color:var(--faint);padding:4px 0 6px}
+.cg b{font-weight:400;padding:7px 0 11px;cursor:pointer;position:relative;border-radius:var(--r)}
+.cg b:hover{background:var(--hover)}
+.cg b.t{color:var(--cu-txt);font-weight:600}
+.cg b.t::before{content:'';position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-17px 0 0 -15px;border:1px solid var(--cu);border-radius:50%}
+.cg b.s{background:var(--txt);color:var(--plate)}
+.cg b.e::after{content:'';position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--mute)}
+.cg b.s.e::after{background:var(--plate)}
+.ap{display:flex;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.ap .d{flex:1;min-width:0}.ap .d b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap small{color:var(--mute);font-size:13px}
+.time{min-width:46px;font:500 13px var(--mono);color:var(--cu-txt)}
+.del{width:28px;height:28px;border:0;border-radius:var(--r);background:none;display:grid;place-items:center;color:var(--faint);opacity:0}.ap:hover .del,.del:focus-visible{opacity:1}.del:hover{background:var(--hover);color:var(--txt)}.del svg{width:14px;height:14px}
+@media(hover:none){.del{opacity:1}}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .add{margin:0;min-width:0}.form .w,.form .btn{grid-column:1/-1}
+
+/* map */
 .tile[data-id=karte] .tb{position:relative;padding:0;overflow:hidden}
 .tile[data-id=karte]{position:relative}
-.tile[data-id=karte] .tile-h{position:absolute;z-index:6;top:10px;right:10px;padding:5px 6px 5px 12px;border-radius:12px;background:rgba(41,46,52,.85);backdrop-filter:blur(6px);font-size:13px}
-.map{position:absolute;inset:0;overflow:hidden;background:#30353b;touch-action:none;cursor:grab}
-.mt{position:absolute;inset:0;filter:invert(1) hue-rotate(180deg) brightness(.82) saturate(.3)}
+.tile[data-id=karte] .tile-h{position:absolute;z-index:6;top:10px;right:10px;height:38px;padding:0 4px 0 12px;background:var(--plate);border:1px solid var(--line)}
+.tile[data-id=karte] .tile-h span{font-size:15px}
+.map{position:absolute;inset:0;overflow:hidden;background:var(--well);touch-action:none;cursor:grab}
+.mt{position:absolute;inset:0;filter:var(--map-filter)}
 .mt img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
-.gr,.rt{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.gr text{fill:rgba(255,255,255,.25);font-size:12px}
+.gr,.rt{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.gr text{fill:var(--faint);font:500 11px var(--mono)}
+.gr path,.gr rect{stroke:var(--line)}.gr rect{fill:var(--hover)}
 .mks{position:absolute;inset:0;pointer-events:none}
-.mk{position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#e5484d;border:2.5px solid #fff;cursor:pointer;pointer-events:auto;z-index:3;animation:mp 2s infinite}
-@keyframes mp{0%{box-shadow:0 0 0 0 rgba(229,72,77,.5)}70%,100%{box-shadow:0 0 0 12px rgba(229,72,77,0)}}
-.sd{position:absolute;left:0;top:0;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--acc);border:2.5px solid #2b3036;z-index:2}
-.tip{position:absolute;z-index:4;pointer-events:none;background:rgba(41,46,52,.96);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;width:max-content;max-width:250px;transform:translate(-50%,-100%);margin-top:-18px}
-.tip small{display:block;color:var(--mute)}.tip .r{margin-top:6px}
-.zm{position:absolute;right:12px;bottom:12px;z-index:5;display:flex;flex-direction:column;gap:6px}
-.zm button{width:36px;height:36px;border-radius:11px;border:1px solid var(--line);background:rgba(41,46,52,.92);font-size:17px}.zm button:hover{background:var(--active)}
-.attr{position:absolute;right:56px;bottom:14px;z-index:5;font-size:10px;color:var(--mute)}
-.hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:5;font-size:12px;color:var(--mute);background:rgba(41,46,52,.88);padding:6px 14px;border-radius:99px;pointer-events:none;white-space:nowrap}
-.offn{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:5;font-size:12px;color:var(--mute);background:rgba(41,46,52,.9);padding:6px 14px;border-radius:99px;display:none;max-width:70%;text-align:center}.off .offn{display:block}
-.dock{position:absolute;left:12px;top:12px;bottom:12px;width:min(310px,calc(100% - 24px));z-index:5;background:rgba(41,46,52,.95);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto;transform:translateX(-115%);transition:transform .25s;cursor:default}
-.dock.on{transform:none}.dock p{margin:0}.dock .seg{margin:0;align-self:flex-start}.dock .seg span{cursor:pointer}
-.gi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;border:0;background:rgba(255,255,255,.05);text-align:left}.gi:hover{background:var(--active)}.gi small{color:var(--mute)}
-/* macOS-Stil */
-:root{--bg:#1b1d22;--side:rgba(46,46,50,.72);--main:#1e1e21;--card:#2a2a2d;--active:rgba(255,255,255,.12);--line:rgba(255,255,255,.08);--txt:#f5f5f7;--mute:#98989f;--acc:#0a84ff;--r:14px}
-body{gap:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','SF Pro Display','Helvetica Neue',system-ui,sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;background:radial-gradient(900px 600px at 12% 8%,#3d4658 0,transparent 60%),radial-gradient(800px 600px at 92% 92%,#4a4156 0,transparent 55%),#1b1d22}
-.side,.main{box-shadow:0 22px 60px rgba(0,0,0,.5);border-color:rgba(255,255,255,.1)}
-.side{position:relative;z-index:2;width:220px;border-radius:14px 0 0 14px;border-right:1px solid rgba(255,255,255,.07);padding:52px 10px 12px;background:var(--side);backdrop-filter:blur(40px) saturate(1.8);-webkit-backdrop-filter:blur(40px) saturate(1.8);clip-path:inset(-80px 0 -80px -80px)}
-.side::before{content:'';position:absolute;top:18px;left:18px;width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:20px 0 #febc2e,40px 0 #28c840}
-.main{border-radius:0 14px 14px 0;border-left:0;clip-path:inset(-80px -80px -80px 0)}
-.logo{padding:0 10px 14px;font-size:15px;font-weight:600;letter-spacing:0}.logo i{border-radius:8px;background:linear-gradient(145deg,#0a84ff,#5e5ce6);color:#fff;border:0}
-nav::before{content:'Widgets';font-size:11px;font-weight:600;color:#8e8e93;padding:0 10px 4px}
-.nav{font-size:13.5px;padding:7px 10px;gap:10px;border-radius:8px;color:var(--txt)}.nav svg{width:18px;height:18px;color:var(--acc)}.nav:hover{background:rgba(255,255,255,.06)}.nav.on{background:rgba(255,255,255,.13);border-color:transparent}
-h1{font-size:28px;font-weight:700;letter-spacing:-.025em}#dt{font-size:14px}
-.tile{border-radius:14px;background:var(--card);border-color:rgba(255,255,255,.09)}
-.tile-h{padding:0 12px;height:38px;gap:8px;background:rgba(255,255,255,.035);border-bottom:1px solid var(--line);font-size:13px;font-weight:600;color:#e8e8ea}
-.tile-h>svg{display:none}.tile-h span{text-align:center;padding-right:20px}
-.x{order:-1;width:12px;height:12px;min-width:12px;border-radius:50%;background:#ff5f57;padding:0;display:grid;place-items:center;border:0}.x:hover{background:#ff5f57}.x svg{width:8px;height:8px;stroke-width:2.6;color:#4a0b08;opacity:0}.tile-h:hover .x svg{opacity:1}
-.tb{padding:12px 16px 16px}
-.pv{background:rgba(10,132,255,.18);border-color:rgba(10,132,255,.75)}.ws.over .empty{border-color:var(--acc);background:rgba(10,132,255,.08)}.gut:hover{background:rgba(10,132,255,.35)}
-.dg,.dock,.tip,.hint,.offn,.tile[data-id=karte] .tile-h{background:rgba(44,44,48,.72);backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);border:1px solid rgba(255,255,255,.1)}
-.dock{border-radius:14px}.tile[data-id=karte] .tile-h{height:auto;padding:6px 12px;border-radius:10px}.tile[data-id=karte] .tile-h span{padding-right:0}
-.btn{border-radius:8px;padding:6px 14px;font-size:13px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.08)}.btn:hover{background:rgba(255,255,255,.16);transform:none}.btn.vb{background:var(--acc);border-color:transparent;color:#fff}.btn.vb:hover{background:#2b95ff}.btn.round{padding:7px;border-radius:50%}
-.seg{background:rgba(255,255,255,.08);border-radius:9px;padding:2px}.seg span{border-radius:7px;font-size:12.5px;padding:3px 14px}.seg .on{background:rgba(255,255,255,.2);color:#fff}
-.add{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:7px 10px;font-size:13px}.add:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(10,132,255,.4)}
-.chk{border-radius:5px}.chk:checked{background:var(--acc);border-color:var(--acc)}.chk:checked::after{border-color:#fff}
-.list li{border-radius:8px;background:rgba(255,255,255,.04)}
-.cal-h span{color:#ff453a;font-size:15px}.cg b{border-radius:50%;aspect-ratio:1;display:grid;place-items:center;padding:0}.cg b.t{background:#ff453a;color:#fff;font-weight:600}.cg b.s{outline-color:var(--acc)}.cg b.e::after{background:#8e8e93;bottom:3px}.cg b.t.e::after{background:#fff}
-.ap{border-radius:8px;background:rgba(10,132,255,.13);border-left:3px solid var(--acc)}.ap .time{background:none;color:#64b5ff;min-width:46px;font-weight:600;padding:0;text-align:left}
-.zm{gap:0;border-radius:9px;overflow:hidden;border:1px solid rgba(255,255,255,.1);background:rgba(44,44,48,.72);backdrop-filter:blur(30px)}.zm button{border:0;border-radius:0;background:none;width:34px;height:32px}.zm button+button{border-top:1px solid var(--line)}
-.orb{background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.6),transparent 38%),conic-gradient(from 210deg,#0a84ff,#bf5af2,#ff375f,#ff9f0a,#30d158,#0a84ff);border:0;box-shadow:0 14px 50px rgba(10,132,255,.35);color:#fff}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 8px rgba(10,132,255,.14),0 0 0 18px rgba(10,132,255,.07)}50%{box-shadow:0 0 0 18px rgba(10,132,255,.2),0 0 0 36px rgba(10,132,255,.05)}}
-.cards .card{border-radius:12px;background:rgba(255,255,255,.04)}.cards .ic{border-radius:9px;color:var(--acc)}
-*::-webkit-scrollbar{width:12px;height:12px}*::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:8px;border:3px solid transparent;background-clip:content-box}*::-webkit-scrollbar-track{background:none}
-@media(max-width:760px){body{padding:8px}.side{width:auto;padding:6px;border-radius:16px;clip-path:none;box-shadow:none}.side::before,nav::before{display:none}.main{border-radius:16px;clip-path:none;border-left:1px solid var(--line);box-shadow:none}}
-/* Mix: Windows 11 (Mica, Nav-Pille, Fenster-Buttons rechts, Akzent-Buttons) + macOS (Milchglas, große Titel, weiche Schatten) */
-:root{--side:rgba(40,43,50,.62);--main:#202327;--card:#2a2d33;--acc:#4ea3ff;--r:12px}
-body{font-family:-apple-system,'SF Pro Text','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;background:radial-gradient(700px 500px at 18% 12%,rgba(59,130,246,.38),transparent 60%),radial-gradient(700px 600px at 88% 88%,rgba(139,92,246,.3),transparent 60%),radial-gradient(500px 400px at 62% 28%,rgba(20,184,166,.16),transparent 60%),#12141a}
-.side,.main{box-shadow:0 2px 6px rgba(0,0,0,.3),0 28px 70px rgba(0,0,0,.45)}
-.side{border-radius:12px 0 0 12px;padding:20px 8px 10px}.main{border-radius:0 12px 12px 0}.side::before{display:none}
-.logo{padding:2px 12px 16px}.logo i{background:linear-gradient(145deg,#4ea3ff,#8b5cf6)}
-.nav{position:relative;border-radius:6px;padding:9px 12px 9px 16px;font-size:14px}
-.nav.on{background:rgba(255,255,255,.09)}
-.nav.on::before{content:'';position:absolute;left:4px;top:50%;width:3px;height:16px;margin-top:-8px;border-radius:2px;background:var(--acc)}
-h1{font-weight:600}
-.tile{border-radius:12px}
-.tile-h{height:40px;padding:0 4px 0 14px;gap:10px;background:rgba(255,255,255,.025)}
-.tile-h>svg{display:block;color:var(--acc)}.tile-h span{text-align:left;padding-right:0}
-.x{order:0;width:34px;height:28px;min-width:34px;border-radius:6px;background:none}.x:hover{background:#c42b1c}.x svg{width:14px;height:14px;opacity:1;stroke-width:1.6;color:var(--mute)}.x:hover svg{color:#fff}
-.tile[data-id=karte] .tile-h{height:auto;padding:4px 4px 4px 12px;border-radius:8px}
-.pv{background:rgba(78,163,255,.18);border-color:rgba(78,163,255,.8)}.ws.over .empty{background:rgba(78,163,255,.08)}.gut:hover{background:rgba(78,163,255,.35)}
-.btn{border-radius:6px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);border-bottom-color:rgba(255,255,255,.03)}.btn.vb{background:var(--acc);color:#0b1a2e;font-weight:600}.btn.vb:hover{background:#6db4ff}
-.add{border-radius:6px;border:1px solid rgba(255,255,255,.08);border-bottom-color:rgba(255,255,255,.35)}.add:focus{box-shadow:inset 0 -1px 0 var(--acc);border-bottom-color:var(--acc)}
-.seg{border-radius:8px}.seg span{border-radius:6px}.seg .on{background:rgba(255,255,255,.14)}
-.chk{border-radius:4px}.chk:checked::after{border-color:#0b1a2e}
-.cal-h span{color:var(--txt)}.cg b.t{background:var(--acc);color:#0b1a2e}.cg b.e::after{background:var(--acc)}.cg b.t.e::after{background:#0b1a2e}
-.ap{border-radius:6px;background:rgba(78,163,255,.12)}.ap .time{color:#8cc4ff}
-.zm{border-radius:8px}
-.orb{box-shadow:0 14px 50px rgba(78,163,255,.35)}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 8px rgba(78,163,255,.14),0 0 0 18px rgba(78,163,255,.07)}50%{box-shadow:0 0 0 18px rgba(78,163,255,.2),0 0 0 36px rgba(78,163,255,.05)}}
-@media(max-width:760px){.nav.on::before{left:50%;top:auto;bottom:2px;width:16px;height:3px;margin:0 0 0 -8px}}
-@media(max-width:760px){
-body{flex-direction:column-reverse;padding:8px;gap:8px}
-.side{width:auto;flex-direction:row;padding:6px;border-radius:18px}
-.logo,.spacer,.nav span{display:none}
-nav{flex-direction:row;justify-content:space-around}
-.nav{padding:10px 12px;justify-content:center;cursor:pointer}
-.main{padding:16px 14px;border-radius:18px;min-height:0}
-.ws{overflow:auto;display:block}.ws>.empty{min-height:200px}
-.split{flex-direction:column!important}.pane{flex:none!important;margin-bottom:10px}.tile{min-height:280px}.gut{display:none}
-h1{font-size:21px}
-}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.mk{position:absolute;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--cu);border:2px solid var(--plate);cursor:pointer;pointer-events:auto;z-index:3;box-shadow:0 0 0 1px var(--cu)}
+.mk:hover{transform:scale(1.2)}
+.sd{position:absolute;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--plate);border:2px solid var(--txt);z-index:2}
+.tip,.hint,.offn,.dock,.zm{background:var(--plate);border:1px solid var(--line);color:var(--txt)}
+.tip{position:absolute;z-index:4;pointer-events:none;padding:10px 12px;font-size:13px;width:max-content;max-width:250px;transform:translate(-50%,-100%);margin-top:-16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.tip b{font-family:var(--serif);font-size:15px}.tip small{display:block;color:var(--mute)}.tip .r{margin-top:6px;font:500 12px var(--mono);color:var(--cu-txt)}
+.zm{position:absolute;right:12px;bottom:12px;z-index:5;display:flex;flex-direction:column}
+.zm button{width:36px;height:34px;border:0;background:none;font-size:17px;color:var(--txt)}.zm button+button{border-top:1px solid var(--line)}.zm button:hover{background:var(--hover)}
+.attr{position:absolute;right:58px;bottom:14px;z-index:5;font:500 10px var(--mono);color:var(--faint)}
+.hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:5;font-size:12px;color:var(--mute);padding:6px 14px;pointer-events:none;white-space:nowrap}
+.offn{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:5;font-size:12px;color:var(--mute);padding:6px 14px;display:none;max-width:70%;text-align:center}.off .offn{display:block}
+.dock{position:absolute;left:12px;top:12px;bottom:12px;width:min(310px,calc(100% - 24px));z-index:5;padding:14px;display:flex;flex-direction:column;gap:10px;overflow:auto;transform:translateX(-110%);transition:transform .3s cubic-bezier(.16,1,.3,1);cursor:default}
+.dock.on{transform:none}.dock p{margin:0}.dock .seg{align-self:flex-start}
+.gi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}.gi:hover b{color:var(--cu-txt)}.gi small{color:var(--mute)}
 
-/* ORBIT live chat + controlled self-development */
-.orbit-chat{height:100%;min-height:320px;display:flex;flex-direction:column;gap:9px}
-.orbit-chat-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+/* chat */
+.orbit-chat{height:100%;min-height:300px;display:flex;flex-direction:column;gap:10px}
+.orbit-chat-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font:500 12px var(--mono);color:var(--faint)}
 .orbit-chat-model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%}
 .orbit-chat-ready{white-space:nowrap}
-.orbit-chat-log{flex:1;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:14px;background:rgba(0,0,0,.12)}
-.orbit-chat-empty{margin:auto;color:var(--mute);font-size:13px;text-align:center;padding:20px}
-.orbit-chat-msg{max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:13px;padding:10px 12px;font-size:13px}
-.orbit-chat-msg.user{align-self:flex-end;background:#596574;color:#fff}
-.orbit-chat-msg.assistant{align-self:flex-start;background:rgba(0,0,0,.22);border:1px solid var(--line)}
-.orbit-chat-compose{display:flex;align-items:stretch;gap:8px}
-.orbit-chat-compose textarea{min-width:0;flex:1;resize:vertical;min-height:52px;max-height:140px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.16);color:var(--txt);font:inherit;outline:none}
-.orbit-chat-compose textarea:focus{border-color:var(--acc)}
-.orbit-chat-compose .btn{flex:none;padding:9px 13px}
-.orbit-chat-note,.orbit-dev-note{font-size:11px;color:var(--mute);line-height:1.45}
-.orbit-dev{display:flex;flex-direction:column;gap:14px;min-height:280px}
-.orbit-dev-state{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:rgba(0,0,0,.12)}
-.orbit-dev-state b{display:block;font-weight:600}.orbit-dev-state small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
-.orbit-dev-dot{width:11px;height:11px;flex:none;border-radius:50%;background:#a98d65;box-shadow:0 0 0 5px rgba(169,141,101,.12)}
-.orbit-dev-dot.active{background:#75c5a0;box-shadow:0 0 0 5px rgba(117,197,160,.12)}
-.orbit-dev-actions{display:flex;gap:8px;flex-wrap:wrap}.orbit-dev-actions .btn{font-size:13px;padding:9px 12px}
-.orbit-dev-progress{height:6px;border-radius:10px;background:rgba(0,0,0,.18);overflow:hidden}.orbit-dev-progress>div{height:100%;background:var(--acc);transition:width .25s}
-.orbit-dev-log{flex:1;min-height:100px;max-height:280px;overflow:auto;padding:12px;border-radius:12px;background:rgba(0,0,0,.12);font-size:12px;color:var(--mute);white-space:pre-wrap}
-.orbit-dev-summary{padding:12px 14px;border-left:3px solid var(--acc);background:rgba(0,0,0,.08);font-size:13px;line-height:1.5}
-.orbit-dev-summary h4{margin:0 0 4px;font-size:13px;font-weight:600}.orbit-dev-summary ul{margin:6px 0 0;padding-left:18px}
-.orbit-dev-summary li small{color:var(--mute)}.orbit-dev-summary a{color:inherit}
-.orbit-check{display:flex;align-items:center;gap:8px;font-size:14px}
-.orbit-memory input.add{width:100%;margin:4px 0 8px}.orbit-memory .orbit-settings-row input.add{flex:1;margin:0}
-.orbit-mem-list{list-style:none;margin:6px 0 12px;padding:0}.orbit-mem-list li{display:flex;gap:8px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--line)}
-.orbit-mem-list li>div{flex:1;min-width:0;overflow-wrap:anywhere}.orbit-mem-list small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
-.orbit-mem-list button{flex:none;background:none;border:0;color:var(--mute);font:inherit;font-size:13px;padding:2px 6px;cursor:pointer}.orbit-mem-list button:hover{color:var(--txt)}
-.orbit-mem-list button.warn{color:#ff8a80}#memResults h4{margin:10px 0 0;font-size:13px;color:var(--mute);font-weight:600}
-@media(max-width:760px){.orbit-chat{min-height:280px}.orbit-chat-compose{flex-direction:column}.orbit-chat-compose .btn{align-self:flex-end}}
+.orbit-chat-log{flex:1;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:16px;padding:6px 2px}
+.orbit-chat-empty{margin:auto;color:var(--mute);text-align:center;padding:20px;font:400 17px var(--serif)}
+.orbit-chat-msg{max-width:min(78%,68ch);white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.55}
+.orbit-chat-msg.user{align-self:flex-end;background:var(--me);padding:9px 13px;border-radius:var(--r)}
+.orbit-chat-msg.assistant{align-self:flex-start}
+.orbit-chat-msg.assistant::before{content:'ORBIT';display:block;font:500 11px var(--mono);color:var(--cu-txt);margin-bottom:3px}
+.orbit-chat-compose{display:flex;align-items:flex-end;gap:12px}
+.orbit-chat-compose textarea{min-width:0;flex:1;resize:none;min-height:46px;max-height:160px;padding:12px 2px;border:0;border-bottom:1px solid var(--line2);background:none;color:var(--txt);font:inherit;outline:none}
+.orbit-chat-compose textarea:focus{border-bottom-color:var(--cu)}
+.orbit-chat-compose .btn{flex:none}
+.orbit-chat-note,.orbit-dev-note{font-size:12px;color:var(--faint);line-height:1.5}
 
+/* self-development */
+.orbit-dev{display:flex;flex-direction:column;gap:16px;min-height:260px}
+.orbit-dev-state{display:flex;align-items:flex-start;gap:12px}
+.orbit-dev-state .orbit-dev-dot{margin-top:8px}
+.orbit-dev-state b{display:block;font-weight:600}.orbit-dev-state small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.orbit-dev-dot{width:9px;height:9px;flex:none;border-radius:50%;background:var(--faint)}
+.orbit-dev-dot.active{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 20%,transparent);animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--ok) 6%,transparent)}}
+.orbit-dev-actions{display:flex;gap:8px;flex-wrap:wrap}
+.orbit-dev-progress{height:2px;background:var(--line);overflow:hidden}.orbit-dev-progress>div{height:100%;background:var(--cu);transition:width .4s}
+.orbit-dev-log{flex:1;min-height:100px;max-height:280px;overflow:auto;padding:12px;background:var(--well);border:1px solid var(--line);font:500 12px/1.6 var(--mono);color:var(--mute);white-space:pre-wrap}
+.orbit-dev-summary{font-size:14px;line-height:1.5}
+.orbit-dev-summary h4{margin:0 0 4px;font:600 15px var(--serif)}.orbit-dev-summary>span{color:var(--mute);font-size:13px}
+.orbit-dev-summary ul{list-style:none;margin:8px 0 0;padding:0}
+.orbit-dev-summary li{padding:8px 0;border-top:1px solid var(--line)}
+.orbit-dev-summary li small{margin-left:6px;font:500 11px var(--mono);color:var(--faint)}
 
-.orbit-settings{max-width:760px;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
-.orbit-settings h3{margin:0 0 10px}.orbit-settings .orbit-settings-sub{margin:28px 0 6px;font-size:15px}
-.orbit-hw{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:10px 0 0}.orbit-hw dt{color:var(--mute)}.orbit-hw dd{margin:0}
-.orbit-alert{margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,190,70,.45);background:rgba(255,190,70,.1);line-height:1.45}
-.orbit-update{border-color:rgba(117,197,160,.45);background:rgba(117,197,160,.08);display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+/* marks for things not seen yet */
+.new-dot{display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:50%;background:var(--cu);vertical-align:2px}
+
+/* memory + settings */
+.orbit-check{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer}
+.orbit-memory input.add{margin:4px 0 8px}.orbit-memory .orbit-settings-row input.add{flex:1;margin:0}
+.orbit-mem-list{list-style:none;margin:6px 0 12px;padding:0}
+.orbit-mem-list li{display:flex;gap:8px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.orbit-mem-list li:last-child{border-bottom:1px solid var(--line)}
+.set .orbit-mem-list:last-child{margin-bottom:0}.set .orbit-mem-list:last-child li:last-child{border-bottom:0}
+.orbit-mem-list li.mu{padding:10px 0}
+.orbit-mem-list li>div{flex:1;min-width:0;overflow-wrap:anywhere}.orbit-mem-list small{display:block;color:var(--faint);font:500 11px var(--mono);margin-top:3px}
+.orbit-mem-list button{flex:none;background:none;border:0;color:var(--mute);font-size:13px;padding:2px 6px;border-radius:var(--r)}.orbit-mem-list button:hover{color:var(--txt);background:var(--hover)}
+.orbit-mem-list button.warn{color:var(--err)}
+#memResults h4{margin:12px 0 0;font:500 12px var(--mono);color:var(--mute)}
+.orbit-settings{max-width:720px}
+.orbit-settings h3{margin:4px 0 6px;font:600 19px/1.3 var(--serif)}
+.orbit-settings .orbit-settings-sub{margin:0 0 6px;font-size:17px}
+.set{padding:22px 0;border-top:1px solid var(--line)}
+.set:first-child{border-top:0;padding-top:6px}
+.set .orbit-check{margin-top:12px}
+.set label.mu{display:block;margin:14px 0 4px}
+.orbit-hw{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:10px 0 0;font-size:14px}.orbit-hw dt{color:var(--mute)}.orbit-hw dd{margin:0}
+.orbit-settings-row{display:flex;gap:10px;align-items:center;margin:14px 0 0;flex-wrap:wrap}
+.orbit-settings-row select{min-width:240px;flex:1}
+.orbit-settings-row+.mu{margin-top:8px}
+.look{display:grid;grid-template-columns:max-content 1fr;gap:12px 20px;align-items:center;margin-top:14px}
+.look>span{font-size:14px;color:var(--mute)}
+.look .seg{justify-self:start}
+
+/* banners above the plate */
+.orbit-alert{margin:0 0 14px;padding:11px 14px;border:1px solid var(--warn);background:color-mix(in srgb,var(--warn) 9%,transparent);line-height:1.45;font-size:14px}
+.orbit-alert b{display:block;font-weight:600}.orbit-alert span{color:var(--mute)}
+.orbit-alert.error{border-color:var(--err);background:color-mix(in srgb,var(--err) 9%,transparent)}
+.orbit-update{border-color:var(--cu);background:var(--cu-wash);display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .orbit-update>div{flex:1;min-width:220px}.orbit-update pre{margin:6px 0 0;font:inherit;font-size:13px;color:var(--mute);white-space:pre-wrap;max-height:120px;overflow:auto}
-.orbit-alert.error{border-color:rgba(255,105,97,.55);background:rgba(255,105,97,.12)}.orbit-alert b{display:block}.orbit-alert span{color:var(--mute)}.orbit-settings-row{display:flex;gap:10px;align-items:center;margin:18px 0;flex-wrap:wrap}.orbit-settings-row select{min-width:240px;flex:1}.orbit-settings .mu{color:var(--mute);line-height:1.55}
+
+/* phone: menu at the bottom, one panel per screen height */
+@media(max-width:760px){
+body{flex-direction:column-reverse}
+.side{width:auto;flex-direction:row;padding:0;border-right:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.logo,.spacer,.nav span,.nav kbd,.tile-h kbd{display:none}
+nav{flex-direction:row}
+.nav,#settings{flex:1;justify-content:center;padding:0;height:56px;margin:0;border-top:0;cursor:pointer}
+.nav.on::before,#settings.on::before{left:30%;right:30%;top:0;bottom:auto;width:auto;height:2px}
+.nav .dot{left:calc(50% + 6px);top:12px}
+.main{padding:16px 12px 10px;min-height:0}
+h1{font-size:26px}
+.ws{overflow:auto;display:block;scroll-snap-type:y mandatory;border:0;background:none}
+.ws>.empty{min-height:240px}
+.split{flex-direction:column!important}.pane{flex:none!important}.gut{display:none}
+.tile{min-height:calc(100dvh - 160px);scroll-snap-align:start;background:var(--plate);border:1px solid var(--line);margin-bottom:10px}
+.orbit-chat-compose{flex-direction:column;align-items:stretch}.orbit-chat-compose .btn{align-self:flex-end}
+.look{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <aside class="side">
-  <div class="logo"><i id="logo"></i>ORBIT</div>
+  <div class="logo"><span class="mark" id="logo"><i></i></span>ORBIT</div>
   <nav id="nav"></nav>
   <div class="spacer"></div>
   <button class="nav" data-id="einstellungen" id="settings"></button>
@@ -247,6 +287,7 @@ h1{font-size:21px}
 </main>
 <script>
 const I={
+chat:'<path d="M4 5.5h16v10.5H9.5L4 20z"/>',
 mic:'<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
 mute:'<path d="M3 3l18 18M9 9v3a3 3 0 0 0 5 2M15 9V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11 5.6M12 18v3"/>',
 cal:'<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
@@ -273,55 +314,63 @@ manage:'<path d="M4 7h16M4 12h16M4 17h10"/>',
 x:'<path d="M6 6l12 12M18 6L6 18"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24">${I[n]}</svg>`;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const NAV=[['sprechen','Chat','orbit'],['kalender','Termine / Kalender','cal'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
+const NAV=[['sprechen','Chat','chat'],['kalender','Termine / Kalender','cal'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
 const TT=Object.fromEntries(NAV.map(n=>[n[0],n]));
+// Alt + number opens a screen; the numbers are shown next to each menu entry.
+const KEY=Object.fromEntries(NAV.map((n,i)=>[n[0],n[0]==='einstellungen'?0:i+1]));
 const CARDS={
 karte:[['map','Interaktive Weltkarte','Zoomen, verschieben und entdecken.'],['pin','Standorte','Gespeicherte und aktuelle Orte.'],['route','Routenplanung','Wege und Reisezeiten berechnen.'],['info','Ortsinformationen','Details zu Orten und Umgebung.']],
 mail:[['inbox','Posteingang','Eingehende Nachrichten.'],['send','Gesendete Nachrichten','Alles, was du verschickt hast.'],['draft','Entwürfe','Angefangene E-Mails.'],['manage','E-Mail-Verwaltung','Ordner, Regeln und Konten.']],
 tools:[['calc','Rechner','Schnelle Berechnungen.'],['note','Notizen','Gedanken festhalten.'],['search','Websuche','Informationen abrufen.'],['cloud','Wetter','Aktuelle Wetterdaten.'],['file','Dateien','Dokumente finden.'],['clock','Timer','Timer und Stoppuhr.']]};
-const cardsOf=id=>`<div class="cards">${CARDS[id].map(c=>`<div class="card"><div class="ic">${ic(c[0])}</div><h3>${c[1]}</h3><p>${c[2]}</p><span class="badge">${id==='tools'?'Bald verfügbar':'Platzhalter'}</span></div>`).join('')}</div>`;
+const cardsOf=id=>`<ul class="soon">${CARDS[id].map(c=>`<li>${ic(c[0])}<b>${c[1]}</b><small>bald</small><p>${c[2]}</p></li>`).join('')}</ul>`;
 const tasks=()=>store.get('orbit.tasks',[{t:'Projektidee skizzieren',d:false},{t:'E-Mails durchsehen',d:false},{t:'Backup prüfen',d:true}]);
 /* Widget-Inhalte: neue Widgets hier und in NAV ergänzen */
 const BODY={
 sprechen:()=>`<div class="orbit-chat" data-orbit-chat>
   <div class="orbit-chat-head"><span class="orbit-chat-model" id="orbitChatModel">Lokales Modell wird geprüft …</span><span class="orbit-chat-ready" id="orbitChatState">Verbinde …</span></div>
   <div class="orbit-chat-log" id="orbitChatLog"><div class="orbit-chat-empty">ORBIT ist bereit für deine Aufgaben.</div></div>
-  <div class="orbit-chat-compose"><textarea id="orbitChatInput" rows="2" placeholder="Schreibe ORBIT … (Strg + Enter zum Senden)"></textarea><button class="btn" id="orbitChatSend">${ic('send')}Senden</button></div>
+  <div class="orbit-chat-compose"><textarea id="orbitChatInput" rows="2" placeholder="Schreibe ORBIT … (Strg + Enter zum Senden)"></textarea><button class="btn pri" id="orbitChatSend">${ic('send')}Senden</button></div>
   <div class="orbit-chat-note">Deine Nachrichten werden lokal in der ORBIT-Datenbank gespeichert. „Entwickle dich selbst“ startet den autonomen Entwicklungsmodus.</div>
 </div>`,
 entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
   <div class="orbit-dev-state"><span class="orbit-dev-dot" id="devDot"></span><div><b id="devState">Prüfe Entwicklungsstatus …</b><small id="devDetail">Ein Modell gleichzeitig · Änderungen erst nach Prüfungen</small></div></div>
-  <div class="orbit-dev-actions"><button class="btn" id="devStart">${ic('orbit')}Entwickle dich selbst</button><button class="btn muted" id="devStep">Ein Schritt</button><button class="btn muted" id="devStop">Stoppen</button></div>
+  <div class="orbit-dev-actions"><button class="btn pri" id="devStart">${ic('orbit')}Entwickle dich selbst</button><button class="btn muted" id="devStep">Ein Schritt</button><button class="btn muted" id="devStop">Stoppen</button></div>
   <div class="orbit-dev-summary" id="devSummary"><h4>Letzte 24 Stunden</h4><span>Wird geladen …</span></div>
-  <div class="orbit-dev-progress"><div id="devProgress" style="width:0%"></div></div>
-  <div class="orbit-dev-log" id="devLog">Noch kein Entwicklungsdurchlauf.</div>
+  <div class="orbit-dev-progress ex"><div id="devProgress" style="width:0%"></div></div>
+  <div class="orbit-dev-log ex" id="devLog">Noch kein Entwicklungsdurchlauf.</div>
   <div class="orbit-dev-note">ORBIT arbeitet in seiner Werkstatt, einer Git-Kopie von sich selbst. Jede Änderung muss dort die Tests und eine Startprobe bestehen, bevor sie übernommen wird; startet ORBIT danach nicht, kommt die alte Fassung von selbst zurück. Wenn der PC ruht, arbeitet ORBIT allein und hört sofort auf, wenn du zurück bist.</div>
 </div>`,
 kalender:()=>`<div class="seg"><span class="on">Tag</span><span>Woche</span><span>Monat</span></div><h4>Nächste Termine</h4>${[['09:30','Team-Check-in','Videocall'],['13:00','Mittagspause','Auszeit'],['16:45','Projekt-Review','Raum 2']].map(e=>`<div class="ev"><span class="time">${e[0]}</span><div><b>${e[1]}</b><small>${e[2]}</small></div></div>`).join('')}<h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`,
 gedaechtnis:()=>`<div class="orbit-settings orbit-memory" data-orbit-memory>
-<h3>Gedächtnis</h3><p class="mu" id="memState">Wird geladen …</p>
-<div class="orbit-settings-row" id="memSetupRow" hidden><button class="btn" id="memSetup">Suche nach Bedeutung einrichten</button><span class="mu" id="memSetupInfo">Lädt einmal das Modell bge-m3 herunter (etwa 1,2 GB). Dann findet „Prüfung“ auch „Klausur“.</span></div>
-<input id="memSearch" class="add" type="search" placeholder="In Erinnerungen und alten Chats suchen" aria-label="Gedächtnis durchsuchen"><div id="memResults"></div>
-<h3 class="orbit-settings-sub">Was ORBIT über dich weiß</h3>
+<section class="set"><p class="mu" id="memState">Wird geladen …</p>
+<div class="orbit-settings-row" id="memSetupRow" hidden><button class="btn pri" id="memSetup">Suche nach Bedeutung einrichten</button><span class="mu" id="memSetupInfo">Lädt einmal das Modell bge-m3 herunter (etwa 1,2 GB). Dann findet „Prüfung“ auch „Klausur“.</span></div>
+<input id="memSearch" class="add" type="search" placeholder="In Erinnerungen und alten Chats suchen" aria-label="Gedächtnis durchsuchen"><div id="memResults"></div></section>
+<section class="set"><h3 class="orbit-settings-sub">Was ORBIT über dich weiß</h3>
 <div class="orbit-settings-row"><input id="memNew" class="add" maxlength="500" placeholder="Neuer Eintrag, z. B. Meine Mathe-Klausur ist am 12.12." aria-label="Neuer Eintrag"><button class="btn" id="memAdd">Merken</button></div>
 <ul class="orbit-mem-list" id="memList"></ul>
 <label class="orbit-check"><input type="checkbox" id="memAuto"> Aus Gesprächen von selbst lernen</label>
-<p class="mu">Im Chat geht es auch: „Merk dir, …“ und „Vergiss, …“.</p>
-<h3 class="orbit-settings-sub">Chats</h3><ul class="orbit-mem-list" id="memChats"></ul>
-<h3 class="orbit-settings-sub">Sicherung</h3><p class="mu">Jeden Tag eine Kopie aller Chats und Erinnerungen. ORBIT behält die letzten 14 Tage; Gelöschtes ist nach 14 Tagen auch aus den Sicherungen weg.</p>
+<p class="mu">Im Chat geht es auch: „Merk dir, …“ und „Vergiss, …“.</p></section>
+<section class="set"><h3 class="orbit-settings-sub">Chats</h3><ul class="orbit-mem-list" id="memChats"></ul></section>
+<section class="set"><h3 class="orbit-settings-sub">Sicherung</h3><p class="mu">Jeden Tag eine Kopie aller Chats und Erinnerungen. ORBIT behält die letzten 14 Tage; Gelöschtes ist nach 14 Tagen auch aus den Sicherungen weg.</p>
 <label class="mu" for="bkDir">Ordner auf einem anderen Laufwerk</label><input id="bkDir" class="add" placeholder="z. B. D:\\ORBIT-Sicherung">
-<label class="mu" for="bkCloud">Cloud-Ordner (freiwillig)</label><input id="bkCloud" class="add" placeholder="z. B. C:\\Users\\Name\\iCloudDrive\\ORBIT">
-<div class="orbit-settings-row"><button class="btn" id="bkSave">Übernehmen</button><button class="btn muted" id="bkNow">Jetzt sichern</button></div><p class="mu" id="bkInfo"></p>
-<h3 class="orbit-settings-sub">Alles vergessen</h3><p class="mu">Löscht alle Einträge oben. Chats bleiben, die löschst du einzeln.</p>
-<div class="orbit-settings-row"><input id="memWipe" class="add" placeholder="ALLES LÖSCHEN eintippen" aria-label="Bestätigung"><button class="btn muted" id="memWipeGo">Alles vergessen</button></div><p class="mu" id="memWipeInfo"></p>
+<div class="ex"><label class="mu" for="bkCloud">Cloud-Ordner (freiwillig)</label><input id="bkCloud" class="add" placeholder="z. B. C:\\Users\\Name\\iCloudDrive\\ORBIT"></div>
+<div class="orbit-settings-row"><button class="btn" id="bkSave">Übernehmen</button><button class="btn muted" id="bkNow">Jetzt sichern</button></div><p class="mu" id="bkInfo"></p></section>
+<section class="set"><h3 class="orbit-settings-sub">Alles vergessen</h3><p class="mu">Löscht alle Einträge oben. Chats bleiben, die löschst du einzeln.</p>
+<div class="orbit-settings-row"><input id="memWipe" class="add" placeholder="ALLES LÖSCHEN eintippen" aria-label="Bestätigung"><button class="btn warn" id="memWipeGo">Alles vergessen</button></div><p class="mu" id="memWipeInfo"></p></section>
 </div>`,
 karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),tools:()=>cardsOf('tools'),
-einstellungen:()=>`<div class="orbit-settings"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den tatsächlich installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p>
-<h3 class="orbit-settings-sub">Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p>
-<h3 class="orbit-settings-sub">Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p>
-<h3 class="orbit-settings-sub">Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p>
-<h3 class="orbit-settings-sub">Updates</h3><p class="mu" id="orbitVersionInfo">Version wird geprüft …</p><label class="orbit-check"><input type="checkbox" id="orbitAutoUpdate"> Kleine Fehlerbehebungen von selbst installieren, wenn der PC 15 Minuten ruht</label><div class="orbit-settings-row"><button class="btn" id="orbitUpdateSave">Übernehmen</button></div><p id="orbitUpdateInfo" class="mu"></p>
-<h3 class="orbit-settings-sub">Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></div>`};
+einstellungen:()=>`<div class="orbit-settings">
+<section class="set"><h3>Aussehen</h3>
+<div class="look"><span>Farben</span><div class="seg" id="themeSeg" role="group" aria-label="Farben"><button type="button" data-v="light">Hell</button><button type="button" data-v="dark">Dunkel</button><button type="button" data-v="system">Wie Windows</button></div>
+<span>Einstellungen</span><div class="seg" id="modeSeg" role="group" aria-label="Einstellungen"><button type="button" data-v="einfach">Einfach</button><button type="button" data-v="experte">Alle</button></div>
+<span>Startseite</span><div><button class="btn muted" id="layoutReset">Bereiche zurücksetzen</button></div></div>
+<p class="mu" id="lookInfo" style="margin-top:12px">„Einfach“ zeigt nur das Wichtigste. „Alle“ zeigt auch Zusatzmodell, Kontextfenster, GitHub und die Technik.</p></section>
+<section class="set"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu ex">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p></section>
+<section class="set ex"><h3>Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p></section>
+<section class="set ex"><h3>Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p></section>
+<section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
+<section class="set"><h3>Updates</h3><p class="mu" id="orbitVersionInfo">Version wird geprüft …</p><label class="orbit-check"><input type="checkbox" id="orbitAutoUpdate"> Kleine Fehlerbehebungen von selbst installieren, wenn der PC 15 Minuten ruht</label><div class="orbit-settings-row"><button class="btn" id="orbitUpdateSave">Übernehmen</button></div><p id="orbitUpdateInfo" class="mu"></p></section>
+<section class="set ex"><h3>Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></section></div>`};
 
 /* Termine + Weltkarte */
 const CITIES={Berlin:[52.52,13.405,'DE'],Hamburg:[53.551,9.994,'DE'],München:[48.137,11.575,'DE'],Köln:[50.938,6.96,'DE'],Frankfurt:[50.11,8.682,'DE'],Düsseldorf:[51.227,6.773,'DE'],Recklinghausen:[51.614,7.197,'DE'],Wien:[48.208,16.374,'AT'],Zürich:[47.377,8.541,'CH'],Amsterdam:[52.37,4.895,'NL'],Paris:[48.857,2.352,'FR'],London:[51.507,-0.128,'GB'],Madrid:[40.417,-3.704,'ES'],Rom:[41.903,12.496,'IT'],'New York':[40.713,-74.006,'US'],'San Francisco':[37.775,-122.419,'US'],Tokio:[35.676,139.65,'JP'],Sydney:[-33.869,151.209,'AU']};
@@ -389,7 +438,7 @@ function wireMap(){
     groups.forEach(g=>{const[x,y]=sc(g.ll[0],g.ll[1]);g.el.style.transform=`translate(${x}px,${y}px)`});
     const[sx,sy]=sc(start[0],start[1]);sd.style.transform=`translate(${sx}px,${sy}px)`;
     const g=cur||sel,r=g&&rc[key(g)];
-    rt.innerHTML=r?`<path d="${r.c.map((p,i)=>(i?'L':'M')+sc(p[0],p[1]).map(v=>v.toFixed(1)).join(' ')).join('')}" fill="none" stroke="#e5484d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"${r.live?'':' stroke-dasharray="2 9"'}/>`:'';
+    rt.innerHTML=r?`<path d="${r.c.map((p,i)=>(i?'L':'M')+sc(p[0],p[1]).map(v=>v.toFixed(1)).join(' ')).join('')}" fill="none" style="stroke:var(--cu)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"${r.live?'':' stroke-dasharray="2 9"'}/>`:'';
     if(cur){const[x,y]=sc(cur.ll[0],cur.ll[1]);tip.hidden=false;tip.style.left=x+'px';tip.style.top=y+'px';
       tip.innerHTML=`<b>${cur.n}</b>${cur.list.slice(0,3).map(a=>`<small>${dl(a.d)}, ${a.h} · ${a.t}</small>`).join('')}<div class="r">${rc[key(cur)]?rtxt(rc[key(cur)]):'Route wird berechnet …'}</div>`}else tip.hidden=true}
   function zoomAt(dz,mx=w/2,my=h/2){const[a,b]=px(lat,lon),[la,lo]=un(a+mx-w/2,b+my-h/2,z),nz=Math.max(1,Math.min(17,z+dz)),[x,y]=px(la,lo,nz);[lat,lon]=un(x-(mx-w/2),y-(my-h/2),nz);z=nz;draw()}
@@ -404,7 +453,7 @@ function wireMap(){
   function dk(){
     let b='';const g=sel||cur,r=g&&rc[key(g)];
     if(tab==='t')b=groups.length?groups.map(g=>`<button class="gi" data-n="${g.n}"><b>${g.n}</b><small>${COUNTRY[g.ll[2]][0]} · ${g.list.length} Termin${g.list.length>1?'e':''}</small></button>`).join(''):'<p class="mu">Keine kommenden Termine mit Ort.</p>';
-    if(tab==='r')b=`<span class="mu">Start</span><select class="add st">${Object.keys(CITIES).map(c=>`<option ${c===start[2]?'selected':''}>${c}</option>`).join('')}${start[2]==='Mein Standort'?'<option selected>Mein Standort</option>':''}</select><button class="btn geo">Mein Standort</button>`+(g?`<p><b>${start[2]} → ${g.n}</b><br>${r?rtxt(r):'Wird berechnet …'}</p>`:'<p class="mu">Fahr mit der Maus über einen roten Marker oder klicke ihn an.</p>');
+    if(tab==='r')b=`<span class="mu">Start</span><select class="add st">${Object.keys(CITIES).map(c=>`<option ${c===start[2]?'selected':''}>${c}</option>`).join('')}${start[2]==='Mein Standort'?'<option selected>Mein Standort</option>':''}</select><button class="btn geo">Mein Standort</button>`+(g?`<p><b>${start[2]} → ${g.n}</b><br>${r?rtxt(r):'Wird berechnet …'}</p>`:'<p class="mu">Fahr mit der Maus über einen Marker oder klicke ihn an.</p>');
     if(tab==='i')b=g?`<p><b>${g.n}</b><br>${COUNTRY[g.ll[2]][0]}<br><span class="mu">${g.ll[0].toFixed(3)}°, ${g.ll[1].toFixed(3)}°</span></p>`+g.list.map(a=>`<div class="ap"><span class="time">${a.h}</span><div class="d"><b>${a.t}</b><small>${fmtD(a.d)}</small></div></div>`).join(''):'<p class="mu">Wähle einen Marker für Ortsinformationen.</p>';
     dock.innerHTML=`<div class="seg">${[['t','Termine'],['r','Route'],['i','Ort']].map(t=>`<span data-t="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}</span>`).join('')}</div>${b}`}
   groups.forEach(g=>{const m=document.createElement('div');m.className='mk';g.el=m;
@@ -434,12 +483,13 @@ function remove(n,id){if(n.t==='l')return n.id===id?null:n;const a=remove(n.a,id
 function insert(n,tid,id,side){if(n.t==='l'){if(n.id!==tid)return n;const nw={t:'l',id},o=n,first=side==='left'||side==='top';return{t:'s',d:side==='left'||side==='right'?'h':'v',r:.5,a:first?nw:o,b:first?o:nw}}n.a=insert(n.a,tid,id,side);n.b=insert(n.b,tid,id,side);return n}
 function swap(n,a,b){if(n.t==='l'){if(n.id===a)n.id=b;else if(n.id===b)n.id=a}else{swap(n.a,a,b);swap(n.b,a,b)}}
 function node(n){
-  if(n.t==='l'){const t=TT[n.id];return `<section class="tile" data-id="${n.id}"><header class="tile-h">${ic(t[2])}<span>${t[1]}</span><button class="x" aria-label="Schließen">${ic('x')}</button></header><div class="tb">${BODY[n.id]()}</div></section>`}
+  if(n.t==='l'){const t=TT[n.id];return `<section class="tile" data-id="${n.id}"><header class="tile-h">${ic(t[2])}<span>${t[1]}</span><kbd>Alt ${KEY[n.id]}</kbd><button class="x" aria-label="Schließen">${ic('x')}</button></header><div class="tb">${BODY[n.id]()}</div></section>`}
   n.k=++K;
   return `<div class="split ${n.d}"><div class="pane" style="flex:${n.r} 1 0">${node(n.a)}</div><div class="gut" data-k="${n.k}"></div><div class="pane" style="flex:${1-n.r} 1 0">${node(n.b)}</div></div>`}
 function render(){
+  for(const k in SEEN)if(!has(tree,k))delete SEEN[k];
   K=0;ws.classList.remove('over');
-  ws.innerHTML=(tree?node(tree):`<div class="empty">${ic('plus')}<b>Dein Dashboard ist leer</b><span>Zieh ein Widget aus der Seitenleiste hierher.</span></div>`)+'<div class="pv"></div>';
+  ws.innerHTML=(tree?node(tree):`<div class="empty">${ic('orbit')}<b>Noch nichts auf dem Tisch</b><span>Zieh einen Bereich aus der Leiste links hierher oder drück <kbd>Alt + 1</kbd> für den Chat.</span></div>`)+'<div class="pv"></div>';
   document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',has(tree,b.dataset.id)));wire()}
 function wire(){
   wireMap();
@@ -453,10 +503,16 @@ function wire(){
 
 function orbitEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
+// New memories and kept changes carry a copper dot until their panel has been on screen once.
+const SEEN={};
+function isNew(key,at){
+  if(!(key in SEEN)){SEEN[key]=store.get('orbit.seen.'+key,null);store.set('orbit.seen.'+key,new Date().toISOString())}
+  return !!(SEEN[key]&&at&&new Date(at)>new Date(SEEN[key]))}
+function newDot(){const d=document.createElement('span');d.className='new-dot';d.title='Neu seit deinem letzten Besuch';return d}
 const memDate=s=>s?new Date(s).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric'}):'';
-function memRow(text,meta,actions=[]){
+function memRow(text,meta,actions=[],fresh=false){
   const li=document.createElement('li'),box=document.createElement('div'),t=document.createElement('span'),m=document.createElement('small');
-  t.textContent=text;m.textContent=meta;box.append(t,m);li.append(box);
+  t.textContent=text;m.textContent=meta;if(fresh)box.append(newDot());box.append(t,m);li.append(box);
   for(const [label,fn] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>fn(b,li,t);li.append(b)}
   return li}
 // Deleting needs a second click on the same button; no pop-up windows.
@@ -479,7 +535,7 @@ async function wireMemory(){
     if(!n){const li=document.createElement('li');li.className='mu';li.textContent='Noch nichts gespeichert.';list.append(li)}
     for(const m of d.memories)list.append(memRow(m.text,(m.source==='user'?'von dir':'aus einem Chat')+' · '+memDate(m.updated_at),[
       ['Ändern',(b,li,t)=>editRow(m,b,li,t)],
-      ['Löschen',memConfirm(async()=>{await orbitApi('/api/memory/'+m.id,{method:'DELETE'});load()})]]));
+      ['Löschen',memConfirm(async()=>{await orbitApi('/api/memory/'+m.id,{method:'DELETE'});load()})]],isNew('gedaechtnis',m.updated_at)));
   }
   function editRow(m,b,li,t){
     const input=document.createElement('input');input.className='add';input.value=m.text;input.maxLength=500;
@@ -521,8 +577,16 @@ async function wireMemory(){
   $('memWipeGo').onclick=async()=>{try{const r=await orbitApi('/api/memory/forget-all',{method:'POST',body:JSON.stringify({confirm:$('memWipe').value})});$('memWipe').value='';$('memWipeInfo').textContent=`${r.deleted} Einträge gelöscht.`;load()}catch(e){$('memWipeInfo').textContent=e.message}};
   load();chats();backups();
 }
+const DEFAULT_TREE={t:'s',d:'h',r:.66,a:{t:'l',id:'sprechen'},b:{t:'l',id:'entwicklung'}};
+function wireLook(root){
+  const seg=(el,key,fallback,done)=>{const mark=()=>{const v=store.get(key,fallback);el.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v===v);b.setAttribute('aria-pressed',b.dataset.v===v)})};
+    el.onclick=e=>{const b=e.target.closest('button');if(!b)return;store.set(key,b.dataset.v);mark();done(b.dataset.v)};mark()};
+  seg(root.querySelector('#themeSeg'),'orbit.theme','system',()=>window.orbitTheme());
+  seg(root.querySelector('#modeSeg'),'orbit.mode','einfach',v=>{document.documentElement.dataset.mode=v});
+  root.querySelector('#layoutReset').onclick=()=>{tree=JSON.parse(JSON.stringify(DEFAULT_TREE));save();render()}}
 async function wireSettings(){
   const root=ws.querySelector('.tile[data-id=einstellungen] .orbit-settings');if(!root)return;
+  wireLook(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
     const d=await orbitApi('/api/models');
@@ -587,7 +651,7 @@ async function refreshUpdate(){
   else if(busy){b.textContent=u.state==='downloading'?`${UPDATE_WORDS.downloading} … ${u.progress??0} %`:(UPDATE_WORDS[u.state]||'Update wird vorbereitet …')}
   else{b.textContent=`ORBIT ${u.version} ist da.`;if(u.notes){const pre=document.createElement('pre');pre.textContent=u.notes;text.append(pre)}}
   bar.append(text);
-  if(!busy&&u.available){const btn=document.createElement('button');btn.className='btn';btn.id='orbitUpdateNow';btn.textContent='Jetzt aktualisieren';
+  if(!busy&&u.available){const btn=document.createElement('button');btn.className='btn pri';btn.id='orbitUpdateNow';btn.textContent='Jetzt aktualisieren';
     btn.onclick=async()=>{btn.disabled=true;try{await orbitApi('/api/update/install',{method:'POST'});refreshUpdate()}catch(e){btn.disabled=false;alert(e.message)}};bar.append(btn)}
 }
 refreshUpdate();
@@ -632,7 +696,7 @@ async function refreshDevSummary(root){
   const line=document.createElement('span');line.textContent=`${d.kept.length} übernommen · ${d.rejected} verworfen · ${d.rolled_back.length} zurückgenommen`+(d.unpushed&&d.remote?` · ${d.unpushed} noch nicht hochgeladen`:'');box.append(line);
   if(!d.kept.length&&!d.rolled_back.length)return;
   const ul=document.createElement('ul');
-  for(const k of d.kept.slice(-5).reverse()){const li=document.createElement('li');li.append(k.summary+' ');const sm=document.createElement('small');
+  for(const k of d.kept.slice(-5).reverse()){const li=document.createElement('li');if(isNew('entwicklung',k.at))li.append(newDot());li.append(k.summary+' ');const sm=document.createElement('small');
     if(k.url){const a=document.createElement('a');a.href=k.url;a.target='_blank';a.rel='noopener';a.textContent=k.commit.slice(0,7);sm.append(a)}else sm.textContent=k.commit?k.commit.slice(0,7)+(d.remote?' (noch lokal)':''):'';li.append(sm);ul.append(li)}
   for(const r of d.rolled_back){const li=document.createElement('li');li.textContent='Zurückgenommen: '+(r.summary||'');ul.append(li)}
   box.append(ul);
@@ -663,7 +727,9 @@ function apply(id,d){
   if(d.side==='c'){swap(tree,d.tid,id);return}
   if(has(tree,id))tree=remove(tree,id);
   tree=insert(tree,d.tid,id,d.side)}
+function spin(){const m=document.getElementById('logo');m.classList.remove('go');void m.offsetWidth;m.classList.add('go')}
 function add(id){
+  spin();
   if(has(tree,id)){const t=ws.querySelector(`.tile[data-id="${id}"]`);t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),700);return}
   if(!tree)tree={t:'l',id};
   else{const ids=leaves(tree),tid=has(tree,foc)?foc:ids[ids.length-1],b=ws.querySelector(`.tile[data-id="${tid}"]`).getBoundingClientRect();
@@ -706,6 +772,10 @@ addEventListener('pointerup',()=>{
   if(!D)return;
   if(D.on){sup=true;setTimeout(()=>sup=false,60);D.g.remove();document.body.classList.remove('dragging');if(D.drop)apply(D.id,D.drop);render();save()}
   D=null});
+addEventListener('keydown',e=>{
+  if(!e.altKey||e.ctrlKey||e.metaKey||!/^Digit\d$/.test(e.code))return;
+  const id=Object.keys(KEY).find(k=>KEY[k]===+e.code.slice(5));
+  if(id){e.preventDefault();add(id)}});
 document.addEventListener('click',e=>{
   if(calClick(e))return;
   const n=e.target.closest('.nav');
@@ -713,9 +783,9 @@ document.addEventListener('click',e=>{
   const x=e.target.closest('.x');
   if(x){const id=x.closest('.tile').dataset.id;tree=remove(tree,id);render();save()}});
 
-document.getElementById('logo').innerHTML=ic('orbit');
-document.getElementById('nav').innerHTML=NAV.filter(n=>n[0]!=='einstellungen').map(n=>`<button class="nav" data-id="${n[0]}">${ic(n[2])}<span>${n[1]}</span></button>`).join('');
-document.getElementById('settings').innerHTML=ic('gear')+'<span>Einstellungen</span>';
+document.getElementById('nav').innerHTML=NAV.filter(n=>n[0]!=='einstellungen').map(n=>`<button class="nav" data-id="${n[0]}" title="Alt + ${KEY[n[0]]}">${ic(n[2])}<span>${n[1]}</span><kbd>${KEY[n[0]]}</kbd></button>`).join('');
+document.getElementById('settings').innerHTML=ic('gear')+'<span>Einstellungen</span><kbd>0</kbd>';
+document.getElementById('settings').title='Alt + 0';
 const h=new Date().getHours();
 document.getElementById('gr').textContent=(h<11?'Guten Morgen':h<18?'Guten Tag':'Guten Abend')+'.';
 document.getElementById('dt').textContent=new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
