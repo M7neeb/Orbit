@@ -1,5 +1,12 @@
-ORBIT 0.7.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.8.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.8.0
+- Neues Aussehen für alle Bereiche, hell und dunkel. Unter Einstellungen → Aussehen wählst du Hell, Dunkel oder „Wie Windows“.
+- Einstellungen gibt es jetzt einfach oder vollständig: „Einfach“ zeigt nur das Wichtigste, „Alle“ auch Zusatzmodell, Kontextfenster, GitHub und die Technik.
+- Tastenkürzel: Alt + 1 bis 7 öffnet die Bereiche, Alt + 0 die Einstellungen. Die Zahlen stehen in der Leiste links.
+- Neue Erinnerungen und übernommene Änderungen tragen einen Punkt, bis du sie gesehen hast.
+- „Bereiche zurücksetzen“ stellt die Startseite wieder her. Auf dem Handy rastet jeder Bereich beim Scrollen ein.
 
 NEU IN 0.7.0
 - Gedächtnis: ORBIT merkt sich aus euren Gesprächen, was wichtig bleibt (Termine, Pläne, Vorlieben, Menschen), und nutzt es später von selbst.

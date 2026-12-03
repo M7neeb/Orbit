@@ -1,0 +1,39 @@
+ORBIT 0.8.0 - ERSTE SCHRITTE (kurz)
+===================================
+
+Neu: ORBIT sieht anders aus, hell oder dunkel, und die Einstellungen gibt es einfach oder vollstaendig.
+
+A) Du hast schon die ORBIT-App (0.6 oder 0.7)
+ Oben im Dashboard steht "ORBIT 0.8.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
+ 1. Stop_ORBIT.bat ausfuehren, das ORBIT-Server-Fenster schliessen. Ollama laeuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.8.0" die Datei ORBIT_0.8.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschuetzt":
+    "Weitere Informationen" -> "Trotzdem ausfuehren".
+ 4. Als Zielordner deinen ORBIT-Ordner waehlen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher.
+
+C) Neuinstallation: Setup starten, einen leeren Ordner waehlen. Ollama und Git installiert das
+   Setup nicht; wer sie noch nicht hat: INSTALL-ORBIT.bat oder ollama.com und git-scm.com.
+
+TEST 1 - Hell und dunkel
+ Links unten "Einstellungen" -> Aussehen -> "Hell". Alles wird hell. Dann "Dunkel".
+ ORBIT schliessen und wieder starten: Die Wahl bleibt.
+
+TEST 2 - Einfach und Alle
+ Einstellungen -> Aussehen -> "Alle". Jetzt erscheinen Zusatzmodell, Kontextfenster und "Dein PC".
+ "Einfach" blendet sie wieder aus.
+
+TEST 3 - Tastenkuerzel
+ Alt + 6 druecken: Gedaechtnis geht auf. Alt + 1: Chat. Alt + 0: Einstellungen.
+
+TEST 4 - Alles noch da?
+ Im Chat fragen: Was weisst du ueber mich? Unter Gedaechtnis stehen deine Eintraege wie vorher.
+
+TEST 5 - Startseite zuruecksetzen
+ Ein paar Bereiche oeffnen, dann Einstellungen -> Aussehen -> "Bereiche zuruecksetzen".
+ Erwartet: nur Chat und Selbstentwicklung sind offen.
+
+Wenn etwas schiefgeht: Foto vom Fenster schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log
