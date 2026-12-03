@@ -70,6 +70,25 @@ class ControllerTests(unittest.TestCase):
             backups = list((root / "Backups_und_Versionen").rglob("ping.py"))
             self.assertEqual(len(backups), 1)
 
+    def test_accepted_when_paths_are_written_differently(self):
+        # Unter Windows kommen Pfade oft als Kurzname (RUNNER~1) an; hier simuliert mit "Anwendung/..".
+        with tempfile.TemporaryDirectory() as td:
+            root, app, db = make_project(td)
+            alias_root = root / "Anwendung" / ".."
+            async def model(messages, json_mode=False):
+                return json.dumps(GOOD_EXTENSION)
+            result = run(sd.run_self_development("r1", alias_root, alias_root / "Anwendung", db, model, 1))
+            self.assertEqual(result["status"], "restart_required", status(db))
+            self.assertTrue((app / "backend" / "extensions" / "ping.py").exists())
+
+    def test_database_connection_is_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            _, _, db = make_project(td)
+            with sd._db(db) as con:
+                con.execute("SELECT 1")
+            with self.assertRaises(sqlite3.ProgrammingError):
+                con.execute("SELECT 1")
+
     def test_model_http_error_pauses_immediately_without_burning_cycles(self):
         with tempfile.TemporaryDirectory() as td:
             root, app, db = make_project(td)

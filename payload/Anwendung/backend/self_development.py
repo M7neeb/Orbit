@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -69,10 +70,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+@contextmanager
 def _db(db_path: Path):
+    # "with sqlite3.connect()" schliesst die Verbindung nicht; unter Windows bleibt die Datei sonst gesperrt.
     con = sqlite3.connect(db_path, timeout=30)
     con.row_factory = sqlite3.Row
-    return con
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
 
 
 def _update_run(db_path: Path, run_id: str, **fields) -> None:
@@ -130,7 +137,7 @@ def _apply_changes(app_dir: Path, stage_root: Path, changes: list[dict]) -> list
     total = 0
     applied: list[tuple[Path, Path, str]] = []
     seen: set[str] = set()
-    project_root = app_dir.parent
+    project_root = app_dir.resolve().parent
     for change in changes:
         if not isinstance(change, dict):
             raise ValueError("Ungültiges Änderungsobjekt.")
@@ -286,6 +293,9 @@ def _parse_response(raw: str) -> dict:
 
 
 async def run_self_development(run_id: str, root: Path, app_dir: Path, db_path: Path, ask_model: Callable[..., Awaitable[str]], step_limit: int | None = None) -> dict:
+    # Einheitliche, aufgelöste Pfade: sonst passen Kurznamen (RUNNER~1) oder verknüpfte Ordner nicht
+    # zu den aufgelösten Zielpfaden und jede Änderung wird abgelehnt.
+    root, app_dir = root.resolve(), app_dir.resolve()
     cycle_no = 0
     steps_this_call = 0
     consecutive_errors = 0
