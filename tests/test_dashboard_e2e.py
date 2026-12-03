@@ -166,6 +166,8 @@ def test_update_bar_and_settings(orbit):
             page.locator(".nav[data-id='einstellungen']").first.click(force=True)
             page.wait_for_function("document.querySelector('#orbitVersionInfo')?.textContent.includes('verfügbar: 9.9.1')")
             assert page.is_checked("#orbitAutoUpdate")
+            # Must say what the app really does: fixes install only after 15 idle minutes.
+            assert "15 Minuten ruht" in page.inner_text("label:has(#orbitAutoUpdate)")
             page.uncheck("#orbitAutoUpdate")
             page.click("#orbitUpdateSave")
             page.wait_for_function("document.querySelector('#orbitUpdateInfo').textContent.includes('fragt')")
