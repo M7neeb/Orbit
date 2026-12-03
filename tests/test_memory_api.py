@@ -23,7 +23,9 @@ def server(orbit, data, **settings):
     proc = start(["backend.main:app", "--port", str(port)], orbit.root / "Anwendung", url + "/api/health", data / f"server-{port}.log",
                  {"ORBIT_DATA_ROOT": str(data), "ORBIT_CONFIG": str(config), "ORBIT_IDLE_FILE": str(data / "idle.json")})
     try:
-        yield lambda path, body=None, method=None: call(url + path, body, method)
+        api = lambda path, body=None, method=None: call(url + path, body, method)  # noqa: E731
+        api.url = url
+        yield api
     finally:
         proc.terminate()
         proc.wait(10)

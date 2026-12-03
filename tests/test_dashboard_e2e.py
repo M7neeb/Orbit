@@ -308,9 +308,9 @@ def test_look_settings_and_shortcuts(orbit):
         assert page.evaluate(theme) == "dark", "the choice survives a restart"
         assert page.evaluate("document.documentElement.dataset.mode") == "experte"
 
-        page.keyboard.press("Alt+6")
+        page.keyboard.press("Alt+8")
         page.wait_for_selector("#memList")
-        page.keyboard.press("Alt+6")
+        page.keyboard.press("Alt+8")
         assert page.locator(".tile[data-id=gedaechtnis]").count() == 1, "a second press does not open it twice"
 
         page.locator("#settings").click()

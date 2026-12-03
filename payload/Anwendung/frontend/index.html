@@ -153,6 +153,44 @@ input[type=checkbox]{accent-color:var(--cu);width:16px;height:16px;margin:0}
 .del{width:28px;height:28px;border:0;border-radius:var(--r);background:none;display:grid;place-items:center;color:var(--faint);opacity:0}.ap:hover .del,.del:focus-visible{opacity:1}.del:hover{background:var(--hover);color:var(--txt)}.del svg{width:14px;height:14px}
 @media(hover:none){.del{opacity:1}}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .add{margin:0;min-width:0}.form .w,.form .btn{grid-column:1/-1}
+.tb{container-type:inline-size}
+.cg b.k::after{content:'';position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--cu)}
+.cg b.e.k::after{background:var(--mute);margin-left:-5px;box-shadow:6px 0 0 var(--cu)}
+.cg b.s.k::after{background:var(--plate)}
+.add.quick{margin:14px 0 2px}
+.ap[data-ev]{cursor:pointer}.ap[data-ev]:hover{background:var(--hover)}
+.ap .time{min-width:64px}
+.pform{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.pform .add{margin:0;min-width:0}.pform .w{grid-column:1/-1}
+.pform label.mu{display:flex;align-items:center;gap:10px}.pform label select{flex:1}
+.prow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.prow .mu{flex:1;min-width:120px}
+.plan-bar{display:flex;gap:8px;margin-top:4px}.plan-bar select{flex:1;min-width:0}
+.plan-err{color:var(--err);margin:8px 0}
+.proj-info{margin:10px 0 0}
+.projects{margin-top:10px;padding:2px 14px 12px;border:1px solid var(--line);background:var(--well)}
+.projects .pform:first-child{border-top:0}
+.proj.archived input[name=name]{color:var(--faint);text-decoration:line-through}
+.projects>.mu{margin-top:8px;font-size:12px}
+li.task{align-items:flex-start}li.task .chk{margin-top:3px}
+li.task .t{flex:1;min-width:0;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+li.task .t:hover span{color:var(--cu-txt)}
+li.task.done .t span{text-decoration:line-through;color:var(--faint)}
+li.editing{display:block;padding:0}li.editing .pform{border-top:0}
+.meta{font:500 12px var(--mono);color:var(--mute)}.meta.late{color:var(--err)}
+.showdone{margin-top:16px}
+.notes{display:grid;grid-template-columns:minmax(180px,38%) 1fr;gap:18px;padding-top:4px;min-height:100%}
+.nl{min-width:0}.nl .prow{flex-wrap:nowrap}.nl .add{flex:1;min-width:0}
+.nlist{margin-top:10px}
+.nitem{display:block;width:100%;text-align:left;padding:9px 10px;border:0;border-top:1px solid var(--line);background:none;color:var(--txt);font:inherit;cursor:pointer}
+.nitem:hover{background:var(--hover)}.nitem.on{background:var(--cu-wash);box-shadow:inset 2px 0 0 var(--cu)}
+.nitem b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nitem small{font:500 12px var(--mono);color:var(--mute)}
+.ne{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ne .ntitle{font:600 19px var(--serif);border-color:transparent;background:none;padding-left:0}
+.ne .ntitle:focus{border-color:transparent;box-shadow:inset 0 -1px 0 var(--cu)}
+.ne textarea{flex:1;min-height:220px;resize:vertical;line-height:1.6}
+.ne .back{display:none;align-self:flex-start}
+@container (max-width:520px){
+.notes{grid-template-columns:1fr}.notes.open .nl{display:none}.notes:not(.open) .ne{display:none}.ne .back{display:inline-flex}}
 
 /* map */
 .tile[data-id=karte] .tb{position:relative;padding:0;overflow:hidden}
@@ -311,19 +349,19 @@ file:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
 manage:'<path d="M4 7h16M4 12h16M4 17h10"/>',
-x:'<path d="M6 6l12 12M18 6L6 18"/>'};
+x:'<path d="M6 6l12 12M18 6L6 18"/>',
+check:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.7 2.7L16 9.5"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24">${I[n]}</svg>`;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const NAV=[['sprechen','Chat','chat'],['kalender','Termine / Kalender','cal'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
+const NAV=[['sprechen','Chat','chat'],['kalender','Termine','cal'],['aufgaben','Aufgaben','check'],['notizen','Notizen','note'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
 const TT=Object.fromEntries(NAV.map(n=>[n[0],n]));
 // Alt + number opens a screen; the numbers are shown next to each menu entry.
 const KEY=Object.fromEntries(NAV.map((n,i)=>[n[0],n[0]==='einstellungen'?0:i+1]));
 const CARDS={
 karte:[['map','Interaktive Weltkarte','Zoomen, verschieben und entdecken.'],['pin','Standorte','Gespeicherte und aktuelle Orte.'],['route','Routenplanung','Wege und Reisezeiten berechnen.'],['info','Ortsinformationen','Details zu Orten und Umgebung.']],
 mail:[['inbox','Posteingang','Eingehende Nachrichten.'],['send','Gesendete Nachrichten','Alles, was du verschickt hast.'],['draft','Entwürfe','Angefangene E-Mails.'],['manage','E-Mail-Verwaltung','Ordner, Regeln und Konten.']],
-tools:[['calc','Rechner','Schnelle Berechnungen.'],['note','Notizen','Gedanken festhalten.'],['search','Websuche','Informationen abrufen.'],['cloud','Wetter','Aktuelle Wetterdaten.'],['file','Dateien','Dokumente finden.'],['clock','Timer','Timer und Stoppuhr.']]};
+tools:[['calc','Rechner','Schnelle Berechnungen.'],['search','Websuche','Informationen abrufen.'],['cloud','Wetter','Aktuelle Wetterdaten.'],['file','Dateien','Dokumente finden.'],['clock','Timer','Timer und Stoppuhr.']]};
 const cardsOf=id=>`<ul class="soon">${CARDS[id].map(c=>`<li>${ic(c[0])}<b>${c[1]}</b><small>bald</small><p>${c[2]}</p></li>`).join('')}</ul>`;
-const tasks=()=>store.get('orbit.tasks',[{t:'Projektidee skizzieren',d:false},{t:'E-Mails durchsehen',d:false},{t:'Backup prüfen',d:true}]);
 /* Widget-Inhalte: neue Widgets hier und in NAV ergänzen */
 const BODY={
 sprechen:()=>`<div class="orbit-chat" data-orbit-chat>
@@ -340,7 +378,6 @@ entwicklung:()=>`<div class="orbit-dev" data-orbit-dev>
   <div class="orbit-dev-log ex" id="devLog">Noch kein Entwicklungsdurchlauf.</div>
   <div class="orbit-dev-note">ORBIT arbeitet in seiner Werkstatt, einer Git-Kopie von sich selbst. Jede Änderung muss dort die Tests und eine Startprobe bestehen, bevor sie übernommen wird; startet ORBIT danach nicht, kommt die alte Fassung von selbst zurück. Wenn der PC ruht, arbeitet ORBIT allein und hört sofort auf, wenn du zurück bist.</div>
 </div>`,
-kalender:()=>`<div class="seg"><span class="on">Tag</span><span>Woche</span><span>Monat</span></div><h4>Nächste Termine</h4>${[['09:30','Team-Check-in','Videocall'],['13:00','Mittagspause','Auszeit'],['16:45','Projekt-Review','Raum 2']].map(e=>`<div class="ev"><span class="time">${e[0]}</span><div><b>${e[1]}</b><small>${e[2]}</small></div></div>`).join('')}<h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`,
 gedaechtnis:()=>`<div class="orbit-settings orbit-memory" data-orbit-memory>
 <section class="set"><p class="mu" id="memState">Wird geladen …</p>
 <div class="orbit-settings-row" id="memSetupRow" hidden><button class="btn pri" id="memSetup">Suche nach Bedeutung einrichten</button><span class="mu" id="memSetupInfo">Lädt einmal das Modell bge-m3 herunter (etwa 1,2 GB). Dann findet „Prüfung“ auch „Klausur“.</span></div>
@@ -368,6 +405,7 @@ einstellungen:()=>`<div class="orbit-settings">
 <section class="set"><h3>Lokales KI-Modell</h3><p class="mu">ORBIT verwendet immer nur ein Modell gleichzeitig. Wähle das Standardmodell aus den installierten Ollama-Modellen.</p><div class="orbit-settings-row"><select id="orbitModelSelect" class="add"><option>Modelle werden geladen …</option></select><button class="btn" id="orbitModelSave">Modell übernehmen</button></div><p id="orbitModelInfo" class="mu">Prüfe Ollama …</p><p class="mu ex">Wenn kein Modell angezeigt wird, installiere dein gewünschtes Modell zuerst lokal mit Ollama und öffne diese Seite erneut.</p></section>
 <section class="set ex"><h3>Zusatzmodell für schwere Aufgaben</h3><p class="mu">Ein größeres Modell für die Selbstentwicklung. ORBIT entlädt vorher das Standardmodell und wechselt danach zurück; der Wechsel dauert einige Sekunden.</p><div class="orbit-settings-row"><select id="orbitAdvSelect" class="add"><option value="">Kein Zusatzmodell</option></select><button class="btn" id="orbitAdvSave">Übernehmen</button></div><p id="orbitAdvInfo" class="mu"></p></section>
 <section class="set ex"><h3>Kontextfenster</h3><p class="mu">Wie viel Text das Modell auf einmal sieht. Mehr merkt sich mehr vom Gespräch, braucht aber mehr Grafikspeicher.</p><div class="orbit-settings-row"><select id="orbitCtxSelect" class="add"></select><button class="btn" id="orbitCtxSave">Übernehmen</button></div><p id="orbitCtxInfo" class="mu"></p></section>
+<section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
 <section class="set"><h3>Updates</h3><p class="mu" id="orbitVersionInfo">Version wird geprüft …</p><label class="orbit-check"><input type="checkbox" id="orbitUpdateCheck"> Nach Updates suchen (fragt GitHub alle 6 Stunden)</label><label class="orbit-check"><input type="checkbox" id="orbitAutoUpdate"> Kleine Fehlerbehebungen von selbst installieren, wenn der PC 15 Minuten ruht</label><div class="orbit-settings-row"><button class="btn" id="orbitUpdateSave">Übernehmen</button></div><p id="orbitUpdateInfo" class="mu"></p></section>
 <section class="set ex"><h3>Dein PC</h3><dl class="orbit-hw" id="orbitHw"><dt>Prüfe …</dt></dl></section></div>`};
@@ -377,30 +415,141 @@ const CITIES={Berlin:[52.52,13.405,'DE'],Hamburg:[53.551,9.994,'DE'],München:[4
 const COUNTRY={DE:['Deutschland',[5.9,47.3,15.1,55.1]],AT:['Österreich',[9.5,46.4,17.2,49.1]],CH:['Schweiz',[5.9,45.8,10.5,47.8]],NL:['Niederlande',[3.3,50.7,7.3,53.6]],FR:['Frankreich',[-5.2,42.3,8.3,51.1]],GB:['Vereinigtes Königreich',[-8,49.9,1.8,58.7]],ES:['Spanien',[-9.4,36,3.4,43.8]],IT:['Italien',[6.6,36.6,18.6,47.1]],US:['USA',[-125,24.5,-66.9,49.4]],JP:['Japan',[129.5,31,145.8,45.5]],AU:['Australien',[113,-39,154,-10.5]]};
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const dayOff=n=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d)};
-const appts=()=>store.get('orbit.appts.v1',[{id:1,t:'Team-Check-in',d:dayOff(0),h:'09:30',p:'Köln'},{id:2,t:'Projekt-Review',d:dayOff(1),h:'16:45',p:'Berlin'},{id:3,t:'Zahnarzt',d:dayOff(3),h:'11:00',p:'Düsseldorf'},{id:4,t:'Messe-Besuch',d:dayOff(6),h:'10:00',p:'München'}]);
 const fmtD=d=>new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'});
 const dl=d=>d===ymd(new Date())?'Heute':d===dayOff(1)?'Morgen':fmtD(d);
-let cM=new Date(),cS=null;
-BODY.kalender=()=>{
-  const y=cM.getFullYear(),m=cM.getMonth(),A=appts(),tod=ymd(new Date()),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
+/* Planner: tasks, projects, notes and appointments live in ORBIT's database, the chat fills them too. */
+let PLAN=null;
+const P={month:new Date(),day:null,filter:'all',editTask:null,editEvent:null,note:null,noteQuery:'',projects:false,showDone:false};
+const WD=['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+const esc=s=>orbitEscape(s);
+async function loadPlan(){try{PLAN=await orbitApi('/api/plan')}catch(e){PLAN=PLAN||{projects:[],tasks:[],events:[],notes:[]};PLAN.error=e.message}return PLAN}
+function planTiles(){if(!PLAN)return;for(const id of ['kalender','aufgaben','notizen']){const el=ws.querySelector(`.tile[data-id=${id}] [data-plan]`);if(el)DRAW[id](el)}}
+async function refreshPlan(){await loadPlan();planTiles();if(ws.querySelector('.map'))wireMap()}
+async function planCall(path,method,body){const r=await orbitApi(path,{method,body:body===undefined?undefined:JSON.stringify(body)});await refreshPlan();return r}
+function sayDate(d,h){
+  if(!d)return 'ohne Datum';
+  const diff=Math.round((new Date(d+'T12:00')-new Date(ymd(new Date())+'T12:00'))/864e5),x=new Date(d+'T12:00');
+  const w=diff===0?'heute':diff===1?'morgen':diff===2?'übermorgen':diff===-1?'gestern':diff>0&&diff<7?WD[x.getDay()]:x.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short',...(x.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})});
+  return w+(h?`, ${h}`:'')}
+const projectName=id=>(PLAN.projects.find(p=>p.id===id)||{}).name;
+const projectOptions=(sel,none='Kein Projekt')=>`<option value="">${none}</option>`+PLAN.projects.filter(p=>!p.archived_at||p.id===sel).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('');
+// Deleting needs a second click on the same button.
+function confirmClick(b,fn){if(b.dataset.sure){fn()}else{b.dataset.sure=1;const old=b.textContent;b.textContent='Wirklich löschen?';b.classList.add('warn');setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=old;b.classList.remove('warn')}},4000)}}
+function planError(el,e){let p=el.querySelector('.plan-err');if(!p){p=document.createElement('p');p.className='mu plan-err';el.prepend(p)}p.textContent=e.message}
+const LEADS=[['','Standard'],['0','Zur Startzeit'],['15','15 Minuten vorher'],['30','30 Minuten vorher'],['60','1 Stunde vorher'],['1440','1 Tag vorher']];
+
+function drawCalendar(el){
+  const y=P.month.getFullYear(),m=P.month.getMonth(),tod=ymd(new Date()),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
+  const E=PLAN.events,T=PLAN.tasks.filter(t=>!t.done_at&&t.due_date);
   let cells='<span></span>'.repeat(off);
-  for(let i=1;i<=n;i++){const ds=ymd(new Date(y,m,i));cells+=`<b data-day="${ds}" class="${ds===tod?'t ':''}${cS===ds?'s ':''}${A.some(a=>a.d===ds)?'e':''}">${i}</b>`}
-  const L=A.filter(a=>cS?a.d===cS:a.d>=tod).sort((a,b)=>(a.d+a.h).localeCompare(b.d+b.h));
+  for(let i=1;i<=n;i++){const ds=ymd(new Date(y,m,i));cells+=`<b data-day="${ds}" class="${ds===tod?'t ':''}${P.day===ds?'s ':''}${E.some(a=>a.date===ds)?'e ':''}${T.some(t=>t.due_date===ds)?'k':''}">${i}</b>`}
+  const L=E.filter(a=>P.day?a.date===P.day:a.date>=tod).slice(0,40);
   let last='',list='';
-  L.forEach(a=>{if(a.d!==last){last=a.d;list+=`<h4>${dl(a.d)}</h4>`}list+=`<div class="ap"><span class="time">${a.h}</span><div class="d"><b>${a.t}</b><small>${a.p?a.p+(CITIES[a.p]?', '+COUNTRY[CITIES[a.p][2]][0]:''):'Ohne Ort'}</small></div><button class="del" data-id="${a.id}" aria-label="Löschen">${ic('x')}</button></div>`});
-  return `<div class="cal-h"><button data-nav="-1">‹</button><span>${new Date(y,m,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</span><button data-nav="1">›</button></div><div class="cg">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(d=>`<i>${d}</i>`).join('')}${cells}</div>${list||`<p class="mu" style="margin-top:16px">${cS?'Keine Termine an diesem Tag.':'Keine kommenden Termine.'}</p>`}<h4>Neuer Termin</h4><div class="form"><input class="add f1 w" placeholder="Titel" maxlength="60"><input class="add f2" type="date" value="${cS||tod}"><input class="add f3" type="time" value="09:00"><input class="add f4 w" list="cl" placeholder="Ort (Stadt)" maxlength="40"><datalist id="cl">${Object.keys(CITIES).map(c=>`<option>${c}</option>`).join('')}</datalist><button class="btn addb">${ic('plus')}Termin hinzufügen</button></div><h4>Aufgaben</h4><ul class="list tl">${tasks().map((x,i)=>`<li class="${x.d?'done':''}"><input type="checkbox" class="chk" data-i="${i}" ${x.d?'checked':''}><span>${x.t}</span></li>`).join('')}</ul><input class="add ta" placeholder="Neue Aufgabe + Enter" maxlength="80">`};
-function calClick(e){
-  const t=e.target;let b;
-  if(b=t.closest('[data-nav]')){cM=new Date(cM.getFullYear(),cM.getMonth()+ +b.dataset.nav,1);render();return 1}
-  if(b=t.closest('[data-day]')){cS=cS===b.dataset.day?null:b.dataset.day;render();return 1}
-  if(b=t.closest('.del')){store.set('orbit.appts.v1',appts().filter(a=>a.id!==+b.dataset.id));render();return 1}
-  if(t.closest('.addb')){const f=ws.querySelector('.form'),g=q=>f.querySelector(q).value.trim().replace(/[<>&]/g,'');
-    if(!g('.f1')||!g('.f2'))return 1;const A=appts();A.push({id:Date.now(),t:g('.f1'),d:g('.f2'),h:g('.f3')||'09:00',p:g('.f4')});store.set('orbit.appts.v1',A);render();return 1}}
+  for(const a of L){
+    if(a.date!==last){last=a.date;list+=`<h4>${esc(sayDate(a.date))}</h4>`}
+    if(P.editEvent===a.id){list+=`<form class="pform" data-evform="${a.id}"><input class="add w" name="title" value="${esc(a.title)}" maxlength="200" aria-label="Titel"><input class="add" type="date" name="date" value="${a.date}" aria-label="Datum"><input class="add" type="time" name="time" value="${a.time||''}" aria-label="Uhrzeit"><input class="add w" name="place" list="cl" value="${esc(a.place)}" placeholder="Ort (Stadt)" maxlength="80" aria-label="Ort"><label class="mu w">Erinnerung <select class="add" name="lead">${LEADS.map(([v,t])=>`<option value="${v}" ${String(a.remind_before??'')===v?'selected':''}>${t}</option>`).join('')}</select></label><div class="w prow"><button class="btn pri">Speichern</button><button type="button" class="btn muted" data-evdel="${a.id}">Löschen</button><button type="button" class="btn muted" data-cancel>Abbrechen</button></div></form>`;continue}
+    list+=`<div class="ap" data-ev="${a.id}" tabindex="0" title="Bearbeiten"><span class="time">${a.time||'ganztags'}</span><div class="d"><b>${esc(a.title)}</b><small>${a.place?esc(a.place)+(CITIES[a.place]?', '+COUNTRY[CITIES[a.place][2]][0]:''):a.source==='chat'?'aus dem Chat':'ohne Ort'}</small></div></div>`}
+  const dayTasks=P.day?T.filter(t=>t.due_date===P.day):[];
+  el.innerHTML=`<div class="cal-h"><button data-nav="-1" aria-label="Voriger Monat">‹</button><span>${new Date(y,m,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</span><button data-nav="1" aria-label="Nächster Monat">›</button></div>
+<div class="cg">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(d=>`<i>${d}</i>`).join('')}${cells}</div>
+<input class="add quick" id="evQuick" maxlength="300" placeholder="${P.day?'Neuer Termin am '+esc(sayDate(P.day))+', z. B. Arzt 9 Uhr':'Neuer Termin, z. B. Kino Samstag 20 Uhr'}" aria-label="Neuer Termin">
+${list||`<p class="mu" style="margin-top:16px">${P.day?'Keine Termine an diesem Tag.':'Keine kommenden Termine. Im Chat geht es auch: „Termin am Freitag um 10 Uhr Zahnarzt“.'}</p>`}
+${dayTasks.length?`<h4>Aufgaben an diesem Tag</h4><ul class="list">${dayTasks.map(t=>`<li><span>${esc(t.title)}</span><small class="meta">${t.due_time||''}</small></li>`).join('')}</ul>`:''}
+<datalist id="cl">${Object.keys(CITIES).map(c=>`<option>${c}</option>`).join('')}</datalist>`;
+  el.onclick=e=>{const t=e.target;let b;
+    if(b=t.closest('[data-nav]')){P.month=new Date(y,m+ +b.dataset.nav,1);drawCalendar(el)}
+    else if(b=t.closest('[data-day]')){P.day=P.day===b.dataset.day?null:b.dataset.day;drawCalendar(el)}
+    else if(b=t.closest('[data-evdel]'))confirmClick(b,()=>planCall('/api/plan/events/'+b.dataset.evdel,'DELETE').then(()=>{P.editEvent=null;drawCalendar(el)}).catch(x=>planError(el,x)));
+    else if(t.closest('[data-cancel]')){P.editEvent=null;drawCalendar(el)}
+    else if(b=t.closest('[data-ev]')){P.editEvent=+b.dataset.ev;drawCalendar(el);el.querySelector('[data-evform] input')?.focus()}};
+  el.onkeydown=e=>{const b=e.target.closest('[data-ev]');if(b&&e.key==='Enter')b.click()};
+  el.onsubmit=async e=>{e.preventDefault();const f=e.target,v=k=>f.elements[k].value.trim();
+    if(!v('title')||!v('date'))return;
+    try{await planCall('/api/plan/events/'+f.dataset.evform,'PUT',{title:v('title'),date:v('date'),time:v('time')||null,place:v('place'),remind_before:v('lead')===''?null:+v('lead')});P.editEvent=null;planTiles()}catch(x){planError(el,x)}};
+  const q=el.querySelector('#evQuick');
+  q.onkeydown=async e=>{if(e.key!=='Enter'||!q.value.trim())return;q.disabled=true;
+    try{const r=await planCall('/api/plan/quick','POST',{kind:'event',text:q.value.trim(),default_date:P.day});P.month=new Date(r.date+'T12:00');P.day=r.date;planTiles()}catch(x){q.disabled=false;planError(el,x)}}}
+
+function taskGroups(list){
+  const tod=ymd(new Date()),tom=dayOff(1),week=dayOff(7-((new Date().getDay()+6)%7)-1);
+  const G=[['Überfällig',[]],['Heute',[]],['Morgen',[]],['Diese Woche',[]],['Später',[]],['Ohne Datum',[]]];
+  for(const t of list){const d=t.due_date;G[!d?5:d<tod?0:d===tod?1:d===tom?2:d<=week?3:4][1].push(t)}
+  return G.filter(g=>g[1].length)}
+function taskRow(t){
+  if(P.editTask===t.id)return `<li class="editing"><form class="pform" data-tform="${t.id}"><input class="add w" name="title" value="${esc(t.title)}" maxlength="200" aria-label="Titel"><input class="add" type="date" name="date" value="${t.due_date||''}" aria-label="Fällig am"><input class="add" type="time" name="time" value="${t.due_time||''}" aria-label="Uhrzeit"><select class="add w" name="project" aria-label="Projekt">${projectOptions(t.project_id)}</select><div class="w prow"><button class="btn pri">Speichern</button><button type="button" class="btn muted" data-tdel="${t.id}">Löschen</button><button type="button" class="btn muted" data-cancel>Abbrechen</button></div></form></li>`;
+  const late=t.due_date&&!t.done_at&&t.due_date<ymd(new Date());
+  const meta=[t.due_date?sayDate(t.due_date,t.due_time):'',P.filter==='all'&&t.project_id?projectName(t.project_id):'',t.remind_at&&!t.done_at?'Erinnerung '+sayDate(...t.remind_at.split('T')):''].filter(Boolean);
+  return `<li class="task${t.done_at?' done':''}"><input type="checkbox" class="chk" data-tdone="${t.id}" ${t.done_at?'checked':''} aria-label="Erledigt: ${esc(t.title)}"><div class="t" data-tedit="${t.id}" tabindex="0"><span>${esc(t.title)}</span>${meta.length?`<small class="meta${late?' late':''}">${esc(meta.join(' · '))}</small>`:''}</div></li>`}
+function drawTasks(el){
+  const f=P.filter,inFilter=t=>f==='all'||(f==='none'?!t.project_id:t.project_id===+f);
+  const open=PLAN.tasks.filter(t=>!t.done_at&&inFilter(t)),done=PLAN.tasks.filter(t=>t.done_at&&inFilter(t));
+  const proj=f!=='all'&&f!=='none'?PLAN.projects.find(p=>p.id===+f):null;
+  let body=taskGroups(open).map(([name,list])=>`<h4>${name}</h4><ul class="list">${list.map(taskRow).join('')}</ul>`).join('');
+  if(!open.length)body=`<p class="mu" style="margin-top:14px">${PLAN.tasks.length?'Alles erledigt.':'Noch keine Aufgaben. Schreib oben eine oder sag im Chat: „Neue Aufgabe: Referat bis Freitag“.'}</p>`;
+  if(done.length)body+=`<button class="btn muted showdone" data-showdone>${P.showDone?'Erledigte ausblenden':`Erledigt (${done.length})`}</button>${P.showDone?`<ul class="list">${done.map(taskRow).join('')}</ul>`:''}`;
+  el.innerHTML=`<div class="plan-bar"><select class="add" id="tkFilter" aria-label="Projekt wählen"><option value="all">Alle Aufgaben</option><option value="none" ${f==='none'?'selected':''}>Ohne Projekt</option>${PLAN.projects.filter(p=>!p.archived_at).map(p=>`<option value="${p.id}" ${String(p.id)===f?'selected':''}>${esc(p.name)} (${p.open_tasks})</option>`).join('')}</select><button class="btn muted" data-projects aria-expanded="${P.projects}">Projekte</button></div>
+${P.projects?drawProjects():''}
+${proj&&(proj.description||proj.due_date)?`<p class="mu proj-info">${proj.due_date?'Bis '+esc(sayDate(proj.due_date))+'. ':''}${esc(proj.description)}</p>`:''}
+<input class="add quick" id="tkQuick" maxlength="300" placeholder="Neue Aufgabe, z. B. Referat bis Freitag 15 Uhr" aria-label="Neue Aufgabe">${body}`;
+  el.querySelector('#tkFilter').onchange=e=>{P.filter=e.target.value;drawTasks(el)};
+  el.onchange=async e=>{const c=e.target.closest('[data-tdone]');if(!c)return;c.closest('li').classList.toggle('done',c.checked);
+    try{await planCall('/api/plan/tasks/'+c.dataset.tdone,'PUT',{done:c.checked})}catch(x){planError(el,x)}};
+  el.onclick=e=>{const t=e.target;let b;
+    if(t.closest('[data-projects]')){P.projects=!P.projects;drawTasks(el)}
+    else if(t.closest('[data-showdone]')){P.showDone=!P.showDone;drawTasks(el)}
+    else if(b=t.closest('[data-tdel]'))confirmClick(b,()=>planCall('/api/plan/tasks/'+b.dataset.tdel,'DELETE').then(()=>{P.editTask=null;drawTasks(el)}).catch(x=>planError(el,x)));
+    else if(t.closest('[data-cancel]')){P.editTask=null;drawTasks(el)}
+    else if(b=t.closest('[data-tedit]')){P.editTask=+b.dataset.tedit;drawTasks(el);el.querySelector('[data-tform] input')?.focus()}
+    else if(b=t.closest('[data-pdel]'))confirmClick(b,()=>planCall('/api/plan/projects/'+b.dataset.pdel,'DELETE').then(()=>{if(P.filter===b.dataset.pdel)P.filter='all';drawTasks(el)}).catch(x=>planError(el,x)));
+    else if(b=t.closest('[data-parch]'))planCall('/api/plan/projects/'+b.dataset.parch,'PUT',{archived:b.dataset.on!=='1'}).catch(x=>planError(el,x))};
+  el.onkeydown=e=>{const b=e.target.closest('[data-tedit]');if(b&&e.key==='Enter')b.click()};
+  el.onsubmit=async e=>{e.preventDefault();const fm=e.target,v=k=>fm.elements[k]?.value.trim();
+    try{
+      if(fm.dataset.tform){if(!v('title'))return;await planCall('/api/plan/tasks/'+fm.dataset.tform,'PUT',{title:v('title'),due_date:v('date')||null,due_time:v('time')||null,project_id:v('project')?+v('project'):null});P.editTask=null;planTiles()}
+      else if(fm.dataset.pform){await planCall('/api/plan/projects/'+fm.dataset.pform,'PUT',{name:v('name'),due_date:v('due')||null,description:v('desc')})}
+      else if(fm.dataset.pnew!==undefined){if(!v('name'))return;const p=await planCall('/api/plan/projects','POST',{name:v('name')});P.filter=String(p.id);planTiles()}
+    }catch(x){planError(el,x)}};
+  const q=el.querySelector('#tkQuick');
+  q.onkeydown=async e=>{if(e.key!=='Enter'||!q.value.trim())return;q.disabled=true;
+    try{await planCall('/api/plan/quick','POST',{kind:'task',text:q.value.trim(),project_id:/^\d+$/.test(P.filter)?+P.filter:null});el.querySelector('#tkQuick')?.focus()}catch(x){q.disabled=false;planError(el,x)}}}
+function drawProjects(){
+  const rows=PLAN.projects.map(p=>`<form class="pform proj${p.archived_at?' archived':''}" data-pform="${p.id}"><input class="add" name="name" value="${esc(p.name)}" maxlength="80" aria-label="Projektname"><input class="add" type="date" name="due" value="${p.due_date||''}" aria-label="Frist"><textarea class="add w" name="desc" rows="2" maxlength="5000" placeholder="Worum geht es?" aria-label="Beschreibung">${esc(p.description)}</textarea><div class="w prow"><span class="mu">${p.open_tasks} offen · ${p.notes} Notiz${p.notes===1?'':'en'}</span><button class="btn">Speichern</button><button type="button" class="btn muted" data-parch="${p.id}" data-on="${p.archived_at?1:0}">${p.archived_at?'Zurückholen':'Archivieren'}</button><button type="button" class="btn muted" data-pdel="${p.id}">Löschen</button></div></form>`).join('');
+  return `<div class="projects">${rows||'<p class="mu">Noch keine Projekte.</p>'}<form class="pform" data-pnew><input class="add w" name="name" maxlength="80" placeholder="Neues Projekt, z. B. Mathe oder Courseify" aria-label="Neues Projekt"></form><p class="mu">Löschen entfernt nur das Projekt; seine Aufgaben und Notizen bleiben.</p></div>`}
+
+let noteTimer=null,notePending=null;
+async function saveNote(){clearTimeout(noteTimer);const p=notePending;notePending=null;if(!p)return;
+  try{const r=await orbitApi('/api/plan/notes/'+p.id,{method:'PUT',body:JSON.stringify(p.body)});const i=PLAN.notes.findIndex(n=>n.id===r.id);if(i>=0)PLAN.notes[i]=r;p.status&&(p.status.textContent='Gespeichert')}catch(e){p.status&&(p.status.textContent='Nicht gespeichert: '+e.message)}}
+function drawNotes(el){
+  const q=P.noteQuery.toLowerCase(),N=PLAN.notes.filter(n=>!q||(n.title+' '+n.body).toLowerCase().includes(q));
+  const cur=PLAN.notes.find(n=>n.id===P.note);
+  const editing=cur&&el.querySelector(`.ne[data-note="${cur.id}"]`)&&el.contains(document.activeElement)&&document.activeElement.closest('.ne');
+  const list=`${N.map(n=>`<button class="nitem${n.id===P.note?' on':''}" data-note="${n.id}"><b>${esc(n.title||'Ohne Titel')}</b><small>${esc([new Date(n.updated_at).toLocaleDateString('de-DE',{day:'numeric',month:'short'}),projectName(n.project_id)].filter(Boolean).join(' · '))}</small></button>`).join('')||`<p class="mu">${PLAN.notes.length?'Nichts gefunden.':'Noch keine Notizen. Im Chat: „Notiz: …“.'}</p>`}`;
+  if(editing){el.querySelector('.nlist').innerHTML=list;return}
+  el.innerHTML=`<div class="notes${cur?' open':''}"><div class="nl"><div class="prow"><input class="add" type="search" id="noteSearch" value="${esc(P.noteQuery)}" placeholder="Notizen durchsuchen" aria-label="Notizen durchsuchen"><button class="btn" data-newnote>${ic('plus')}Neu</button></div><div class="nlist">${list}</div></div>
+<div class="ne" ${cur?`data-note="${cur.id}"`:''}>${cur?`<button class="btn muted back" data-back>← Alle Notizen</button><input class="add ntitle" id="noteTitle" value="${esc(cur.title)}" maxlength="200" placeholder="Titel" aria-label="Titel"><select class="add" id="noteProject" aria-label="Projekt">${projectOptions(cur.project_id)}</select><textarea class="add" id="noteBody" placeholder="Schreib los …" aria-label="Notiz">${esc(cur.body)}</textarea><div class="prow"><small class="mu" id="noteStatus">Wird beim Tippen gespeichert</small><button class="btn muted" data-notedel="${cur.id}">Löschen</button></div>`:'<p class="mu">Wähle links eine Notiz oder leg eine neue an.</p>'}</div></div>`;
+  const s=el.querySelector('#noteSearch');s.oninput=()=>{P.noteQuery=s.value;el.querySelector('.nlist').innerHTML='';drawNotesList(el)};
+  if(cur){const st=el.querySelector('#noteStatus'),queue=()=>{st.textContent='…';notePending={id:cur.id,status:st,body:{title:el.querySelector('#noteTitle').value,body:el.querySelector('#noteBody').value,project_id:el.querySelector('#noteProject').value?+el.querySelector('#noteProject').value:null}};clearTimeout(noteTimer);noteTimer=setTimeout(()=>saveNote().then(()=>drawNotesList(el)),600)};
+    el.querySelector('#noteTitle').oninput=queue;el.querySelector('#noteBody').oninput=queue;el.querySelector('#noteProject').onchange=queue}
+  el.onclick=async e=>{const t=e.target;let b;
+    if(b=t.closest('.nitem')){await saveNote();P.note=+b.dataset.note;drawNotes(el)}
+    else if(t.closest('[data-newnote]')){await saveNote();try{const n=await orbitApi('/api/plan/notes',{method:'POST',body:JSON.stringify({body:'',project_id:/^\d+$/.test(P.filter)?+P.filter:null})});P.note=n.id;await loadPlan();drawNotes(el);el.querySelector('#noteTitle')?.focus()}catch(x){planError(el,x)}}
+    else if(t.closest('[data-back]')){await saveNote();P.note=null;await refreshPlan()}
+    else if(b=t.closest('[data-notedel]'))confirmClick(b,async()=>{notePending=null;clearTimeout(noteTimer);try{await orbitApi('/api/plan/notes/'+b.dataset.notedel,{method:'DELETE'});P.note=null;await refreshPlan()}catch(x){planError(el,x)}})}}
+function drawNotesList(el){const box=el.querySelector('.nlist');if(!box)return;const keep=P.note;
+  const q=P.noteQuery.toLowerCase(),N=PLAN.notes.filter(n=>!q||(n.title+' '+n.body).toLowerCase().includes(q));
+  box.innerHTML=N.map(n=>`<button class="nitem${n.id===keep?' on':''}" data-note="${n.id}"><b>${esc(n.title||'Ohne Titel')}</b><small>${esc([new Date(n.updated_at).toLocaleDateString('de-DE',{day:'numeric',month:'short'}),projectName(n.project_id)].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class="mu">Nichts gefunden.</p>'}
+const DRAW={kalender:drawCalendar,aufgaben:drawTasks,notizen:drawNotes};
+const planBody=id=>()=>`<div class="plan" data-plan="${id}"><p class="mu">Wird geladen …</p></div>`;
+BODY.kalender=planBody('kalender');BODY.aufgaben=planBody('aufgaben');BODY.notizen=planBody('notizen');
+// Older versions kept appointments and tasks in the browser only: move them into the database once.
+async function importOldPlan(){
+  const keys=['orbit.appts.v1','orbit.tasks'];if(!keys.some(k=>localStorage.getItem(k)!==null))return;
+  try{await orbitApi('/api/plan/import',{method:'POST',body:JSON.stringify({events:store.get('orbit.appts.v1',[]),tasks:store.get('orbit.tasks',[])})});keys.forEach(k=>localStorage.removeItem(k))}catch(e){}}
 BODY.karte=()=>'<div class="map"></div>';
 function wireMap(){
   const host=ws.querySelector('.map');if(!host)return;
   const today=ymd(new Date()),G={};
-  appts().filter(a=>a.d>=today&&CITIES[a.p]).forEach(a=>(G[a.p]=G[a.p]||[]).push(a));
+  (PLAN?PLAN.events:[]).map(e=>({t:esc(e.title),d:e.date,h:e.time||'ganztags',p:e.place})).filter(a=>a.d>=today&&CITIES[a.p]).forEach(a=>(G[a.p]=G[a.p]||[]).push(a));
   const groups=Object.keys(G).map(n=>({n,ll:CITIES[n],list:G[n].sort((x,y)=>(x.d+x.h).localeCompare(y.d+y.h))}));
   host.innerHTML='<div class="mt"></div><svg class="gr"></svg><svg class="rt"></svg><div class="mks"><div class="sd" title="Start"></div></div><div class="tip" hidden></div><div class="offn">Offline-Ansicht – Kartenkacheln und Routen laden nur außerhalb der Vorschau</div><div class="zm"><button data-z="1">+</button><button data-z="-1">−</button><button data-z="0" title="Alle Termine">⌂</button></div><div class="attr">© OpenStreetMap</div><div class="hint">Tippe auf die Karte für Werkzeuge</div><div class="dock"></div>';
   const $=q=>host.querySelector(q),mt=$('.mt'),gr=$('.gr'),rt=$('.rt'),mks=$('.mks'),tip=$('.tip'),dock=$('.dock'),sd=$('.sd');
@@ -497,10 +646,8 @@ function wire(){
   wireDevelopment();
   wireSettings();
   wireMemory();
-  const tl=ws.querySelector('.tl'),ta=ws.querySelector('.ta');
-  if(tl){tl.onchange=e=>{const t=tasks();t[e.target.dataset.i].d=e.target.checked;store.set('orbit.tasks',t);e.target.closest('li').classList.toggle('done',e.target.checked)};
-    ta.onkeydown=e=>{if(e.key==='Enter'&&ta.value.trim()){const t=tasks();t.push({t:ta.value.trim().replace(/[<>&]/g,''),d:false});store.set('orbit.tasks',t);render()}}}}
-
+  if(PLAN)planTiles();
+}
 function orbitEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
 // New memories and kept changes carry a copper dot until their panel has been on screen once.
@@ -587,6 +734,7 @@ function wireLook(root){
 async function wireSettings(){
   const root=ws.querySelector('.tile[data-id=einstellungen] .orbit-settings');if(!root)return;
   wireLook(root);
+  wireReminderSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
     const d=await orbitApi('/api/models');
@@ -599,6 +747,12 @@ async function wireSettings(){
   }catch(e){select.innerHTML='<option value="">Ollama nicht erreichbar</option>';save.disabled=true;info.textContent=e.message}
   wireSystemSettings(root);
 }
+async function wireReminderSettings(root){
+  const on=root.querySelector('#remOn'),morning=root.querySelector('#remMorning'),lead=root.querySelector('#remLead'),btn=root.querySelector('#remSave'),info=root.querySelector('#remInfo');
+  const show=d=>{on.checked=d.enabled;morning.value=d.morning;lead.value=String(d.event_lead_min);if(lead.value!==String(d.event_lead_min)){lead.add(new Option(d.event_lead_min+' Minuten vorher',d.event_lead_min));lead.value=String(d.event_lead_min)}morning.disabled=lead.disabled=!d.enabled};
+  try{show(await orbitApi('/api/settings/reminders'))}catch(e){info.textContent=e.message;return}
+  on.onchange=()=>{morning.disabled=lead.disabled=!on.checked};
+  btn.onclick=async()=>{btn.disabled=true;try{show(await orbitApi('/api/settings/reminders',{method:'POST',body:JSON.stringify({enabled:on.checked,morning:morning.value||'08:00',event_lead_min:+lead.value})}));info.textContent='Gespeichert.'}catch(e){info.textContent='Nicht gespeichert: '+e.message}finally{btn.disabled=false}}}
 function orbitGb(bytes){return bytes?(bytes/1024**3).toFixed(1).replace('.',',')+' GB':'?'}
 async function wireSystemSettings(root){
   const adv=root.querySelector('#orbitAdvSelect'),advSave=root.querySelector('#orbitAdvSave'),advInfo=root.querySelector('#orbitAdvInfo');
@@ -682,7 +836,7 @@ async function wireOrbitChat(){
   const root=ws.querySelector('[data-orbit-chat]');if(!root)return;
   const log=root.querySelector('#orbitChatLog'),input=root.querySelector('#orbitChatInput'),send=root.querySelector('#orbitChatSend'),state=root.querySelector('#orbitChatState'),model=root.querySelector('#orbitChatModel');
   const submit=async()=>{const message=input.value.trim();if(!message||send.disabled)return;orbitBubble(log,'user',message);input.value='';send.disabled=true;send.textContent='…';state.textContent='ORBIT arbeitet …';
-    try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});orbitBubble(log,'assistant',d.response);model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
+    try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});orbitBubble(log,'assistant',d.response);if(d.plan)refreshPlan();model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
   // Wired before anything loads: a message typed while the history is still coming must not be lost.
   send.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
   try{const h=await orbitApi('/api/health');if(!send.disabled&&state.textContent!=='Bereit')state.textContent=h.ollama==='online'?'Lokal verbunden':'Ollama nicht erreichbar';model.textContent=h.default_model||'Noch kein Modell ausgewählt';
@@ -779,7 +933,6 @@ addEventListener('keydown',e=>{
   const id=Object.keys(KEY).find(k=>KEY[k]===+e.code.slice(5));
   if(id){e.preventDefault();add(id)}});
 document.addEventListener('click',e=>{
-  if(calClick(e))return;
   const n=e.target.closest('.nav');
   if(n){if(!sup)add(n.dataset.id);return}
   const x=e.target.closest('.x');
@@ -793,6 +946,7 @@ document.getElementById('gr').textContent=(h<11?'Guten Morgen':h<18?'Guten Tag':
 document.getElementById('dt').textContent=new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 if(tree&&!leaves(tree).every(i=>TT[i]&&BODY[i]))tree=null;
 render();
+importOldPlan().then(refreshPlan);
 setInterval(()=>{if(ws.querySelector('[data-orbit-dev]'))refreshDevStatus()},6000);
 </script>
 </body>
