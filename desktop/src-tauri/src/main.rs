@@ -3,6 +3,7 @@
 
 mod backend;
 mod tray;
+mod updater;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ const HIDDEN: &str = "--hidden";
 
 fn show_error(app: &tauri::AppHandle, text: &str) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.eval(&format!("window.orbitStartFailed({})", serde_json::to_string(text).unwrap_or_default()));
+        let _ = window.eval(format!("window.orbitStartFailed({})", serde_json::to_string(text).unwrap_or_default()));
     }
 }
 
@@ -45,6 +46,7 @@ fn main() {
         // Starting ORBIT a second time brings the running one to the front.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_window(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let hidden = std::env::args().any(|a| a == HIDDEN);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -61,6 +63,7 @@ fn main() {
             let install = app.path().resource_dir()?;
             let backend = Arc::new(Backend::new(Paths::find(&install)));
             app.manage(backend.clone());
+            updater::start(app.handle().clone());
 
             if backend::is_up() {
                 // Already running, e.g. still started from Start_ORBIT.bat: use that one.
