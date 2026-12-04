@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod browser;
 mod reminders;
 mod tray;
 mod updater;
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use backend::{Backend, Paths, PORT};
+use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
@@ -50,8 +52,17 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let hidden = std::env::args().any(|a| a == HIDDEN);
+            let handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("ORBIT")
+                // "Originalseite" and other links meant for a new tab go to the browser window, never into this one.
+                .on_new_window(move |url, _| {
+                    if let Some(url) = browser::target(&url) {
+                        let handle = handle.clone();
+                        std::thread::spawn(move || browser::open(&handle, url));
+                    }
+                    NewWindowResponse::Deny
+                })
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(380.0, 600.0)
                 .visible(!hidden)
@@ -95,8 +106,8 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps ORBIT in the tray; "Beenden" in the tray menu quits.
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            // Closing the main window keeps ORBIT in the tray; "Beenden" in the tray menu quits. The browser window really closes.
+            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
                 api.prevent_close();
                 let _ = window.hide();
             }
