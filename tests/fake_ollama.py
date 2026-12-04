@@ -19,7 +19,8 @@ from fastapi.responses import StreamingResponse
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "plan": None, "pc": None, "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
+         "facts": [], "plan": None, "pc": None, "web": None, "web_asks": 0, "searches": [], "search_status": 200,
+         "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
@@ -91,6 +92,9 @@ async def chat(body: dict):
         state["plan_asks"] += 1
         state["plan_messages"] = [m["content"] for m in body["messages"]]
         prefix, last = "", json.dumps(state["plan"] or {"aktion": "keine"})
+    elif body.get("format") == "json" and "ORBIT-Websuche" in system:
+        state["web_asks"] += 1
+        prefix, last = "", json.dumps(state["web"] or {"suche": False})
     elif body.get("format") == "json" and "PC-Aktion von ORBIT" in system:
         prefix, last = "", json.dumps(state["pc"] or {"action": "none"})
     elif body.get("format") == "json":
@@ -107,6 +111,49 @@ async def chat(body: dict):
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
+@app.get("/search")
+async def web_search(q: str):
+    """Stands in for DuckDuckGo."""
+    state["searches"].append(q)
+    if state["search_status"] != 200:
+        return Response(status_code=state["search_status"])
+    return state["search_results"]
+
+
+@app.get("/pages/{name}")
+async def web_page(name: str):
+    page = state["pages"].get(name)
+    if page is None:
+        return Response("nicht da", status_code=404)
+    if page.get("redirect"):
+        return Response(status_code=302, headers={"Location": page["redirect"]})
+    return Response(page.get("html", ""), status_code=page.get("status", 200), media_type="text/html")
+
+
+FORECAST = {"current": {"time": "2026-12-04T09:00", "temperature_2m": 5.4, "weather_code": 2},
+            "daily": {"time": [], "weather_code": [2, 61, 0, 3, 71, 95, 45], "temperature_2m_max": [8.2, 9.4, 6.0, 5.1, 1.2, 7.7, 4.0],
+                      "temperature_2m_min": [2.6, 4.1, -1.4, 0.2, -3.5, 3.0, 1.0], "precipitation_probability_max": [20, 80, 0, 10, 60, 90, 5],
+                      "precipitation_sum": [0.0, 6.2, 0.0, 0.0, 2.0, 12.5, 0.0]}}
+
+
+@app.get("/weather/v1/forecast")
+async def weather_forecast(latitude: float, longitude: float):
+    """Stands in for Open-Meteo; the days start today, whatever today is."""
+    import datetime as dt
+    state["weather_asks"].append([latitude, longitude])
+    today = dt.date.today()
+    data = json.loads(json.dumps(FORECAST))
+    data["daily"]["time"] = [(today + dt.timedelta(days=i)).isoformat() for i in range(7)]
+    return data
+
+
+@app.get("/geo/v1/search")
+async def geocode(name: str):
+    places = {"hamburg": ("Hamburg", 53.55, 9.99), "rom": ("Rom", 41.89, 12.48)}
+    found = places.get(name.lower())
+    return {"results": [{"name": found[0], "latitude": found[1], "longitude": found[2], "country": "Deutschland"}]} if found else {}
+
+
 @app.post("/test/state")
 async def set_state(body: dict):
     if "loaded" in body:
@@ -115,7 +162,7 @@ async def set_state(body: dict):
         state["vram_share"] = body["vram_share"]
     if "tg_update" in body:
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "push_status", "tg_token", "tg_status"):
+    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if body.get("reset"):
@@ -124,6 +171,10 @@ async def set_state(body: dict):
         state["dev_answer"], state["dev_delay"] = None, 0
         state["facts"], state["embed_missing"] = [], False
         state["plan"], state["plan_asks"], state["pc"] = None, 0, None
+        state["web"], state["web_asks"], state["search_status"] = None, 0, 200
+        state["searches"].clear()
+        state["search_results"], state["pages"] = [], {}
+        state["weather_asks"].clear()
         state["prompts"].clear()
         state["pulls"].clear()
         state["pushes"].clear()

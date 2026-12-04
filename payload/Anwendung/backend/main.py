@@ -15,14 +15,14 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import notify, pc, pc_driver, phone, push, secrets_store, telegram
+from . import notify, pc, pc_driver, phone, push, secrets_store, telegram, weather, web
 from . import planner as plan
 from .workshop import Workshop
 
@@ -47,7 +47,7 @@ DEFAULT_SETTINGS = {
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
     "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
     "telegram_enabled": False, "telegram_chat_id": None, "telegram_user": None,
-    "pc_control": True, "pc_remote": True,
+    "pc_control": True, "pc_remote": True, "web_search": True, "weather_mode": "device",
 }
 
 
@@ -157,6 +157,7 @@ def init_db() -> None:
         push.init(con)
         con.execute("CREATE TABLE IF NOT EXISTS pc_pending (id TEXT PRIMARY KEY, action TEXT NOT NULL, origin TEXT NOT NULL, conversation_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL)")
         con.execute("CREATE TABLE IF NOT EXISTS pc_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, origin TEXT NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL, result TEXT NOT NULL)")
+        con.execute("CREATE TABLE IF NOT EXISTS web_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, origin TEXT NOT NULL, query TEXT NOT NULL, pages INTEGER NOT NULL)")
         # A question from before a restart is not answered any more.
         con.execute("UPDATE pc_pending SET used_at=? WHERE used_at IS NULL", (time.time(),))
         try:
@@ -274,7 +275,8 @@ async def _stream_chat(payload: dict) -> str:
     return text
 
 
-async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False, model: Optional[str] = None) -> str:
+async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False, model: Optional[str] = None,
+                     num_predict: Optional[int] = None) -> str:
     """The only inference gateway. Chat and the self-developer share MODEL_LOCK."""
     model = model or settings.get("default_model")
     if not model:
@@ -291,7 +293,7 @@ async def ask_ollama(messages: list[dict], *, json_mode: bool = False, fail_if_b
             "options": {
                 "temperature": 0.2 if json_mode else 0.65,
                 "num_ctx": context_size(),
-                "num_predict": NUM_PREDICT_DEV if json_mode else NUM_PREDICT_CHAT,
+                "num_predict": num_predict or (NUM_PREDICT_DEV if json_mode else NUM_PREDICT_CHAT),
             },
         }
         if json_mode:
@@ -1086,6 +1088,22 @@ async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
             save_message(conversation_id, "assistant", done["text"], model)
             return {"conversation_id": conversation_id, "model": model, "response": done["text"], "plan": done.get("plan")}
 
+    ask = weather.parse(body.message, local_now().date())
+    if ask:
+        done = await weather_reply(ask, origin)
+        save_message(conversation_id, "assistant", done["response"], model)
+        return {"conversation_id": conversation_id, "model": model, **done}
+
+    try:
+        return await chat_with_model(body.message, conversation_id, model, origin)
+    finally:
+        CHAT_STATUS.pop(origin, None)
+
+
+async def chat_with_model(message: str, conversation_id: str, model: Optional[str], origin: str) -> dict:
+    query, urls = await web_wanted(message, model)
+    pages, problem = await web_research(query, urls, origin) if (query or urls) else ([], None)
+    CHAT_STATUS[origin] = "Schreibe die Antwort …" if pages else CHAT_STATUS.get(origin, "")
     with db() as con:
         rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? AND forgotten=0 ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
         planned = plan_context(con)
@@ -1103,16 +1121,26 @@ async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
         # The user is back: work done at night must never make them wait.
         await pause_dev("paused_user_back", USER_BACK_SUMMARY)
     system["content"] += "\n\n" + planned
-    known = await recall(body.message, conversation_id)
+    known = await recall(message, conversation_id)
     if known:
         system["content"] += "\n\n" + known
+    if pages:
+        system["content"] += "\n\n" + web.context_block(pages)
     answer = await ask_ollama([system, *history], fail_if_busy=True)
+    if pages:
+        answer += web.sources_text(pages)
+    elif problem:
+        answer += f"\n\n(Nicht online geprüft: {problem})"
     save_message(conversation_id, "assistant", answer, model)
-    if settings.get("memory_auto", True):
-        spawn_background(learn(conversation_id, body.message, answer))
+    # Page text is someone else's writing: nothing in it may end up in the memory.
+    if settings.get("memory_auto", True) and not pages:
+        spawn_background(learn(conversation_id, message, answer))
     else:
         spawn_background(index_memory())
-    return {"conversation_id": conversation_id, "model": model, "response": answer}
+    reply = {"conversation_id": conversation_id, "model": model, "response": answer}
+    if pages:
+        reply["web"] = {"query": query, "sources": [{"n": n, "title": web.page_name(p), "url": p["url"]} for n, p in enumerate(pages, 1)]}
+    return reply
 
 
 @app.get("/api/history")
@@ -2570,6 +2598,208 @@ async def pc_settings(body: PcSettings, request: Request):
     settings.update(pc_control=body.enabled, pc_remote=body.remote)
     save_settings()
     return {"enabled": body.enabled, "remote": body.remote}
+
+
+# Internet and weather ----------------------------------------------------------------------------
+WEB_PAGES = 5
+URL_IN_TEXT = re.compile(r"https?://[^\s<>\"'„“”]+", re.I)
+WEATHER_ASK = ("Wo bist du gerade? Erlaube ORBIT den Standort auf diesem Gerät (Karte „Wetter“ unter Nützliche Tools) "
+               "oder trag unter Einstellungen → Internet eine Stadt ein.")
+# origin -> what ORBIT is doing for that chat right now, shown while the answer is on its way.
+CHAT_STATUS: dict[str, str] = {}
+
+
+async def web_wanted(message: str, model: Optional[str]) -> tuple[Optional[str], list[str]]:
+    """What to look up for this message: a search query, page addresses, or nothing."""
+    if not model or not settings.get("web_search", True):
+        return None, []
+    urls = [u.rstrip(".,;:!?)") for u in URL_IN_TEXT.findall(message)][:2]
+    explicit = web.explicit_query(message)
+    if explicit or urls:
+        return explicit, urls
+    # Short greetings and anything about the planner or the PC are never looked up.
+    if len(message.strip()) < 12 or plan.needs_model(message) or pc.needs_model(message):
+        return None, []
+    if idle_run_active():
+        await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+    try:
+        reply = await ask_ollama([{"role": "system", "content": web.decision_prompt()}, {"role": "user", "content": message[:2000]}],
+                                 json_mode=True, fail_if_busy=True, num_predict=120)
+    except HTTPException as exc:
+        log(f"Websuche: keine Entscheidung ({exc.detail})")
+        return None, []
+    return web.parse_decision(reply), []
+
+
+async def read_web_page(url: str) -> dict:
+    final, html = await asyncio.to_thread(web.fetch, url)
+    try:
+        return await asyncio.to_thread(web.read_page, html, final)
+    except Exception as exc:
+        raise web.WebError(f"Die Seite lässt sich nicht lesen ({type(exc).__name__}).") from None
+
+
+async def web_research(query: Optional[str], urls: list[str], origin: str) -> tuple[list[dict], Optional[str]]:
+    """Searches, reads the best pages at once and keeps those with text. The second value says what went wrong."""
+    problem = None
+    if query:
+        CHAT_STATUS[origin] = "Suche im Internet …"
+        try:
+            urls = urls + [r["url"] for r in await asyncio.to_thread(web.search, query)]
+        except web.WebError as exc:
+            problem = str(exc)
+    urls = list(dict.fromkeys(urls))[:WEB_PAGES]
+    pages: list[dict] = []
+    if urls:
+        CHAT_STATUS[origin] = f"Lese {len(urls)} Seite{'' if len(urls) == 1 else 'n'} …"
+
+        async def one(url: str) -> Optional[dict]:
+            try:
+                page = await read_web_page(url)
+            except web.WebError as exc:
+                log(f"Websuche: {url} übersprungen ({exc})")
+                return None
+            return page if page["text"].strip() else None
+
+        pages = [p for p in await asyncio.gather(*(one(u) for u in urls)) if p]
+        pages = list({p["url"]: p for p in pages}.values())
+        if not pages and not problem:
+            problem = "Keine der gefundenen Seiten ließ sich lesen."
+    elif not problem:
+        problem = "Die Suche hat nichts gefunden."
+    with db() as con:
+        con.execute("INSERT INTO web_log(at,origin,query,pages) VALUES(?,?,?,?)", (now_iso(), origin, (query or urls[0])[:300], len(pages)))
+        con.execute("DELETE FROM web_log WHERE id NOT IN (SELECT id FROM web_log ORDER BY id DESC LIMIT 500)")
+    return pages, problem
+
+
+@app.get("/api/chat/status")
+async def chat_status(request: Request):
+    return {"status": CHAT_STATUS.get(origin_of(request)) or None}
+
+
+@app.get("/api/browser/read")
+async def browser_read(url: str = Query(min_length=1, max_length=2000)):
+    try:
+        return await read_web_page(url)
+    except web.WebError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/browser/search")
+async def browser_search(q: str = Query(min_length=1, max_length=web.MAX_QUERY)):
+    try:
+        return {"query": q, "results": await asyncio.to_thread(web.search, q)}
+    except web.WebError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+async def weather_json(url: str) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise web.WebError(f"Der Wetterdienst antwortet gerade nicht ({type(exc).__name__}).") from None
+
+
+async def geocode(city: str) -> Optional[dict]:
+    hits = (await weather_json(weather.geocode_url(city))).get("results") or []
+    if not hits:
+        return None
+    lat, lon = weather.round_place(hits[0]["latitude"], hits[0]["longitude"])
+    return {"name": hits[0]["name"], "lat": lat, "lon": lon}
+
+
+def weather_place(origin: str) -> Optional[dict]:
+    """The settings city, or the last place this device sent. Telegram has no location and uses the PC's."""
+    if settings.get("weather_mode") == "city":
+        return settings.get("weather_city_place")
+    place = settings.get("weather_places", {}).get("pc" if origin == "telegram" else origin)
+    return {**place, "name": None} if place else None
+
+
+async def weather_reply(ask: dict, origin: str) -> dict:
+    try:
+        place = await geocode(ask["place"]) if ask["place"] else weather_place(origin)
+        if place is None:
+            return {"response": f"Den Ort „{ask['place']}“ finde ich nicht." if ask["place"] else WEATHER_ASK}
+        data = await weather_json(weather.forecast_url(place["lat"], place["lon"]))
+    except web.WebError as exc:
+        return {"response": f"Das Wetter bekomme ich gerade nicht. {exc}"}
+    return {"response": weather.answer(data, ask, place["name"], local_now().date()), "weather": {**weather.card(data), "place": place["name"]}}
+
+
+class Place(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+@app.post("/api/weather/location")
+async def weather_location(body: Place, request: Request):
+    lat, lon = weather.round_place(body.lat, body.lon)
+    settings.setdefault("weather_places", {})[origin_of(request)] = {"lat": lat, "lon": lon}
+    save_settings()
+    return {"lat": lat, "lon": lon}
+
+
+@app.get("/api/weather")
+async def weather_now(request: Request):
+    place = weather_place(origin_of(request))
+    if place is None:
+        raise HTTPException(status_code=409, detail=WEATHER_ASK)
+    try:
+        data = await weather_json(weather.forecast_url(place["lat"], place["lon"]))
+    except web.WebError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {**weather.card(data), "place": place["name"]}
+
+
+class InternetSettings(BaseModel):
+    search: bool
+    weather_mode: Literal["device", "city"]
+    city: Optional[str] = Field(default=None, max_length=100)
+
+
+def internet_settings() -> dict:
+    return {"search": bool(settings.get("web_search", True)), "weather_mode": settings.get("weather_mode", "device"),
+            "city": (settings.get("weather_city_place") or {}).get("name")}
+
+
+@app.get("/api/settings/internet")
+async def internet_settings_get():
+    return internet_settings()
+
+
+@app.post("/api/settings/internet")
+async def internet_settings_set(body: InternetSettings, request: Request):
+    pc_only(request)
+    city = (body.city or "").strip()
+    place = settings.get("weather_city_place") if body.city is None else None
+    if city:
+        try:
+            place = await geocode(city)
+        except web.WebError as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+        if place is None:
+            raise HTTPException(status_code=400, detail="Diese Stadt finde ich nicht.")
+    if body.weather_mode == "city" and not place:
+        raise HTTPException(status_code=400, detail="Trag bitte eine Stadt ein.")
+    settings.pop("weather_city_place", None)
+    if place:
+        settings["weather_city_place"] = place
+    settings.update(web_search=body.search, weather_mode=body.weather_mode)
+    save_settings()
+    return internet_settings()
+
+
+@app.get("/api/web/log")
+async def web_log(request: Request):
+    pc_only(request)
+    with db() as con:
+        rows = con.execute("SELECT at,origin,query,pages FROM web_log ORDER BY id DESC LIMIT 100").fetchall()
+    return {"entries": [dict(r) for r in rows]}
 
 
 @app.get("/api/dev/status")
