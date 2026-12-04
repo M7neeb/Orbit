@@ -129,9 +129,19 @@ def test_skills_on_the_pc(orbit, tmp_path, world):
 def test_untis_setup_and_termine(orbit, tmp_path, world):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = pc_page(pw, api)
+        # Hold the first status answers back: the buttons must work before the data is in.
+        held = []
+        page.route("**/api/untis", lambda route: held.append(route))
+        page.route("**/api/skills", lambda route: held.append(route))
         box = open_skills(page)
         addon = box.locator(".sk-addon")
         addon.get_by_role("button", name="Einrichten").click()
+        box.get_by_role("button", name="Neuer Skill").click()
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/untis")
+        page.unroute("**/api/skills")
+        box.locator("#skNew #skNewName").wait_for()
         addon.get_by_text("Verbindet sich mit dem WebUntis-Server deiner Schule.").wait_for()
         addon.locator("#untisQr").fill("kein QR-Code")
         addon.get_by_role("button", name="Verbinden").click()

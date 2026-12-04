@@ -80,12 +80,7 @@ jobs:
           assert len(got) == 3, got; print('ok')"
       - name: Bundled Python reads skills and runs a skill script on its own
         working-directory: desktop/runtime/python
-        run: >
-          ./python.exe -c "import subprocess, sys, yaml;
-          meta = yaml.safe_load('name: pdf\ndescription: Test\nmetadata:\n  orbit-scripts: \"yes\"\n');
-          assert meta['metadata']['orbit-scripts'] == 'yes', meta;
-          out = subprocess.run([sys.executable, '-I', '-S', '-c', 'import sys; print(len(sys.path) > 0)'], capture_output=True, text=True, timeout=60);
-          assert out.returncode == 0 and out.stdout.strip() == 'True', out; print('ok')"
+        run: ./python.exe ../../../tools/check_runtime_skills.py
       - name: Build the signed setup
         working-directory: desktop
         env:

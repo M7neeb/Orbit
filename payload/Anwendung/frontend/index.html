@@ -1141,11 +1141,12 @@ async function wireUntisSettings(root){
   const show=d=>{
     state.className='';state.textContent=d.set_up?`${d.who||d.user} · ${d.school}`+(d.last_at?` · zuletzt ${stamp(d.last_at)}`:''):plain;
     if(d.problem){state.className='r-failed';state.textContent=d.problem}
-    on.hidden=!d.set_up;form.hidden=true;open.hidden=ON_PHONE||d.set_up;open.textContent='Einrichten';
+    // A form the owner already opened stays open while the status arrives.
+    on.hidden=!d.set_up;if(d.set_up)form.hidden=true;open.hidden=ON_PHONE||d.set_up||!form.hidden;
     const many=(d.children||[]).length>1;child.hidden=$('untisChildLabel').hidden=!many;child.disabled=ON_PHONE;
     if(many)child.replaceChildren(...d.children.map(c=>Object.assign(document.createElement('option'),{value:c.id,textContent:c.name,selected:c.id===d.child||(d.child==null&&c.name===d.who)})))};
   const load=async()=>{try{show(await orbitApi('/api/untis'))}catch(e){state.textContent=e.message}};
-  await load();
+  load();
   $('untisFetch').onclick=async e=>{const b=e.currentTarget;b.disabled=true;info.textContent='Frage WebUntis …';
     try{const d=await orbitApi('/api/untis/refresh',{method:'POST',body:'{}'});show(d);info.textContent=d.problem?'':'Abgerufen.';refreshPlan()}catch(err){info.textContent=err.message}finally{b.disabled=false}};
   if(ON_PHONE)return;
@@ -1228,7 +1229,7 @@ async function wireSkillSettings(root){
         if(ok){note.textContent='Gespeichert.';refresh()}else{sc.checked=!!s.perms.scripts;hosts.value=s.extra.hosts.join(', ')}}};
     const refresh=async()=>{try{const n=await orbitApi('/api/skills/'+encodeURIComponent(name));s.perms=n.perms;s.extra=n.extra;hosts.value=n.extra.hosts.join(', ');rights.replaceChildren(...skConsentList(n.consent).children)}catch{}load()};
     sc.onchange=change;save.onclick=change}
-  await load();
+  load();
   if(ON_PHONE)return;
   const local=$('skLocal');
   $('skLocalGo').onclick=async()=>{only(local);local.replaceChildren(mlEl('p','mu','Suche in den Ordnern von Claude und Codex …'));let d;
