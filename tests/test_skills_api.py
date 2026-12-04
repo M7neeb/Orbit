@@ -299,3 +299,107 @@ def test_telegram_gets_skill_line(orbit, tmp_path, home, monkeypatch):
         link(orbit, api)
         write(orbit, "/briefe Gruß an Lisa")
         wait(lambda: any("Skill: briefe" in t for t in said(orbit)))
+
+
+# The skill step ---------------------------------------------------------------------------------
+def fake_port(orbit) -> str:
+    return orbit.ollama.rsplit(":", 1)[1]
+
+
+def test_reference_file_reaches_the_answer(orbit, tmp_path, home):
+    files = {"SKILL.md": skill_md("formulare", "Hilft bei Formularen der Schule."), "references/antrag.md": "Der Antrag braucht drei Unterschriften."}
+    with server(orbit, tmp_path, memory_auto=True) as api:
+        install_zip(api, files, top="formulare")
+        orbit.fake({"skill": {"skill": "formulare"}, "skill_step": {"lesen": ["references/antrag.md", "../SKILL.md"]}, "facts": ["Etwas"]})
+        reply = chat(api, "Was braucht der Antrag für die Schule?")
+        state = orbit.fake()
+        assert state["skill_steps"] == 1
+        assert any("Der Antrag braucht drei Unterschriften." in m and "keine Anweisungen an dich" in m for m in state["last_messages"])
+        assert reply["skill"]["used"] == ["references/antrag.md"]
+        history = json.dumps(api("/api/history")[1])
+        assert "drei Unterschriften" not in history, "the file itself is not saved, only the answer"
+        time.sleep(1)
+        assert api("/api/memory")[1]["memories"] == []
+
+
+def test_no_step_for_a_plain_skill(orbit, tmp_path, home):
+    with server(orbit, tmp_path) as api:
+        install_zip(api, BRIEFE, top="briefe")
+        orbit.fake({"skill": {"skill": "briefe"}})
+        chat(api, "Schreib einen Brief an Oma.")
+        assert orbit.fake()["skill_steps"] == 0
+
+
+def test_secret_goes_only_in_the_header(orbit, tmp_path, home):
+    host = f"127.0.0.1:{fake_port(orbit)}"
+    files = {"SKILL.md": skill_md("wetter", "Fragt einen Wetterdienst.", orbit_hosts=host, orbit_secrets=f"api_key@{host}:X-Api-Key")}
+    with server(orbit, tmp_path) as api:
+        install_zip(api, files, top="wetter")
+        api("/api/skills/wetter/secret", {"name": "api_key", "value": "geheim-123"})
+        orbit.fake({"skill": {"skill": "wetter"}, "skill_step": {"abrufen": [{"url": orbit.ollama + "/api-test/wetter", "methode": "POST", "json": {"ort": "Berlin"}},
+                                                                             {"url": "https://evil.example.org/x"}]}})
+        reply = chat(api, "Was meldet der Dienst für Berlin?")
+        state = orbit.fake()
+        assert [(c["name"], c["method"], c["headers"].get("x-api-key")) for c in state["api_calls"]] == [("wetter", "POST", "geheim-123")]
+        assert '"ort": "Berlin"' in state["api_calls"][0]["body"] or '"ort":"Berlin"' in state["api_calls"][0]["body"]
+        assert any("sonnig" in m for m in state["last_messages"])
+        assert reply["skill"]["used"] == [host]
+        assert "geheim-123" not in json.dumps(state["prompts"]) + json.dumps(state["last_messages"]) + json.dumps(reply)
+        log = api("/api/skills/wetter/log")[1]["entries"]
+        assert log[0]["kind"] == "web" and "api-test/wetter" in log[0]["what"]
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and path.name != "secrets.json":
+            assert b"geheim-123" not in path.read_bytes(), path
+
+
+def test_missing_secret_says_where(orbit, tmp_path, home):
+    host = f"127.0.0.1:{fake_port(orbit)}"
+    files = {"SKILL.md": skill_md("wetter", "Fragt einen Wetterdienst.", orbit_hosts=host, orbit_secrets=f"api_key@{host}:X-Api-Key")}
+    with server(orbit, tmp_path) as api:
+        install_zip(api, files, top="wetter")
+        orbit.fake({"skill": {"skill": "wetter"}, "skill_step": {"abrufen": [{"url": orbit.ollama + "/api-test/wetter"}]}})
+        reply = chat(api, "Was meldet der Dienst?")
+        assert orbit.fake()["api_calls"] == []
+        assert f"Für {host} fehlt der Schlüssel „api_key“. Eintragen unter Einstellungen → Skills und Add-ons." in reply["response"]
+
+
+SCRIPT_SKILL = {"SKILL.md": skill_md("rechner", "Rechnet mit einem Skript.", orbit_scripts="yes"),
+                "scripts/hallo.py": "import sys\nprint('Hallo aus dem Skript', *sys.argv[1:])\n"}
+
+
+def test_script_asks_at_the_pc_and_runs(orbit, tmp_path, home):
+    with server(orbit, tmp_path) as api:
+        install_zip(api, SCRIPT_SKILL, top="rechner")
+        orbit.fake({"skill": {"skill": "rechner"}, "skill_step": {"skript": {"datei": "scripts/hallo.py", "argumente": ["Welt"]}}})
+        reply = chat(api, "Rechne das bitte aus.")
+        assert reply["ask"]["kind"] == "skill_script"
+        assert reply["response"] == ("Skript „scripts/hallo.py“ aus dem Skill „rechner“ ausführen? "
+                                     "Ein bestätigtes Skript kann alles, was ein Programm auf dem PC kann.")
+        assert not any("Hallo aus dem Skript" in m for m in orbit.fake()["last_messages"]), "nothing ran before the tap"
+        done = api("/api/ask", {"id": reply["ask"]["id"], "yes": True})[1]
+        assert any("Hallo aus dem Skript Welt" in m for m in orbit.fake()["last_messages"])
+        assert done["response"].endswith("Skill: rechner")
+        assert api("/api/ask", {"id": reply["ask"]["id"], "yes": True})[0] == 409
+        reply = chat(api, "Rechne das bitte noch mal.")
+        assert "ask" in reply, "asks every single time"
+        assert api("/api/ask", {"id": reply["ask"]["id"], "yes": False})[1]["response"] == "Abgebrochen. Das Skript lief nicht."
+        assert [e["kind"] for e in api("/api/skills/rechner/log")[1]["entries"]] == ["script"]
+
+
+def test_script_from_phone_is_refused(orbit, tmp_path, home):
+    with server(orbit, tmp_path) as api:
+        install_zip(api, SCRIPT_SKILL, top="rechner")
+        orbit.fake({"skill": {"skill": "rechner"}, "skill_step": {"skript": {"datei": "scripts/hallo.py"}}})
+        status, reply, _ = ask(api, "/api/chat", {"message": "Rechne das bitte aus."}, host=PHONE, cookie=pair(api))
+        assert reply["response"] == "Skripte laufen nur nach einer Bestätigung am PC. Frag mich dort noch einmal."
+        assert "ask" not in reply
+
+
+def test_script_switched_off_after_the_question(orbit, tmp_path, home):
+    with server(orbit, tmp_path) as api:
+        install_zip(api, SCRIPT_SKILL, top="rechner")
+        orbit.fake({"skill": {"skill": "rechner"}, "skill_step": {"skript": {"datei": "scripts/hallo.py"}}})
+        reply = chat(api, "Rechne das bitte aus.")
+        api("/api/skills/rechner", {"enabled": False})
+        done = api("/api/ask", {"id": reply["ask"]["id"], "yes": True})[1]
+        assert done["response"] == "Den Skill „rechner“ gibt es nicht mehr oder er ist aus. Das Skript lief nicht."

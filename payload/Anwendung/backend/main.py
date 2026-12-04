@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 import uuid
 from contextlib import contextmanager
@@ -174,6 +175,8 @@ def init_db() -> None:
                     "conversation_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL, outcome TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS skills (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, "
                     "extra TEXT NOT NULL DEFAULT '{}', consented TEXT NOT NULL, installed_at TEXT NOT NULL)")
+        con.execute("CREATE TABLE IF NOT EXISTS skill_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, skill TEXT NOT NULL, "
+                    "kind TEXT NOT NULL, what TEXT NOT NULL, result TEXT NOT NULL)")
         # A question from before a restart is not answered any more.
         con.execute("UPDATE pc_pending SET used_at=? WHERE used_at IS NULL", (time.time(),))
         con.execute("UPDATE asks SET used_at=?, outcome='closed' WHERE used_at IS NULL", (time.time(),))
@@ -1147,6 +1150,10 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
     """text: what the model should answer when it differs from the saved message (a skill named in front)."""
     if skill is None and text is None:
         skill = await skill_for(message, model)
+    material = await skill_material(skill, text or message, model, origin, conversation_id) if skill else None
+    if material and material.get("reply"):
+        save_message(conversation_id, "assistant", material["reply"]["response"], model)
+        return {"conversation_id": conversation_id, "model": model, **material["reply"]}
     query, urls = (None, []) if skill else await web_wanted(message, model)
     pages, problem = await web_research(query, urls, origin) if (query or urls) else ([], None)
     CHAT_STATUS[origin] = "Schreibe die Antwort …" if pages else CHAT_STATUS.get(origin, "")
@@ -1176,7 +1183,11 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
         system["content"] += "\n\n" + web.context_block(pages)
     if skill:
         system["content"] += "\n\n" + skills.skill_block(skill)
+        if material["parts"]:
+            system["content"] += "\n\n" + skills.material_block(material["parts"])
     answer = await ask_ollama([system, *history], fail_if_busy=True)
+    if material and material["notes"]:
+        answer += "\n\n" + "\n".join(material["notes"])
     if pages:
         answer += web.sources_text(pages)
     elif problem:
@@ -1191,7 +1202,7 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
         spawn_background(index_memory())
     reply = {"conversation_id": conversation_id, "model": model, "response": answer}
     if skill:
-        reply["skill"] = {"name": skill["name"], "used": []}
+        reply["skill"] = {"name": skill["name"], "used": material["used"]}
     if pages:
         reply["web"] = {"query": query, "sources": [{"n": n, "title": web.page_name(p), "url": p["url"]} for n, p in enumerate(pages, 1)]}
     return reply
@@ -3260,6 +3271,8 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
 async def ask_other(kind: str, payload: dict, yes: bool) -> dict:
     if kind == "calendar_delete":
         return await delete_outside_event(payload, yes)
+    if kind == "skill_script":
+        return await skill_script_answer(payload, yes)
     raise HTTPException(status_code=410, detail=ASK_EXPIRED)
 
 
@@ -3775,6 +3788,109 @@ async def skill_for(message: str, model: Optional[str]) -> Optional[dict]:
         return None
     name = skills.parse_choice(reply, [s["name"] for s in candidates])
     return next((s for s in candidates if s["name"] == name), None)
+
+
+SKILL_SCRIPT_PC = "Skripte laufen nur nach einer Bestätigung am PC. Frag mich dort noch einmal."
+
+
+def skill_log(skill: str, kind: str, what: str, result: str) -> None:
+    with db() as con:
+        con.execute("INSERT INTO skill_log(at,skill,kind,what,result) VALUES(?,?,?,?,?)", (now_iso(), skill, kind, what[:500], result[:200]))
+        con.execute("DELETE FROM skill_log WHERE id NOT IN (SELECT id FROM skill_log ORDER BY id DESC LIMIT 500)")
+
+
+def skill_fetch(skill: dict, call: dict) -> tuple[Optional[tuple[str, str]], Optional[str], str]:
+    """One web request for a skill, in a thread: (material or None, a note for the answer or None, the host)."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(call["url"])
+    host = f"{parts.hostname}:{parts.port}" if parts.port else parts.hostname
+    headers = {}
+    for secret in skill["perms"]["secrets"]:
+        if secret["host"] == host:
+            value = secrets_store.get(skill_secret(skill["name"], secret["name"]))
+            if not value:
+                return None, f"(Für {host} fehlt der Schlüssel „{secret['name']}“. Eintragen unter Einstellungen → Skills und Add-ons.)", host
+            headers[secret["header"]] = value
+    what = f"{call['method']} {call['url']}"
+    try:
+        status, text = web.request(call["url"], call["method"], headers, call["json"], skills.MAX_OUTPUT)
+    except web.WebError as exc:
+        skill_log(skill["name"], "web", what, str(exc))
+        return None, f"({host}: {exc})", host
+    skill_log(skill["name"], "web", what, f"HTTP {status}")
+    return (f"Antwort von {call['url']} (HTTP {status})", text[:skills.MAX_OUTPUT]), None, host
+
+
+async def skill_material(skill: dict, message: str, model: Optional[str], origin: str, conversation_id: str) -> dict:
+    """The one step before a skill answer: its files, its web requests, or a script (which only asks)."""
+    out = {"parts": [], "used": [], "notes": [], "reply": None}
+    if not model or not (skill["files"] or skill["perms"]["hosts"] or (skill["perms"]["scripts"] and skill["scripts"])):
+        return out
+    try:
+        answer = await ask_ollama([{"role": "system", "content": skills.step_prompt(skill)}, {"role": "user", "content": message[:2000]}],
+                                  json_mode=True, fail_if_busy=True, num_predict=400)
+    except HTTPException as exc:
+        log(f"Skill {skill['name']}: kein Schritt ({exc.detail})")
+        return out
+    step = skills.parse_step(answer, skill)
+    if step["script"]:
+        if origin != "pc":
+            out["reply"] = {"response": SKILL_SCRIPT_PC}
+            return out
+        payload = {"skill": skill["name"], "file": step["script"]["file"], "args": step["script"]["args"], "message": message}
+        text = (f"Skript „{payload['file']}“ aus dem Skill „{skill['name']}“ ausführen? "
+                "Ein bestätigtes Skript kann alles, was ein Programm auf dem PC kann.")
+        ask_id = new_ask("skill_script", payload, origin, conversation_id)
+        out["reply"] = {"response": text, "ask": {"id": ask_id, "kind": "skill_script", "text": text}}
+        return out
+    for rel in step["read"]:
+        path = skills.safe_ref(skill["folder"], rel)
+        if path:
+            out["parts"].append((f"Datei {rel}", path.read_text(encoding="utf-8")))
+            out["used"].append(rel)
+    for call in step["fetch"]:
+        CHAT_STATUS[origin] = "Frage eine Website …"
+        part, note, host = await asyncio.to_thread(skill_fetch, skill, call)
+        if part:
+            out["parts"].append(part)
+            if host not in out["used"]:
+                out["used"].append(host)
+        if note and note not in out["notes"]:
+            out["notes"].append(note)
+    return out
+
+
+async def skill_script_answer(payload: dict, yes: bool) -> dict:
+    if not yes:
+        return {"response": "Abgebrochen. Das Skript lief nicht."}
+    skill = next((s for s in await asyncio.to_thread(enabled_skills) if s["name"] == payload["skill"]), None)
+    if skill is None or not skill["perms"]["scripts"] or payload["file"] not in skill["scripts"]:
+        return {"response": f"Den Skill „{payload['skill']}“ gibt es nicht mehr oder er ist aus. Das Skript lief nicht."}
+    try:
+        cmd = skills.script_command(sys.executable, skill["folder"], payload["file"], payload["args"])
+    except skills.SkillError as exc:
+        return {"response": f"{exc} Das Skript lief nicht."}
+    secrets = {}
+    for secret in skill["perms"]["secrets"]:
+        value = await asyncio.to_thread(secrets_store.get, skill_secret(skill["name"], secret["name"]))
+        if value:
+            secrets[secret["name"]] = value
+    output = await asyncio.to_thread(skills.run_script, cmd, skill["folder"], skills.script_env(secrets))
+    for value in secrets.values():
+        output = output.replace(value, "•••")
+    skill_log(skill["name"], "script", " ".join([payload["file"], *payload["args"]]), "abgebrochen" if "Sekunden abgebrochen" in output else "fertig")
+    system = ("Du bist ORBIT, ein lokaler persönlicher KI-Assistent. Antworte auf Deutsch, klar und praktisch.\n\n"
+              + skills.skill_block(skill) + "\n\n" + skills.material_block([(f"Ausgabe von {payload['file']}", output)]))
+    answer = await ask_ollama([{"role": "system", "content": system}, {"role": "user", "content": payload["message"]}], fail_if_busy=True)
+    return {"response": f"{answer}\n\n{skills.USED_LINE}{skill['name']}", "skill": {"name": skill["name"], "used": [payload["file"]]}}
+
+
+@app.get("/api/skills/{name}/log")
+async def skills_log(name: str, request: Request):
+    pc_only(request)
+    with db() as con:
+        rows = con.execute("SELECT at,kind,what,result FROM skill_log WHERE skill=? ORDER BY id DESC LIMIT 100", (name,)).fetchall()
+    return {"entries": [dict(r) for r in rows]}
 
 
 def builtin_addons() -> list[dict]:
