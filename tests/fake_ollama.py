@@ -22,7 +22,8 @@ state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answe
          "facts": [], "plan": None, "pc": None, "web": None, "web_asks": 0, "searches": [], "search_status": 200,
          "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
-         "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": []}
+         "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": [],
+         "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": []}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -265,7 +266,7 @@ async def set_state(body: dict):
         state["vram_share"] = body["vram_share"]
     if "tg_update" in body:
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
-    for key in ("mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
+    for key in ("github_zips", "skill", "skill_step", "mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if "caldav" in body:
@@ -295,7 +296,28 @@ async def set_state(body: dict):
         state["tg_token"], state["tg_status"] = None, 200
         state["tg_updates"].clear()
         state["tg_calls"].clear()
+        state["github_zips"], state["skill"], state["skill_asks"] = {}, None, 0
+        state["skill_step"], state["skill_steps"] = None, 0
+        state["api_calls"].clear()
     return state
+
+
+@app.get("/github/repos/{owner}/{repo}/zipball/{ref:path}")
+@app.get("/github/repos/{owner}/{repo}/zipball")
+async def github_zipball(owner: str, repo: str, ref: str = ""):
+    """Stands in for GitHub's download of a repository as a zip."""
+    found = state["github_zips"].get(f"{owner}/{repo}")
+    if found is None:
+        return Response("Not Found", status_code=404)
+    return Response(base64.b64decode(found), media_type="application/zip")
+
+
+@app.api_route("/api-test/{name}", methods=["GET", "POST"])
+async def api_test(name: str, request: Request):
+    """A web service a skill may call; it keeps what it was sent so a test can look at the headers."""
+    body = (await request.body()).decode() or None
+    state["api_calls"].append({"name": name, "method": request.method, "headers": dict(request.headers), "body": body})
+    return {"name": name, "wetter": "sonnig", "got": body}
 
 
 @app.get("/test/state")

@@ -146,7 +146,7 @@ def read_skill(folder: Path) -> dict:
     if not isinstance(description, str) or not description.strip():
         raise SkillError("Die Beschreibung fehlt.")
     return {"name": name, "description": re.sub(r"\s+", " ", description).strip()[:1024], "instructions": body,
-            "perms": parse_perms(data.get("metadata")), "files": files, "scripts": scripts, "size": size}
+            "perms": parse_perms(data.get("metadata")), "files": files, "scripts": scripts, "size": size, "count": count}
 
 
 def safe_ref(folder: Path, rel: str) -> Optional[Path]:

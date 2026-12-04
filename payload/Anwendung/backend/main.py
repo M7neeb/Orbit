@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import time
 import uuid
@@ -22,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import calendars, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, telegram, weather, web
+from . import calendars, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web
 from . import planner as plan
 from .workshop import Workshop
 
@@ -170,6 +172,8 @@ def init_db() -> None:
                     "text TEXT, count INTEGER, shown_at TEXT, snooze_until TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, origin TEXT NOT NULL, "
                     "conversation_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL, outcome TEXT)")
+        con.execute("CREATE TABLE IF NOT EXISTS skills (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, "
+                    "extra TEXT NOT NULL DEFAULT '{}', consented TEXT NOT NULL, installed_at TEXT NOT NULL)")
         # A question from before a restart is not answered any more.
         con.execute("UPDATE pc_pending SET used_at=? WHERE used_at IS NULL", (time.time(),))
         con.execute("UPDATE asks SET used_at=?, outcome='closed' WHERE used_at IS NULL", (time.time(),))
@@ -3586,6 +3590,309 @@ async def calendar_google_remove(n: int, request: Request):
 @app.post("/api/calendars/refresh")
 async def calendar_refresh():
     return await calendar_sync()
+
+
+# Skills -------------------------------------------------------------------------------------------
+SKILLS_DIR = ROOT / "Skills"
+STAGING_KEEP_S = 3600
+STAGING_ID = re.compile(r"^[0-9a-f]{16}$")
+GITHUB_API = os.environ.get("ORBIT_GITHUB_API", "https://api.github.com").rstrip("/")
+SKILL_GONE = "Diesen Skill gibt es nicht."
+
+
+def skill_secret(skill: str, secret: str) -> str:
+    return f"ORBIT-skill-{skill}-{secret}"
+
+
+def skill_rows() -> dict:
+    with db() as con:
+        return {r["name"]: dict(r) for r in con.execute("SELECT * FROM skills")}
+
+
+def installed_skills() -> list[dict]:
+    """Every skill folder ORBIT has, with what the owner allowed. A folder nobody confirmed is listed, never used."""
+    rows = skill_rows()
+    out = []
+    if not SKILLS_DIR.is_dir():
+        return out
+    for folder in sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        row = rows.get(folder.name)
+        try:
+            found = skills.read_skill(folder)
+            if found["name"] != folder.name:
+                raise skills.SkillError("Der Name in der SKILL.md passt nicht zum Ordner.")
+        except (skills.SkillError, OSError) as exc:
+            out.append({"name": folder.name, "broken": str(exc), "folder": folder, "enabled": False, "confirmed": False,
+                        "source": row["source"] if row else "Ordner"})
+            continue
+        extra = json.loads(row["extra"]) if row else {}
+        perms = skills.merge_perms(found["perms"], extra)
+        confirmed = bool(row) and not skills.grew(json.loads(row["consented"]), perms)
+        out.append({**found, "folder": folder, "perms": perms, "extra": extra, "enabled": bool(row and row["enabled"]),
+                    "confirmed": confirmed, "source": row["source"] if row else "Ordner", "broken": None})
+    return out
+
+
+def enabled_skills() -> list[dict]:
+    return [s for s in installed_skills() if not s["broken"] and s["enabled"] and s["confirmed"]]
+
+
+def find_skill(name: str) -> dict:
+    found = next((s for s in installed_skills() if s["name"] == name), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail=SKILL_GONE)
+    return found
+
+
+def skill_public(skill: dict, full: bool = False) -> dict:
+    if skill.get("broken"):
+        return {k: skill[k] for k in ("name", "broken", "enabled", "confirmed", "source")}
+    secrets = [s["name"] for s in skill["perms"]["secrets"] if secrets_store.get(skill_secret(skill["name"], s["name"]))]
+    out = {"name": skill["name"], "description": skill["description"], "enabled": skill["enabled"], "confirmed": skill["confirmed"],
+           "source": skill["source"], "perms": skill["perms"], "consent": skills.consent_lines(skill["perms"]), "broken": None,
+           "files": skill["count"], "secrets_set": secrets}
+    if full:
+        out.update(instructions=skill["instructions"], file_list=skill["files"], scripts=skill["scripts"])
+    return out
+
+
+def staging_dir() -> Path:
+    path = SKILLS_DIR / ".staging"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def staging_clean() -> None:
+    limit = time.time() - STAGING_KEEP_S
+    for path in staging_dir().iterdir():
+        try:
+            if path.stat().st_mtime < limit:
+                shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink()
+        except OSError:
+            pass
+
+
+def staging_folder(staging_id: str) -> Path:
+    folder = staging_dir() / staging_id / "skill"
+    if not STAGING_ID.match(staging_id or "") or not folder.is_dir():
+        raise HTTPException(status_code=410, detail="Diese Vorschau ist abgelaufen. Wähl den Skill bitte noch einmal.")
+    return folder
+
+
+class SkillPreview(BaseModel):
+    kind: Literal["local", "file", "github"]
+    path: Optional[str] = Field(default=None, max_length=2000)
+    data: Optional[str] = Field(default=None, max_length=40_000_000)
+    url: Optional[str] = Field(default=None, max_length=2000)
+
+
+def skill_unpack(body: SkillPreview, dest: Path) -> tuple[Path, str]:
+    """Puts the skill into the empty staging folder dest; returns it and where it came from."""
+    if body.kind == "local":
+        found = next((f for f in skills.find_local(orbit_home()) if f["path"] == body.path), None)
+        if found is None:
+            raise skills.SkillError("Diesen Skill finde ich auf dem PC nicht mehr.")
+        skills.read_skill(Path(found["path"]))
+        shutil.copytree(found["path"], dest, symlinks=True, dirs_exist_ok=True)
+        return dest, found["app"]
+    if body.kind == "file":
+        try:
+            data = base64.b64decode(body.data or "", validate=True)
+        except (ValueError, TypeError):
+            raise skills.SkillError("Die Datei ist kaputt angekommen.") from None
+        return skills.unpack_zip(data, dest), "Datei"
+    owner, repo, ref, path = skills.parse_github(body.url or "")
+    url = f"{GITHUB_API}/repos/{owner}/{repo}/zipball" + (f"/{ref}" if ref else "")
+    try:
+        data = web.download(url, skills.MAX_FOLDER + 5_000_000)
+    except web.WebError as exc:
+        if "HTTP 404" in str(exc):
+            raise skills.SkillError("Diesen Ordner gibt es auf GitHub nicht, oder er ist privat.") from None
+        raise skills.SkillError(f"GitHub: {exc}") from None
+    return skills.unpack_zip(data, dest, inside=path or "/"), f"github.com/{owner}/{repo}"
+
+
+def orbit_home() -> Path:
+    # Only for the tests, whose Claude and Codex folders live in a temporary home.
+    return Path(os.environ.get("ORBIT_HOME") or Path.home())
+
+
+@app.get("/api/skills")
+async def skills_list():
+    found = await asyncio.to_thread(installed_skills)
+    return {"skills": [skill_public(s) for s in found], "builtin": builtin_addons()}
+
+
+def builtin_addons() -> list[dict]:
+    return []
+
+
+@app.get("/api/skills/local")
+async def skills_local(request: Request):
+    pc_only(request)
+    return {"found": await asyncio.to_thread(skills.find_local, orbit_home())}
+
+
+@app.post("/api/skills/preview")
+async def skills_preview(body: SkillPreview, request: Request):
+    pc_only(request)
+    staging_clean()
+    staging_id = uuid.uuid4().hex[:16]
+    dest = staging_dir() / staging_id / "skill"
+    dest.mkdir(parents=True)
+    try:
+        folder, source = await asyncio.to_thread(skill_unpack, body, dest)
+        found = await asyncio.to_thread(skills.read_skill, folder)
+    except (skills.SkillError, OSError) as exc:
+        shutil.rmtree(dest.parent, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, skills.SkillError) else "Der Skill lässt sich nicht lesen.") from None
+    (dest.parent / "source.txt").write_text(source, encoding="utf-8")
+    old = next((s for s in installed_skills() if s["name"] == found["name"] and not s.get("broken")), None)
+    perms = skills.merge_perms(found["perms"], old["extra"] if old else {})
+    grew = old is None or skills.grew(old["perms"] if old["confirmed"] else skills.NO_RIGHTS, perms)
+    return {"staging": staging_id, "name": found["name"], "description": found["description"], "source": source,
+            "consent": skills.consent_lines(perms), "files": found["count"], "update": old is not None, "grew": grew and old is not None}
+
+
+class SkillInstall(BaseModel):
+    staging: str = Field(max_length=64)
+
+
+def skill_install(staging_id: str) -> str:
+    folder = staging_folder(staging_id)
+    found = skills.read_skill(folder)
+    name = found["name"]
+    source = (folder.parent / "source.txt").read_text(encoding="utf-8") if (folder.parent / "source.txt").exists() else "Datei"
+    target = SKILLS_DIR / name
+    old = folder.parent / "old"
+    if target.exists():
+        target.rename(old)
+    shutil.move(str(folder), str(target))
+    shutil.rmtree(folder.parent, ignore_errors=True)
+    with db() as con:
+        row = con.execute("SELECT extra FROM skills WHERE name=?", (name,)).fetchone()
+        extra = json.loads(row["extra"]) if row else {}
+        perms = skills.merge_perms(found["perms"], extra)
+        con.execute("INSERT INTO skills(name,enabled,source,extra,consented,installed_at) VALUES(?,1,?,?,?,?) "
+                    "ON CONFLICT(name) DO UPDATE SET source=excluded.source, consented=excluded.consented, installed_at=excluded.installed_at",
+                    (name, source, json.dumps(extra), json.dumps(perms), now_iso()))
+    log(f"Skill installiert: {name} ({source})")
+    return name
+
+
+@app.post("/api/skills/install")
+async def skills_install(body: SkillInstall, request: Request):
+    pc_only(request)
+    try:
+        name = await asyncio.to_thread(skill_install, body.staging)
+    except skills.SkillError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return skill_public(find_skill(name), full=True)
+
+
+class NewSkill(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(min_length=1, max_length=1024)
+    instructions: str = Field(min_length=1, max_length=skills.MAX_SKILL_MD - 2000)
+    hosts: list[str] = Field(default_factory=list, max_length=20)
+
+
+def clean_hosts(hosts: list[str]) -> list[str]:
+    return list(dict.fromkeys(h.strip().lower() for h in hosts if skills.HOST.match(h.strip().lower())))
+
+
+@app.post("/api/skills/new")
+async def skills_new(body: NewSkill, request: Request):
+    pc_only(request)
+    name = body.name.strip()
+    if not skills.NAME.match(name):
+        raise HTTPException(status_code=400, detail="Der Name: nur kleine Buchstaben, Ziffern und Bindestriche, ohne Leerzeichen.")
+    if (SKILLS_DIR / name).exists():
+        raise HTTPException(status_code=409, detail="Diesen Namen gibt es schon.")
+    SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+    folder = skills.write_skill(SKILLS_DIR, name, re.sub(r"\s+", " ", body.description).strip(), body.instructions, clean_hosts(body.hosts))
+    perms = skills.read_skill(folder)["perms"]
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO skills(name,enabled,source,extra,consented,installed_at) VALUES(?,1,'eigen','{}',?,?)",
+                    (name, json.dumps(perms), now_iso()))
+    return skill_public(find_skill(name), full=True)
+
+
+@app.get("/api/skills/{name}")
+async def skills_get(name: str):
+    return skill_public(find_skill(name), full=True)
+
+
+class SkillChange(BaseModel):
+    enabled: Optional[bool] = None
+    hosts: Optional[list[str]] = Field(default=None, max_length=20)
+    scripts: Optional[bool] = None
+    confirm: bool = False
+
+
+@app.post("/api/skills/{name}")
+async def skills_change(name: str, body: SkillChange, request: Request):
+    pc_only(request)
+    skill = find_skill(name)
+    if skill.get("broken"):
+        raise HTTPException(status_code=400, detail=skill["broken"])
+    extra = dict(skill["extra"])
+    if body.hosts is not None:
+        extra["hosts"] = clean_hosts(body.hosts)
+    if body.scripts is not None:
+        extra["scripts"] = body.scripts
+    file_perms = skills.read_skill(skill["folder"])["perms"]
+    perms = skills.merge_perms(file_perms, extra)
+    with db() as con:
+        row = con.execute("SELECT * FROM skills WHERE name=?", (name,)).fetchone()
+        consented = json.loads(row["consented"]) if row else skills.NO_RIGHTS
+        if skills.grew(consented, perms):
+            if not body.confirm:
+                raise HTTPException(status_code=409, detail={"consent": skills.consent_lines(perms)})
+            consented = perms
+        enabled = body.enabled if body.enabled is not None else (bool(row["enabled"]) if row else True)
+        con.execute("INSERT INTO skills(name,enabled,source,extra,consented,installed_at) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled, extra=excluded.extra, consented=excluded.consented",
+                    (name, int(enabled), row["source"] if row else "Ordner", json.dumps(extra), json.dumps(consented), now_iso()))
+    return skill_public(find_skill(name), full=True)
+
+
+class SkillSecret(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    value: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/skills/{name}/secret")
+async def skills_secret(name: str, body: SkillSecret, request: Request):
+    pc_only(request)
+    skill = find_skill(name)
+    if skill.get("broken") or body.name not in {s["name"] for s in skill["perms"]["secrets"]}:
+        raise HTTPException(status_code=400, detail="Diesen Schlüssel nutzt der Skill nicht.")
+    await asyncio.to_thread(secrets_store.set, skill_secret(name, body.name), body.value.strip())
+    return skill_public(find_skill(name))
+
+
+@app.delete("/api/skills/{name}")
+async def skills_remove(name: str, request: Request):
+    pc_only(request)
+    skill = find_skill(name)
+    names = {s["name"] for s in skill.get("perms", {}).get("secrets", [])}
+    await asyncio.to_thread(shutil.rmtree, skill["folder"], True)
+    for secret in names:
+        await asyncio.to_thread(secrets_store.delete, skill_secret(name, secret))
+    with db() as con:
+        con.execute("DELETE FROM skills WHERE name=?", (name,))
+    log(f"Skill entfernt: {name}")
+    return {"ok": True}
+
+
+@app.get("/api/skills/{name}/export")
+async def skills_export(name: str):
+    skill = find_skill(name)
+    if skill.get("broken"):
+        raise HTTPException(status_code=400, detail=skill["broken"])
+    data = await asyncio.to_thread(skills.pack_zip, skill["folder"], name)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
 
 
 # Internet and weather ----------------------------------------------------------------------------
