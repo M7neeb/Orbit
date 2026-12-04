@@ -28,6 +28,10 @@ class CalendarError(Exception):
     pass
 
 
+class GoneError(CalendarError):
+    """The appointment is not on the server any more (deleted on another device)."""
+
+
 def base_url() -> str:
     return (os.environ.get("ORBIT_CALDAV_URL") or ICLOUD).rstrip("/")
 
@@ -173,6 +177,8 @@ def _request(method: str, url: str, user: str, password: str, body: str = "", he
         raise CalendarError("In diesen Kalender darf ORBIT nicht schreiben.")
     if response.status_code >= 500:
         raise CalendarError(NO_ANSWER)
+    if response.status_code == 404:
+        raise GoneError("Diesen Termin gibt es in iCloud nicht mehr.")
     if response.status_code >= 400:
         raise CalendarError(f"iCloud hat das abgelehnt (HTTP {response.status_code}).")
     return response
@@ -258,7 +264,10 @@ def get_event(href: str, user: str, password: str) -> tuple[str, str]:
 
 
 def delete_event(href: str, user: str, password: str, etag: Optional[str] = None) -> None:
-    _request("DELETE", href, user, password, headers={"If-Match": etag} if etag else None)
+    try:
+        _request("DELETE", href, user, password, headers={"If-Match": etag} if etag else None)
+    except GoneError:
+        pass  # deleted elsewhere already, which is what was wanted
 
 
 # Google -------------------------------------------------------------------------------------------

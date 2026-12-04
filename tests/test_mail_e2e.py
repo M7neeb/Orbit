@@ -108,6 +108,10 @@ def test_mail_and_calendars_on_the_pc(orbit, tmp_path, world):
         check.get_by_text("Vor dem Senden").wait_for()
         assert "muneeb@icloud.com" in check.inner_text() and world.box.sent == [], "nothing goes out before the tap"
         page.screenshot(path=str(SHOTS / "mail-check.png"))
+        world.box.down = True
+        check.get_by_role("button", name="Senden").click()
+        check.get_by_text("Nicht gesendet").wait_for()
+        world.box.down = False
         check.get_by_role("button", name="Senden").click()
         mails.get_by_text("Gesendet an").wait_for()
         assert len(world.box.sent) == 1 and b"In-Reply-To: <treffen-1@example.org>" in world.box.sent[0]["raw"]
@@ -121,9 +125,9 @@ def test_mail_and_calendars_on_the_pc(orbit, tmp_path, world):
         assert "Bin gleich da." in form.locator("[name=text]").input_value()
         assert "lisa@example.org" in form.locator("[name=to]").input_value()
         open_panel(page, "sprechen")
-        bubble = page.locator("#orbitChatLog .orbit-chat-msg.assistant").last
-        bubble.get_by_role("button", name="Abbrechen").click()
-        bubble.get_by_text("Abgebrochen. Nichts gesendet.").wait_for()
+        bubble = page.locator("#orbitChatLog .orbit-chat-msg.assistant").filter(has_text="Senden?").last
+        bubble.get_by_text("Dieser Entwurf geht nicht mehr raus.").wait_for()
+        assert bubble.get_by_role("button", name="Senden").count() == 0, "the unedited draft cannot go out next to the edited one"
         assert len(world.box.sent) == 1
 
         cal = open_panel(page, "kalender")
@@ -184,4 +188,16 @@ def test_mail_on_the_phone(orbit, tmp_path, world):
         section.get_by_text("muneeb@icloud.com").wait_for()
         assert section.locator("#mailSave").is_hidden(), "accounts are added on the PC"
         assert section.get_by_role("button", name="Entfernen").count() == 0
+        assert not errors, errors
+
+
+def test_calendar_login_problem_shows_without_calendars(orbit, tmp_path, world):
+    orbit.fake({"caldav": {"password": "anderes-passwort"}})
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        connect(api, world)
+        api("/api/calendars/refresh", {})
+        page, errors = pc_page(pw, api)
+        open_panel(page, "einstellungen")
+        cals = page.locator("#calList")
+        cals.get_by_text("iCloud lehnt die Anmeldung ab").wait_for(timeout=5000)
         assert not errors, errors

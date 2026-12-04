@@ -162,7 +162,7 @@ async def geocode(name: str):
 
 
 def fresh_caldav() -> dict:
-    return {"user": "muneeb@icloud.com", "password": "abcd-efgh-ijkl-mnop", "down": False, "calls": [], "fail_put": False,
+    return {"user": "muneeb@icloud.com", "password": "abcd-efgh-ijkl-mnop", "down": False, "calls": [], "fail_put": False, "garbage": False, "slow": 0, "lose_put_answer": False,
             "calendars": {"home": {"name": "Privat", "color": "#34AADCFF", "comp": ["VEVENT"], "write": True, "events": {}},
                           "work": {"name": "Schule", "color": "#FF2968FF", "comp": ["VEVENT"], "write": True, "events": {}},
                           "tasks": {"name": "Erinnerungen", "color": "#CC73E1FF", "comp": ["VTODO"], "write": True, "events": {}},
@@ -190,6 +190,8 @@ async def caldav(path: str, request: Request):
     dav["calls"].append([request.method, "/caldav/" + path])
     if dav["down"]:
         return Response("down", status_code=503)
+    if dav["garbage"]:
+        return Response("<<< kein XML", status_code=207, media_type="application/xml")
     auth = request.headers.get("authorization", "")
     if auth != "Basic " + base64.b64encode(f"{dav['user']}:{dav['password']}".encode()).decode():
         return Response("no", status_code=401)
@@ -212,9 +214,11 @@ async def caldav(path: str, request: Request):
     if len(parts) >= 3 and parts[:2] == ["p1", "calendars"] and parts[2] in dav["calendars"]:
         cal = dav["calendars"][parts[2]]
         if request.method == "REPORT":
-            return multistatus([dav_entry(f"/caldav/p1/calendars/{parts[2]}/{name}",
-                                          f"<d:getetag>{ev['etag']}</d:getetag><c:calendar-data>{xml_escape(ev['ics'])}</c:calendar-data>")
-                                for name, ev in cal["events"].items()])
+            answer = multistatus([dav_entry(f"/caldav/p1/calendars/{parts[2]}/{name}",
+                                            f"<d:getetag>{ev['etag']}</d:getetag><c:calendar-data>{xml_escape(ev['ics'])}</c:calendar-data>")
+                                  for name, ev in cal["events"].items()])
+            await asyncio.sleep(dav["slow"])  # a slow server: the answer is what was there when asked
+            return answer
         name = parts[3] if len(parts) == 4 else ""
         current = cal["events"].get(name)
         if request.method == "GET":
@@ -236,6 +240,8 @@ async def caldav(path: str, request: Request):
                 return Response(status_code=412)
             etag = f'"{hashlib.sha1((await request.body())).hexdigest()[:10]}"'
             cal["events"][name] = {"ics": (await request.body()).decode(), "etag": etag}
+            if dav["lose_put_answer"]:
+                return Response(status_code=504)  # saved, but the answer never reached ORBIT
             return Response(status_code=204 if current else 201, headers={"ETag": etag})
     return Response(status_code=404)
 

@@ -118,6 +118,41 @@ class Build(unittest.TestCase):
         self.assertEqual(msg["References"], "<abc@example.org>")
 
 
+class HtmlLinks(unittest.TestCase):
+    def test_links_and_table_cells_survive(self):
+        html = ('<p>Neue Noten: <a href="https://portal.schule.de/noten">hier ansehen</a></p>'
+                '<table><tr><td>Mathe</td><td>2</td></tr></table><a href="https://x.de/a">https://x.de/a</a>'
+                '<a href="mailto:a@b.de">a@b.de</a><a href="javascript:alert(1)">klick</a>')
+        text = mail.html_text(html)
+        self.assertIn("hier ansehen (https://portal.schule.de/noten)", text)
+        self.assertIn("Mathe 2", text)
+        self.assertEqual(text.count("https://x.de/a"), 1, "a link that shows its address is not repeated")
+        self.assertNotIn("javascript", text)
+        self.assertNotIn("mailto", text)
+
+    def test_unknown_charset_reads_as_windows_text(self):
+        raw = (b"From: a@b.de\r\nSubject: x\r\nContent-Type: text/plain; charset=unbekannt\r\n\r\nGr\xfc\xdfe aus K\xf6ln\r\n")
+        self.assertEqual(mail.read_message(raw)["text"], "Grüße aus Köln")
+
+
+class Names(unittest.TestCase):
+    def test_label_keeps_a_comma_name_together(self):
+        label = mail.label({"name": "Müller, Hans", "addr": "h@x.de"})
+        self.assertEqual(mail.split_address(label), ("Müller, Hans", "h@x.de"))
+        self.assertEqual(mail.label({"name": "", "addr": "h@x.de"}), "h@x.de")
+        msg = mail.build({"address": "m@icloud.com", "name": "M"}, {"to": label, "subject": "x", "text": "y"}, None)
+        self.assertEqual([a for _, a in __import__("email.utils").utils.getaddresses([str(msg["To"])])], ["h@x.de"])
+
+    def test_contact_with_last_name_first(self):
+        people = [{"name": "Müller, Hans", "addr": "h@x.de", "count": 1}]
+        self.assertEqual(mail.match_contact("Herrn Müller", people), people)
+
+    def test_subject_is_one_line(self):
+        msg = mail.build({"address": "m@icloud.com", "name": "M"}, {"to": "a@b.de", "subject": "Hallo\nWelt", "text": "y"}, None)
+        self.assertEqual(msg["Subject"], "Hallo Welt")
+        self.assertEqual(mail.parse_draft('{"betreff": "Hallo\\n  Welt", "text": "B"}')["subject"], "Hallo Welt")
+
+
 class Commands(unittest.TestCase):
     def test_summary_questions(self):
         for text in ("Was gibt's Neues in meinen Mails?", "Hab ich neue Mails?", "Habe ich neue E-Mails?",
@@ -138,6 +173,14 @@ class Commands(unittest.TestCase):
         for text in ("Schreib mir ein Gedicht", "Neue Aufgabe: Mail an Lisa schreiben", "Erinner mich morgen an die Mail",
                      "Was ist eine E-Mail?", "Wie geht es dir?"):
             self.assertIsNone(mail.parse_command(text), text)
+
+    def test_ordinary_chat_starting_with_antworte_is_not_mail(self):
+        for text in ("Antworte kurz: was ist 2+2?", "Antworte auf Englisch", "Antworte nur mit ja oder nein",
+                     "Antwort bitte kürzer", "Antworte in einem Satz: warum ist der Himmel blau?",
+                     "Antworte bitte ausführlich, dass ich es verstehe"):
+            self.assertIsNone(mail.parse_command(text), text)
+        self.assertEqual(mail.parse_command("Antworte Lisa: Passt.")["to"], "Lisa")
+        self.assertEqual(mail.parse_command("Antworte lisa@example.org: Passt.")["to"], "lisa@example.org")
 
     def test_needs_model(self):
         self.assertTrue(mail.needs_model("Schick Herrn Müller eine kurze Nachricht per Mail, dass ich fehle"))

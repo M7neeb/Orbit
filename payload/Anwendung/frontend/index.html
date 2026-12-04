@@ -285,6 +285,7 @@ li.editing{display:block;padding:0}li.editing .pform{border-top:0}
 .pc-log li{align-items:flex-start}.pc-log .when{flex:none;width:92px;font:500 12px var(--mono);color:var(--cu-txt);padding-top:2px}
 .pc-log .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
 .pc-log .r-failed,.pc-log .r-refused{color:var(--warn)}
+#calList .r-failed,#mailAccounts .r-failed{color:var(--warn)}
 
 /* web: sources under answers, the browser panel, the weather card */
 .web-src{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px;white-space:normal}
@@ -782,7 +783,7 @@ ${dayTasks.length?`<h4>Aufgaben an diesem Tag</h4><ul class="list">${dayTasks.ma
     try{await planCall('/api/plan/events/'+f.dataset.evform,'PUT',{title:v('title'),date:v('date'),time:v('time')||null,place:v('place'),remind_before:v('lead')===''?null:+v('lead')});P.editEvent=null;planTiles()}catch(x){planError(el,x)}};
   const q=el.querySelector('#evQuick');
   q.onkeydown=async e=>{if(e.key!=='Enter'||!q.value.trim())return;q.disabled=true;
-    try{const r=await planCall('/api/plan/quick','POST',{kind:'event',text:q.value.trim(),default_date:P.day});P.month=new Date(r.date+'T12:00');P.day=r.date;planTiles()}catch(x){q.disabled=false;planError(el,x)}}}
+    try{const r=await planCall('/api/plan/quick','POST',{kind:'event',text:q.value.trim(),default_date:P.day});P.month=new Date(r.date+'T12:00');P.day=r.date;planTiles();if(r.note){const c=ws.querySelector('.tile[data-id=kalender] [data-plan]');if(c)planError(c,{message:r.note})}}catch(x){q.disabled=false;planError(el,x)}}}
 
 function taskGroups(list){
   const tod=ymd(new Date()),tom=dayOff(1),week=dayOff(7-((new Date().getDay()+6)%7)-1);
@@ -1153,7 +1154,7 @@ function mlPane(){const r=mlRoot();if(!r)return;const pane=r.querySelector('#mlP
     ul.title='Anhänge zeigt ORBIT nur mit Namen. Öffnen geht im Mailprogramm.';art.append(ul)}
   art.append(mlLinked(m.text||'(Diese Mail hat keinen Text.)'));
   const acts=mlEl('div','ml-acts'),reply=mlEl('button','btn pri');reply.type='button';reply.innerHTML=ic('reply')+'Antworten';
-  reply.onclick=()=>openMailCompose({to:m.from_name?`${m.from_name} <${m.from_addr}>`:m.from_addr,subject:/^\s*(re|aw)\s*:/i.test(m.subject)?m.subject:'Re: '+m.subject,text:'',reply_to:m.id,account:m.account});
+  reply.onclick=()=>openMailCompose({to:mlLabel(m.from_name,m.from_addr),subject:/^\s*(re|aw)\s*:/i.test(m.subject)?m.subject:'Re: '+m.subject,text:'',reply_to:m.id,account:m.account});
   acts.append(reply);art.append(acts);pane.replaceChildren(art)}
 function mlCompose(pane){const d=ML.draft||{to:'',subject:'',text:''};
   if(ML.check)return mlCheck(pane);
@@ -1171,19 +1172,23 @@ function mlCompose(pane){const d=ML.draft||{to:'',subject:'',text:''};
     try{const r=await orbitApi('/api/mail/draft',{method:'POST',body:JSON.stringify({...v,reply_to:d.reply_to,account:d.account})});ML.check=r.ask;mlPane()}
     catch(x){info.textContent=x.message;go.disabled=false}};
   pane.replaceChildren(f);(d.to?text:to).focus()}
+function mlDrop(id){orbitApi('/api/ask',{method:'POST',body:JSON.stringify({id,yes:false})}).catch(()=>{})}
+const mlLabel=(name,addr)=>!name?addr:/[,;:<>@()[\]"\\]/.test(name)?`"${name.replace(/[\\"]/g,c=>'\\'+c)}" <${addr}>`:`${name} <${addr}>`;
 function mlCheck(pane){const a=ML.check,box=mlEl('div','ml-check');
   box.append(mlEl('h3','ml-h','Vor dem Senden'),mlEl('p','ml-meta','So geht die Mail raus. Erst „Senden“ schickt sie ab.'));
   const dl=mlEl('dl');for(const [k,v] of [['Von',a.draft.from],['An',a.draft.to],['Betreff',a.draft.subject||'(ohne Betreff)']])dl.append(mlEl('dt','',k),mlEl('dd','',v));
   box.append(dl,mlEl('div','ml-text',a.draft.text));
   const row=mlEl('div','orbit-settings-row'),send=mlEl('button','btn pri'),edit=mlEl('button','btn muted','Ändern'),stop=mlEl('button','btn muted','Abbrechen'),info=mlEl('p','mu');
   send.innerHTML=ic('send')+'Senden';[send,edit,stop].forEach(b=>b.type='button');row.append(send,edit,stop);box.append(row,info);
+  info.textContent=ML.note||'';ML.note=null;
   const answer=async yes=>{send.disabled=edit.disabled=stop.disabled=true;
     try{const r=await orbitApi('/api/ask',{method:'POST',body:JSON.stringify({id:a.id,yes})});
-      if(r.ask){ML.check=r.ask;info.textContent=r.response.split('\n')[0];send.disabled=edit.disabled=stop.disabled=false;return}
+      // Not sent: the server made a fresh question for the same draft, so draw the check again with it.
+      if(r.ask){ML.check=r.ask;ML.note=r.response.split('\n')[0];mlPane();return}
       ML.check=null;ML.draft=null;mlSetView(ML.sel?'read':'list');mlDraw();if(yes)mlRoot()?.querySelector('#mlProblems').replaceChildren(mlEl('p','ml-meta',r.response))}
     catch(x){info.textContent=x.message;if(x.status===410||x.status===409){ML.check=null;edit.disabled=false}}};
   send.onclick=()=>answer(true);stop.onclick=()=>answer(false);
-  edit.onclick=()=>{ML.check=null;mlPane()};
+  edit.onclick=()=>{mlDrop(a.id);ML.check=null;mlPane()};
   pane.replaceChildren(box);send.focus()}
 function wireMail(){const r=mlRoot();if(!r)return;
   const q=r.querySelector('#mlSearch'),reload=r.querySelector('#mlReload');q.value=ML.q;
@@ -1209,11 +1214,14 @@ async function wireMailSettings(root){
     shown=Object.fromEntries(d.calendars.map(c=>[c.id,c.shown]));
     if(!d.calendars.length)cals.innerHTML='<li class="mu">Noch keiner. Mit einem iCloud-Konto kommen deine iCloud-Kalender von selbst dazu.</li>';
     else cals.replaceChildren(...d.calendars.map(c=>{const li=document.createElement('li'),l=mlEl('label','orbit-check w'),cb=document.createElement('input'),sw=mlEl('span','sw');
-      cb.type='checkbox';cb.checked=c.shown;cb.disabled=ON_PHONE;cb.onchange=()=>{shown[c.id]=cb.checked};sw.style.cssText=`display:inline-block;width:9px;height:9px;border-radius:50%;background:${c.color||'var(--mute)'}`;
+      cb.type='checkbox';cb.checked=c.shown;cb.disabled=ON_PHONE;cb.onchange=()=>{shown[c.id]=cb.checked};sw.style.cssText=`display:inline-block;width:9px;height:9px;border-radius:50%;background:${/^#[0-9a-f]{3,8}$/i.test(c.color||'')?c.color:'var(--mute)'}`;
       const name=mlEl('span','',c.name),meta=mlEl('small','',` ${c.source==='google'?'Google':'iCloud'}${c.writable?'':' · nur anzeigen'}`+(d.problems[c.source==='google'?c.id:c.account]?' · '+d.problems[c.source==='google'?c.id:c.account]:''));meta.style.color='var(--mute)';
       l.append(cb,sw,name,meta);li.append(l);
       if(c.source==='google'&&!ON_PHONE){const b=mlEl('button','btn muted','Entfernen');b.type='button';b.onclick=()=>confirmClick(b,async()=>{await orbitApi('/api/calendars/google/'+c.n,{method:'DELETE'}).catch(()=>{});loadCalendars();refreshPlan()},'Wirklich entfernen?');li.append(b)}
       return li}));
+    // A login problem before any calendar was found has no row of its own: show it on its own line.
+    const listed=new Set(d.calendars.flatMap(c=>[c.id,c.account]));
+    for(const [key,text] of Object.entries(d.problems||{}))if(!listed.has(key)){const li=mlEl('li','r-failed',`${key.startsWith('google:')?'Google Kalender':'iCloud-Kalender'}: ${text}`);cals.append(li)}
     target.replaceChildren(...d.calendars.filter(c=>c.source==='icloud'&&c.writable).map(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=`iCloud: ${c.name}`;o.selected=c.id===d.target;return o}),
       Object.assign(document.createElement('option'),{value:'',textContent:'Nur in ORBIT',selected:!d.target}))}
   loadAccounts();loadCalendars();
@@ -1481,7 +1489,7 @@ function pcExtras(bubble,pc){
       catch(e){row.replaceWith(pcSaid(e.message,false))}
       log.scrollTop=log.scrollHeight};
     yes.onclick=()=>answer(true);no.onclick=()=>answer(false);
-    if(edit)edit.onclick=()=>{const d=a.draft;openMailCompose({to:d.to,subject:d.subject,text:d.text,account:d.account,reply_to:d.reply_to??null})}}
+    if(edit)edit.onclick=()=>{const d=a.draft;row.replaceWith(pcSaid('Im Bereich E-Mails zum Ändern geöffnet. Dieser Entwurf geht nicht mehr raus.',false));PC_EXTRAS.delete(bubble.dataset.text);mlDrop(a.id);openMailCompose({to:d.to,subject:d.subject,text:d.text,account:d.account,reply_to:d.reply_to??null})}}
   if(pc.image){const a=document.createElement('a');a.className='pc-shot';a.href=pc.image;a.target='_blank';a.rel='noopener';a.title='In voller Größe öffnen';
     const img=document.createElement('img');img.src=pc.image;img.alt='Screenshot vom PC';img.onload=()=>{log.scrollTop=log.scrollHeight};a.append(img);box.append(a);bubble.classList.add('wide')}
   if(pc.files){const ul=document.createElement('ul');ul.className='list pc-files';

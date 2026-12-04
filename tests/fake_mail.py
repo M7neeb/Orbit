@@ -15,7 +15,7 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 class Box:
     users: dict = field(default_factory=dict)  # address -> password
     mails: list = field(default_factory=list)  # {"uid", "raw", "seen", "day"}
-    uidvalidity: int = 7
+    uidvalidity: int | None = 7  # None: a server that leaves it out
     appended: list = field(default_factory=list)  # (mailbox, raw)
     sent: list = field(default_factory=list)  # {"from", "to", "raw"}
     commands: list = field(default_factory=list)
@@ -61,7 +61,8 @@ class _Imap(socketserver.StreamRequestHandler):
                 self.send(f"{tag} BAD log in first\r\n")
             elif cmd in {"SELECT", "EXAMINE"}:
                 nxt = max((m["uid"] for m in box.mails), default=0) + 1
-                self.send(f"* {len(box.mails)} EXISTS\r\n* OK [UIDVALIDITY {box.uidvalidity}] ok\r\n"
+                validity = "" if box.uidvalidity is None else f"* OK [UIDVALIDITY {box.uidvalidity}] ok\r\n"
+                self.send(f"* {len(box.mails)} EXISTS\r\n{validity}"
                           f"* OK [UIDNEXT {nxt}] ok\r\n{tag} OK [READ-{'ONLY' if cmd == 'EXAMINE' else 'WRITE'}] done\r\n")
             elif cmd == "UID" and parts[1].upper() == "SEARCH":
                 self.send(f"* SEARCH {' '.join(str(u) for u in self.search(parts[2:]))}\r\n{tag} OK done\r\n")

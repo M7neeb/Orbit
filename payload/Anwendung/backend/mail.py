@@ -29,8 +29,14 @@ class _Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.hidden = 0
+        self.links: list[tuple[str, int]] = []  # open <a>: its address and where its text starts
 
     def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = (dict(attrs).get("href") or "").strip()
+            self.links.append((href if re.match(r"https?://", href, re.I) else "", len(self.parts)))
+        elif tag in {"td", "th"}:
+            self.parts.append(" ")
         if tag in self.HIDDEN:
             self.hidden += 1
         elif tag == "br":
@@ -39,6 +45,12 @@ class _Text(HTMLParser):
             self.parts.append("\n\n" if tag == "p" else "\n")
 
     def handle_endtag(self, tag):
+        if tag == "a" and self.links:
+            # Plain text has no links: the address follows the words, so it can still be opened.
+            href, start = self.links.pop()
+            words = "".join(self.parts[start:]).strip()
+            if href and href.rstrip("/") != words.rstrip("/"):
+                self.parts.append(f" ({href})")
         if tag in self.HIDDEN:
             self.hidden = max(0, self.hidden - 1)
         elif tag in self.BLOCK and tag != "br":
@@ -62,7 +74,10 @@ def _content(part: Message) -> str:
         return part.get_content()
     except (LookupError, UnicodeError, AssertionError):
         payload = part.get_payload(decode=True) or b""
-        return payload.decode("utf-8", errors="replace")
+        try:
+            return payload.decode("utf-8")
+        except UnicodeDecodeError:
+            return payload.decode("cp1252", errors="replace")  # what old German mail programs send
 
 
 def split_address(value) -> tuple[str, str]:
@@ -119,8 +134,8 @@ def snippet(text: str) -> str:
 def build(account: dict, draft: dict, reply: Optional[dict]) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = formataddr((account.get("name") or "", account["address"]))
-    msg["To"] = draft["to"]
-    subject = draft.get("subject") or (reply or {}).get("subject") or ""
+    msg["To"] = " ".join(draft["to"].split())
+    subject = " ".join((draft.get("subject") or (reply or {}).get("subject") or "").split())
     if reply is not None and not re.match(r"^\s*(?:re|aw)\s*:", subject, re.I):
         subject = "Re: " + subject
     msg["Subject"] = subject
@@ -139,10 +154,19 @@ _SUMMARY = re.compile(rf"^\s*(?:was\s+gibt(?:['’]?s|\s+es)\s+neues\s+in\s+mein
                       rf"|fass\s+meine\s+(?:neuen\s+)?{_MAILS}\s+zusammen|was\s+steht\s+in\s+meinen\s+(?:neuen\s+)?{_MAILS})\s*[?.!]*\s*$", re.I)
 _REST = r"(?:(?:\s*:\s*|\s*,?\s+dass\s+|\s*,\s*dass\s+)(?P<what>.+))?\s*$"
 _WRITE = re.compile(rf"^\s*(?:bitte\s+)?schreib\w*\s+(?:eine?\s+)?{_MAILS}\s+an\s+(?P<to>.+?){_REST}", re.I | re.S)
-_REPLY = re.compile(rf"^\s*(?:bitte\s+)?antworte?\s+(?:auf\s+die\s+{_MAILS}\s+von\s+)?(?P<to>.+?){_REST}", re.I | re.S)
+_REPLY = re.compile(rf"^\s*(?:bitte\s+)?antworte?\s+(?P<onmail>auf\s+die\s+{_MAILS}\s+von\s+)?(?P<to>.+?){_REST}", re.I | re.S)
+# "Antworte kurz: ..." or "Antworte auf Englisch" is a wish for the chat answer, not a mail.
+_NOT_A_NAME = {"bitte", "kurz", "kuerzer", "nur", "auf", "in", "mit", "ohne", "einfach", "genau", "ausfuehrlich", "nochmal", "jetzt"}
 _MAIL_WORD = re.compile(r"\b(?:e-?mails?|mails?|postfach)\b", re.I)
 _SEND_VERB = re.compile(r"^\s*(?:bitte\s+)?(?:schreib|schick|send|antwort)\w*\s+(\S+)", re.I)
 _NOT_A_PERSON = {"mir", "mich", "uns", "ein", "eine", "einen", "etwas", "was", "das", "es"}
+
+
+def _looks_like_person(text: str) -> bool:
+    if ADDRESS_RE.match(text.strip("<>")):
+        return True
+    words = text.split()
+    return 0 < len(words) <= 4 and all(w[0].isupper() for w in words) and fold(words[0]) not in _NOT_A_NAME
 
 
 def parse_command(message: str) -> Optional[dict]:
@@ -153,6 +177,8 @@ def parse_command(message: str) -> Optional[dict]:
         if found := pattern.match(text):
             to = found["to"].strip().rstrip(",")
             if to.lower() in _NOT_A_PERSON:
+                return None
+            if reply and not found["onmail"] and not _looks_like_person(to):
                 return None
             return {"action": "write", "to": to, "what": (found["what"] or "").strip(), "reply": reply}
     return None
@@ -225,7 +251,7 @@ def parse_draft(answer: str) -> Optional[dict]:
     if not isinstance(data, dict):
         return None
     text = _text(data, "text", 20_000)
-    return {"subject": _text(data, "betreff", 200), "text": text} if text else None
+    return {"subject": " ".join(_text(data, "betreff", 200).split()), "text": text} if text else None
 
 
 # contacts -----------------------------------------------------------------------------------------
@@ -240,6 +266,16 @@ def fold(text: str) -> str:
     return text
 
 
+def label(person: dict) -> str:
+    """How a person appears in a draft's To line; "Müller, Hans" needs quotes or it reads as two people."""
+    name, addr = (person.get("name") or "").strip(), person["addr"]
+    if not name:
+        return addr
+    if re.search(r'[,;:<>@()\[\]"\\]', name):
+        name = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"{name} <{addr}>"
+
+
 def match_contact(name: str, contacts: list[dict]) -> list[dict]:
     name = name.strip().strip("<>")
     if ADDRESS_RE.match(name):
@@ -250,7 +286,7 @@ def match_contact(name: str, contacts: list[dict]) -> list[dict]:
     found = []
     for person in contacts:
         local, _, domain = person["addr"].partition("@")
-        words = set(re.split(r"[\s._\-+]+", fold(f"{person['name']} {local} {domain.split('.')[0]}"))) - {""}
+        words = set(re.split(r"[\s,._\-+]+", fold(f"{person['name']} {local} {domain.split('.')[0]}"))) - {""}
         if all(w in words for w in wanted):
             exact = fold(person["name"]).split() == wanted
             found.append((not exact, -person.get("count", 0), person))

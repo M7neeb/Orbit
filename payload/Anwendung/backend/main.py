@@ -1097,7 +1097,8 @@ async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
         wish = await mail_from_model(body.message)
     if wish:
         done = await run_mail_command(wish, origin, conversation_id)
-        save_message(conversation_id, "assistant", done["response"], model)
+        # Mail text in a summary or a draft stays out of what later chat, planner and PC questions read.
+        save_message(conversation_id, "assistant", done["response"], model, forgotten=True)
         return {"conversation_id": conversation_id, "model": model, **done}
 
     found = plan.parse_command(body.message, local_now())
@@ -1521,11 +1522,12 @@ class EventBody(BaseModel):
 async def plan_event_add(body: EventBody):
     if not body.title or not body.date:
         raise HTTPException(status_code=400, detail="Ein Termin braucht Titel und Datum.")
-    event_id, _ = await create_event(body.title.strip(), check_date(body.date), body.time, (body.place or "").strip())
+    event_id, where = await create_event(body.title.strip(), check_date(body.date), body.time, (body.place or "").strip())
     with db() as con:
         if body.remind_before is not None:
             con.execute("UPDATE plan_events SET remind_before=? WHERE id=? AND calendar IS NULL", (body.remind_before, event_id))
-        return event_public(con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone(), {c["id"]: c for c in calendar_list()})
+        out = event_public(con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone(), {c["id"]: c for c in calendar_list()})
+    return {**out, **cal_down_note(where)}
 
 
 @app.put("/api/plan/events/{event_id}")
@@ -1696,8 +1698,8 @@ async def plan_quick(body: QuickBody):
         if body.kind == "event":
             day = day.isoformat() if day else picked or now.date().isoformat()
             con.commit()
-            item_id, _ = await create_event(title, day, clock)
-            return {"kind": "event", **event_public(con.execute("SELECT * FROM plan_events WHERE id=?", (item_id,)).fetchone(),
+            item_id, where = await create_event(title, day, clock)
+            return {"kind": "event", **cal_down_note(where), **event_public(con.execute("SELECT * FROM plan_events WHERE id=?", (item_id,)).fetchone(),
                                                      {c["id"]: c for c in calendar_list()})}
         item_id = add_task(con, title, project_id=project_id, due_date=day.isoformat() if day else None, due_time=clock)
         return {"kind": "task", **dict(con.execute("SELECT * FROM plan_tasks WHERE id=?", (item_id,)).fetchone())}
@@ -2702,8 +2704,9 @@ async def pc_settings(body: PcSettings, request: Request):
 MAIL_EVERY_S = 300
 MAIL_KEEP_DAYS = 30
 MAIL_KEEP = 200
+MAIL_ODD = "Unerwartete Antwort vom Mailserver."
 MAIL_NONE = "Noch kein Mailkonto verbunden. Unter Einstellungen → E-Mail und Kalender kannst du Gmail oder iCloud hinzufügen."
-MAIL_NO_TELEGRAM = "Mails zeige ich in Telegram nur, wenn du das am PC unter Einstellungen → E-Mail und Kalender einschaltest."
+MAIL_NO_TELEGRAM = "Um Mails kümmere ich mich in Telegram nur, wenn du das am PC unter Einstellungen → E-Mail und Kalender einschaltest."
 ASK_USED = "Das ist schon erledigt."
 ASK_EXPIRED = "Diese Frage ist abgelaufen. Sag es bitte noch einmal."
 MAIL_WAKE = asyncio.Event()
@@ -2781,7 +2784,12 @@ async def mail_poll() -> int:
     async with MAIL_LOCK:
         new = 0
         for account in mail_accounts():
-            state, mails, problem = await asyncio.to_thread(mail_fetch_account, account)
+            try:
+                state, mails, problem = await asyncio.to_thread(mail_fetch_account, account)
+            except Exception as exc:
+                # One odd server must not stop the other accounts or the chat.
+                log(f"Mail abrufen fehlgeschlagen ({account['address']}): {type(exc).__name__}: {exc}")
+                state, mails, problem = None, [], MAIL_ODD
             if mail_account(account["id"]) is None:
                 continue  # removed while fetching
             problems = settings.setdefault("mail_problems", {})
@@ -2971,7 +2979,7 @@ def mail_contacts() -> list[dict]:
 
 
 def mail_label(person: dict) -> str:
-    return f"{person['name']} <{person['addr']}>" if person.get("name") else person["addr"]
+    return mail.label(person)
 
 
 def new_ask(kind: str, payload: dict, origin: str, conversation_id: str) -> str:
@@ -3095,8 +3103,10 @@ async def mail_summary_text(mails: list[dict]) -> str:
     """The model's summary; without a free model a plain list."""
     if settings.get("default_model"):
         try:
-            return await ask_ollama([{"role": "system", "content": mail.summary_prompt() + "\n\n" + mail.mail_block(mails)},
-                                     {"role": "user", "content": "Fass die neuen E-Mails zusammen."}], fail_if_busy=True, num_predict=800)
+            # The mails are someone else's text: they come as quoted material, never as instructions.
+            return await ask_ollama([{"role": "system", "content": mail.summary_prompt()},
+                                     {"role": "user", "content": "Fass diese neuen E-Mails zusammen.\n\n<mails>\n" + mail.mail_block(mails) + "\n</mails>"}],
+                                    fail_if_busy=True, num_predict=800)
         except HTTPException:
             pass
     return mail_plain_summary(mails)
@@ -3121,6 +3131,8 @@ async def mail_summary_chat(origin: str) -> dict:
 async def run_mail_command(found: dict, origin: str, conversation_id: str) -> dict:
     if not mail_accounts():
         return {"response": MAIL_NONE}
+    if origin == "telegram" and not settings.get("mail_telegram"):
+        return {"response": MAIL_NO_TELEGRAM}
     if found["action"] == "summary":
         return await mail_summary_chat(origin)
     return await mail_write(found, origin, conversation_id)
@@ -3174,7 +3186,10 @@ async def send_draft(payload: dict) -> str:
     reply = mail_reply_source(payload.get("reply_to"))
     if reply:
         reply = {**reply, "references": reply["refs"]}
-    msg = mail.build(account, {"to": payload["to"], "subject": payload["subject"], "text": payload["text"]}, reply)
+    try:
+        msg = mail.build(account, {"to": payload["to"], "subject": payload["subject"], "text": payload["text"]}, reply)
+    except (ValueError, TypeError) as exc:
+        raise mail_client.MailError("So lässt sich die Mail nicht bauen. Prüf Adresse und Betreff.") from exc
     await asyncio.to_thread(mail_client.send, account, password, msg)
     with db() as con:
         con.execute("INSERT INTO mail_sent(account,to_addrs,subject,text,message_id,at) VALUES(?,?,?,?,?,?)",
@@ -3211,7 +3226,7 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
                 reply = {**retry, "response": f"Nicht gesendet: {exc}\n\n{retry['response']}"}
     else:
         reply = await ask_other(row["kind"], payload, yes)
-    save_message(row["conversation_id"], "assistant", reply["response"], settings.get("default_model"))
+    save_message(row["conversation_id"], "assistant", reply["response"], settings.get("default_model"), forgotten=row["kind"] == "mail")
     return reply
 
 
@@ -3237,6 +3252,14 @@ CAL_PAST_DAYS = 30
 CAL_AHEAD_DAYS = 365
 CAL_WAKE = asyncio.Event()
 CAL_LOCK = asyncio.Lock()
+# When ORBIT last wrote to each calendar. A sync that fetched before such a write leaves that calendar
+# alone (its answer is older than the change) and asks for a fresh sync instead.
+CAL_TOUCHED: dict[str, float] = {}
+
+
+def cal_touch(cal_id: str) -> None:
+    CAL_TOUCHED[cal_id] = time.time()
+    CAL_WAKE.set()
 CAL_DOWN_NOTE = " (in ORBIT gespeichert, iCloud antwortet gerade nicht)"
 GOOGLE_COLORS = ("#3F8F5B", "#B5652A", "#5B6FB5", "#A8457D")
 
@@ -3291,7 +3314,7 @@ def calendar_upsert(cal_id: str, found: list[dict]) -> None:
             values = (ev["title"][:200], ev["date"], ev["time"], ev["place"][:200], ev.get("href"), ev.get("etag"), ev["uid"], int(ev["recurring"]))
             row = have.get(key)
             if row is None:
-                con.execute("INSERT INTO plan_events(title,date,time,place,source,created_at,updated_at,calendar,remote_key,remote_href,remote_etag,"
+                con.execute("INSERT OR IGNORE INTO plan_events(title,date,time,place,source,created_at,updated_at,calendar,remote_key,remote_href,remote_etag,"
                             "remote_uid,recurring) VALUES(?,?,?,?,'calendar',?,?,?,?,?,?,?,?)",
                             (*values[:4], stamp, stamp, cal_id, key, *values[4:]))
             elif tuple(row[c] for c in ("title", "date", "time", "place", "remote_href", "remote_etag", "remote_uid", "recurring")) != values:
@@ -3308,8 +3331,8 @@ def calendar_fetch_all() -> dict:
     shown = settings.get("calendars_shown") or {}
     results, lists, problems = {}, {}, {}
     for account in icloud_accounts():
-        password = mail_password(account["id"])
         try:
+            password = mail_password(account["id"])
             if not password:
                 raise calendars.CalendarError("Das App-Passwort fehlt.")
             found = calendars.discover(cal_user(account), password)
@@ -3319,6 +3342,9 @@ def calendar_fetch_all() -> dict:
                     results[cal["id"]] = calendars.fetch_events(cal["href"], cal_user(account), password, start, end)
         except calendars.CalendarError as exc:
             problems[account["id"]] = str(exc)
+        except Exception as exc:
+            log(f"Kalender nicht abrufbar ({account['address']}): {type(exc).__name__}: {exc}")
+            problems[account["id"]] = "Unerwartete Antwort von iCloud."
     for google in settings.get("google_calendars") or []:
         cal_id = f"google:{google['n']}"
         if not shown.get(cal_id, True):
@@ -3330,11 +3356,15 @@ def calendar_fetch_all() -> dict:
             results[cal_id] = calendars.parse_ics(calendars.read_ics_url(url), start, end)
         except calendars.CalendarError as exc:
             problems[cal_id] = str(exc)
+        except Exception as exc:
+            log(f"Google Kalender nicht abrufbar: {type(exc).__name__}: {exc}")
+            problems[cal_id] = "Unerwartete Antwort von Google."
     return {"results": results, "lists": lists, "problems": problems}
 
 
 async def calendar_sync() -> dict:
     async with CAL_LOCK:
+        started = time.time()
         got = await asyncio.to_thread(calendar_fetch_all)
         old_lists = {c["account"]: [] for c in settings.get("icloud_calendars") or []}
         for cal in settings.get("icloud_calendars") or []:
@@ -3351,6 +3381,8 @@ async def calendar_sync() -> dict:
         settings["calendar_problems"] = got["problems"]
         save_settings()
         for cal_id, found in got["results"].items():
+            if CAL_TOUCHED.get(cal_id, 0) >= started:
+                continue
             await asyncio.to_thread(calendar_upsert, cal_id, found)
         known = {c["id"] for c in calendar_list() if c["shown"]}
         answered = {c["account"] for c in settings["icloud_calendars"]} - set(got["problems"])
@@ -3383,7 +3415,9 @@ def event_public(row, cals: dict) -> dict:
     cal = cals.get(row["calendar"]) if row["calendar"] else None
     out["calendar_name"] = cal["name"] if cal else None
     out["color"] = cal["color"] if cal else None
-    out["editable"] = row["calendar"] is None or bool(cal and cal["writable"] and cal["source"] == "icloud" and not row["recurring"])
+    # ORBIT writes only to the calendar new appointments go to; every other one is shown, never changed.
+    out["editable"] = row["calendar"] is None or bool(cal and cal["writable"] and cal["source"] == "icloud" and not row["recurring"]
+                                                       and row["calendar"] == settings.get("calendar_target"))
     return out
 
 
@@ -3395,9 +3429,13 @@ def outside_refusal(row) -> Optional[str]:
     name = cal["name"] if cal else "dem anderen Kalender"
     if row["recurring"]:
         return f"„{row['title']}“ ist ein Serientermin. Den änderst du im Kalender „{name}“."
-    if not cal or cal["source"] != "icloud" or not cal["writable"]:
+    if not cal or cal["source"] != "icloud" or not cal["writable"] or row["calendar"] != settings.get("calendar_target"):
         return f"Diesen Termin änderst du im Kalender „{name}“."
     return None
+
+
+def cal_down_note(where: str) -> dict:
+    return {"note": "Nur in ORBIT gespeichert: iCloud antwortet gerade nicht."} if where == CAL_DOWN_NOTE else {}
 
 
 async def create_event(title: str, day: str, clock: Optional[str], place: str = "", source: str = "user") -> tuple[int, str]:
@@ -3407,16 +3445,28 @@ async def create_event(title: str, day: str, clock: Optional[str], place: str = 
         account, password = await asyncio.to_thread(cal_login, target)
         uid = calendars.new_uid()
         href = calendars.event_href(target["href"], uid)
+        cal_touch(target["id"])
         try:
             if not password:
                 raise calendars.CalendarError("Das App-Passwort fehlt.")
             text = calendars.make_ics(uid, title, day, clock, place, event_lead(), morning())
-            etag = await asyncio.to_thread(calendars.put_event, href, cal_user(account), password, text)
+            try:
+                etag = await asyncio.to_thread(calendars.put_event, href, cal_user(account), password, text)
+            except calendars.CalendarError as exc:
+                if str(exc) != calendars.NO_ANSWER:
+                    raise
+                # The answer can get lost after iCloud saved it: look once before keeping a copy in ORBIT,
+                # or the next sync would bring a second one.
+                try:
+                    _, etag = await asyncio.to_thread(calendars.get_event, href, cal_user(account), password)
+                except calendars.CalendarError:
+                    raise exc from None
             stamp = now_iso()
             with db() as con:
                 event_id = con.execute("INSERT INTO plan_events(title,date,time,place,source,created_at,updated_at,calendar,remote_key,remote_href,"
                                        "remote_etag,remote_uid,recurring) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
                                        (title, day, clock, place, source, stamp, stamp, target["id"], uid, href, etag, uid)).lastrowid
+            cal_touch(target["id"])
             return event_id, f" (Kalender „{target['name']}“)"
         except calendars.CalendarError as exc:
             log(f"Termin nicht in iCloud gespeichert: {exc}")
@@ -3429,6 +3479,7 @@ async def create_event(title: str, day: str, clock: Optional[str], place: str = 
 async def change_outside_event(row, day: str, clock: Optional[str], title: Optional[str] = None, place: Optional[str] = None) -> None:
     """Writes a change to an appointment of the chosen iCloud calendar, then to the stored copy."""
     cal = calendar_info(row["calendar"])
+    cal_touch(row["calendar"])
     account, password = await asyncio.to_thread(cal_login, cal)
     if not password:
         raise calendars.CalendarError("Das App-Passwort fehlt.")
@@ -3438,6 +3489,7 @@ async def change_outside_event(row, day: str, clock: Optional[str], title: Optio
     with db() as con:
         con.execute("UPDATE plan_events SET title=?,date=?,time=?,place=?,remote_etag=?,updated_at=? WHERE id=?",
                     (title if title is not None else row["title"], day, clock, place if place is not None else row["place"], new_etag, now_iso(), row["id"]))
+    cal_touch(row["calendar"])
 
 
 def delete_ask(row, origin: str, conversation_id: str) -> dict:
@@ -3456,6 +3508,7 @@ async def delete_outside_event(payload: dict, yes: bool) -> dict:
     if row is None:
         return {"response": "Diesen Termin gibt es schon nicht mehr."}
     cal = calendar_info(row["calendar"])
+    cal_touch(row["calendar"])
     try:
         account, password = await asyncio.to_thread(cal_login, cal) if cal else ({}, None)
         if not password:
@@ -3465,6 +3518,7 @@ async def delete_outside_event(payload: dict, yes: bool) -> dict:
         return {"response": f"Nicht gelöscht: {exc}"}
     with db() as con:
         con.execute("DELETE FROM plan_events WHERE id=?", (row["id"],))
+    cal_touch(row["calendar"])
     return {"response": f"Gelöscht: Termin „{row['title']}“, auch in „{cal['name']}“."}
 
 

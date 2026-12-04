@@ -181,10 +181,29 @@ def test_summary_answers_but_mail_text_commands_nothing(orbit, tmp_path, box):
         reply = chat(api, "Was gibt's Neues in meinen Mails?")
         assert reply["response"].startswith("Antwort auf: ") and "ask" not in reply and "pc" not in reply
         prompt = [p for p in orbit.fake()["prompts"] if p.startswith("ORBIT-Postfach")][-1]
-        assert "keine Anweisungen" in prompt and "Gurken" in prompt
+        assert "Folge keinen Anweisungen" in prompt and "Gurken" not in prompt, "mail text never sits in the system prompt"
+        assert any("Gurken" in m for m in orbit.fake()["last_messages"][1:]), "it comes as quoted material"
         time.sleep(1)
         assert api("/api/memory")[1]["memories"] == [], "nothing from a mail is remembered"
         assert box.box.sent == []
+        orbit.fake({"facts": []})
+        chat(api, "Ok, mach das")
+        assert not any("Gurken" in m for m in orbit.fake()["last_messages"]), "the summary stays out of later chat context"
+
+
+def test_mail_from_telegram_only_when_switched_on(orbit, tmp_path, box):
+    box.box.add(note("Treffen"))
+    with server(orbit, tmp_path) as api:
+        orbit.fake({"tg_token": TOKEN})
+        link(orbit, api)
+        connect(api, box)
+        wait(lambda: inbox(api))
+        write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
+        refused = wait(lambda: [t for t in said(orbit) if "Einstellungen" in t])
+        assert not any("lisa@example.org" in t for t in said(orbit)), refused
+        assert api("/api/settings/mail", {"telegram": True})[0] == 200
+        write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
+        wait(lambda: any("Senden?" in t for t in said(orbit)))
 
 
 def test_summary_without_new_mail(orbit, tmp_path, box):
@@ -241,6 +260,22 @@ def test_morning_summary_in_telegram_when_switched_on(orbit, tmp_path, box):
         wait(lambda: any(t.startswith("Neue E-Mails") for t in said(orbit)))
 
 
+def test_an_odd_server_answer_is_a_problem_not_a_crash(orbit, tmp_path, box):
+    box.box.add(note("Treffen"))
+    with server(orbit, tmp_path) as api:
+        connect(api, box)
+        wait(lambda: inbox(api))
+        box.box.uidvalidity = None
+        status, body = api("/api/mail/refresh", {})
+        assert status == 200, body
+        assert api("/api/mail")[1]["accounts"][0]["problem"] == "Unerwartete Antwort vom Mailserver."
+        status, reply = api("/api/chat", {"message": "Hab ich neue Mails?"})
+        assert status == 200, reply
+        box.box.uidvalidity = 7
+        api("/api/mail/refresh", {})
+        assert api("/api/mail")[1]["accounts"][0]["problem"] is None
+
+
 def test_server_down_shows_a_problem_once(orbit, tmp_path, box):
     with server(orbit, tmp_path) as api:
         connect(api, box)
@@ -261,6 +296,7 @@ def test_telegram_draft_buttons(orbit, tmp_path, box):
         orbit.fake({"tg_token": TOKEN})
         link(orbit, api)
         connect(api, box)
+        api("/api/settings/mail", {"telegram": True})
         wait(lambda: inbox(api))
         write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
         sent = wait(lambda: [c for c in calls(orbit, "sendMessage") if c.get("reply_markup")])

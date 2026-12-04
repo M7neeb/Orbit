@@ -193,6 +193,12 @@ def test_icloud_down_when_adding_keeps_it_in_orbit(orbit, tmp_path, dav):
         assert "iCloud antwortet gerade nicht" in reply and "in ORBIT gespeichert" in reply
         row = titled(api, "Zahnarzt")[0]
         assert row["calendar"] is None
+        note = "Nur in ORBIT gespeichert: iCloud antwortet gerade nicht."
+        added = api("/api/plan/events", {"title": "Training", "date": tomorrow().isoformat(), "time": "17:00"})[1]
+        quick = api("/api/plan/quick", {"kind": "event", "text": "Kino morgen 20 Uhr"})[1]
+        assert added["note"] == note and quick["note"] == note, "the Termine panel says so too"
+        orbit.fake({"caldav": {"fail_put": False}})
+        assert "note" not in api("/api/plan/events", {"title": "Lauf", "date": tomorrow().isoformat()})[1]
 
 
 def test_google_calendar_through_its_ical_address(orbit, tmp_path, dav, monkeypatch):
@@ -222,3 +228,59 @@ def test_without_icloud_appointments_stay_in_orbit(orbit, tmp_path, dav):
         assert reply.startswith("Termin eingetragen: Zahnarzt") and "Privat" not in reply
         assert titled(api, "Zahnarzt")[0]["calendar"] is None
         assert wait(lambda: api("/api/calendars")[1]["calendars"] == [])
+
+
+def test_an_odd_icloud_answer_is_a_problem_not_a_crash(orbit, tmp_path, dav):
+    orbit.fake({"caldav": {"events": {"home": {"a.ics": ics("a", stamp(tomorrow(), 14), "Zahnarzt")}}}})
+    with server(orbit, tmp_path) as api:
+        account = connect(api, dav)
+        sync(api)
+        orbit.fake({"caldav": {"garbage": True}})
+        sync(api)
+        assert api("/api/calendars")[1]["problems"][account["id"]]
+        assert len(titled(api, "Zahnarzt")) == 1, "a failed sync keeps what was there"
+
+
+def test_a_change_during_a_sync_is_not_undone(orbit, tmp_path, dav):
+    import threading
+    with server(orbit, tmp_path) as api:
+        connect(api, dav)
+        sync(api)
+        orbit.fake({"caldav": {"slow": 1.5}})
+        running = threading.Thread(target=sync, args=(api,))
+        running.start()
+        time.sleep(0.5)  # the sync has fetched nothing yet
+        added = api("/api/plan/events", {"title": "Training", "date": tomorrow().isoformat(), "time": "17:00"})[1]
+        assert added["calendar_name"] == "Privat"
+        running.join()
+        orbit.fake({"caldav": {"slow": 0}})
+        assert len(titled(api, "Training")) == 1, "the sync that started before must not remove it"
+        sync(api)
+        assert len(titled(api, "Training")) == 1 and len(fake_events(orbit)) == 1, "and the next one keeps one copy"
+
+
+def test_a_lost_answer_after_saving_makes_no_second_copy(orbit, tmp_path, dav):
+    with server(orbit, tmp_path) as api:
+        connect(api, dav)
+        sync(api)
+        orbit.fake({"caldav": {"lose_put_answer": True}})
+        reply = api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})[1]["response"]
+        assert "Privat" in reply, reply
+        orbit.fake({"caldav": {"lose_put_answer": False}})
+        assert len(fake_events(orbit)) == 1
+        sync(api)
+        rows = titled(api, "Zahnarzt")
+        assert len(rows) == 1 and rows[0]["calendar_name"] == "Privat"
+
+
+def test_only_the_chosen_calendar_is_changed(orbit, tmp_path, dav):
+    orbit.fake({"caldav": {"events": {"work": {"k.ics": ics("k", stamp(tomorrow(), 9), "Klausur")}}}})
+    with server(orbit, tmp_path) as api:
+        connect(api, dav)
+        sync(api)
+        row = titled(api, "Klausur")[0]
+        assert row["calendar_name"] == "Schule" and row["editable"] is False, "new appointments go to Privat, so Schule is only shown"
+        reply = api("/api/chat", {"message": "Verschieb die Klausur auf übermorgen"})[1]["response"]
+        assert reply == "Diesen Termin änderst du im Kalender „Schule“.", reply
+        assert api(f"/api/plan/events/{row['id']}", method="DELETE")[0] == 409
+        assert "k.ics" in fake_events(orbit, "work")

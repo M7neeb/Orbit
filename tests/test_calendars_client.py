@@ -85,3 +85,12 @@ def test_google_ics_address(dav, monkeypatch):
         calendars.read_ics_url(dav.ollama + "/ics/fehlt")
     assert calendars.ics_address(" webcal://calendar.google.com/calendar/ical/x/private-y/basic.ics ") == \
         "https://calendar.google.com/calendar/ical/x/private-y/basic.ics"
+
+
+def test_deleting_what_is_already_gone_is_fine(dav):
+    home = calendars.discover(USER, PASSWORD)[0]["href"]
+    href = calendars.event_href(home, "weg")
+    calendars.delete_event(href, USER, PASSWORD)  # deleted on the iPhone already: nothing left to do
+    with pytest.raises(calendars.GoneError) as err:
+        calendars.get_event(href, USER, PASSWORD)
+    assert str(err.value) == "Diesen Termin gibt es in iCloud nicht mehr."
