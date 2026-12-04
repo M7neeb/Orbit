@@ -8,3 +8,5 @@ segno>=1.6,<2
 pywebpush>=2,<3
 ddgs>=9,<10
 trafilatura>=2,<3
+icalendar>=6,<7
+recurring-ical-events>=3,<4

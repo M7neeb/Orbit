@@ -77,7 +77,7 @@ def _connected_outside(response: httpx.Response, url: str) -> bool:
     return bool(peer) and _public(peer[0])
 
 
-def fetch(url: str) -> tuple[str, str]:
+def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, str]:
     """Loads a page; every redirect is checked again, so a public page cannot lead into the home network."""
     url = check_url(url)
     with httpx.Client(timeout=PAGE_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT,
@@ -98,7 +98,7 @@ def fetch(url: str) -> tuple[str, str]:
                     body = b""
                     for chunk in response.iter_bytes():
                         body += chunk
-                        if len(body) > MAX_BYTES:
+                        if len(body) > max_bytes:
                             break
                     return url, body.decode(response.encoding or "utf-8", "replace")
             except httpx.HTTPError as exc:

@@ -154,6 +154,96 @@ async def geocode(name: str):
     return {"results": [{"name": found[0], "latitude": found[1], "longitude": found[2], "country": "Deutschland"}]} if found else {}
 
 
+def fresh_caldav() -> dict:
+    return {"user": "muneeb@icloud.com", "password": "abcd-efgh-ijkl-mnop", "down": False, "calls": [], "fail_put": False,
+            "calendars": {"home": {"name": "Privat", "color": "#34AADCFF", "comp": ["VEVENT"], "write": True, "events": {}},
+                          "work": {"name": "Schule", "color": "#FF2968FF", "comp": ["VEVENT"], "write": True, "events": {}},
+                          "tasks": {"name": "Erinnerungen", "color": "#CC73E1FF", "comp": ["VTODO"], "write": True, "events": {}},
+                          "shared": {"name": "Familie", "color": "#FFCC00FF", "comp": ["VEVENT"], "write": False, "events": {}}},
+            "ics": {}}
+
+
+state["caldav"] = fresh_caldav()
+DAV = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"'
+
+
+def multistatus(parts: list[str]) -> Response:
+    body = f'<?xml version="1.0"?><d:multistatus {DAV}>' + "".join(parts) + "</d:multistatus>"
+    return Response(body, status_code=207, media_type="application/xml")
+
+
+def dav_entry(href: str, props: str) -> str:
+    return f"<d:response><d:href>{href}</d:href><d:propstat><d:prop>{props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+
+
+@app.api_route("/caldav/{path:path}", methods=["PROPFIND", "REPORT", "GET", "PUT", "DELETE"])
+async def caldav(path: str, request: Request):
+    """Stands in for iCloud's CalDAV server (the parts ORBIT uses)."""
+    dav = state["caldav"]
+    dav["calls"].append([request.method, "/caldav/" + path])
+    if dav["down"]:
+        return Response("down", status_code=503)
+    auth = request.headers.get("authorization", "")
+    if auth != "Basic " + base64.b64encode(f"{dav['user']}:{dav['password']}".encode()).decode():
+        return Response("no", status_code=401)
+    parts = path.strip("/").split("/")
+    if request.method == "PROPFIND" and parts == [""]:
+        return multistatus([dav_entry("/caldav/", "<d:current-user-principal><d:href>/caldav/p1/principal/</d:href></d:current-user-principal>")])
+    if request.method == "PROPFIND" and parts == ["p1", "principal"]:
+        home = str(request.base_url) + "caldav/p1/calendars/"
+        return multistatus([dav_entry("/caldav/p1/principal/", f"<c:calendar-home-set><d:href>{home}</d:href></c:calendar-home-set>")])
+    if request.method == "PROPFIND" and parts == ["p1", "calendars"]:
+        entries = [dav_entry("/caldav/p1/calendars/", "<d:resourcetype><d:collection/></d:resourcetype>")]
+        for name, cal in dav["calendars"].items():
+            comps = "".join(f'<c:comp name="{c}"/>' for c in cal["comp"])
+            rights = "<d:privilege><d:read/></d:privilege>" + ("<d:privilege><d:write/></d:privilege>" if cal["write"] else "")
+            entries.append(dav_entry(f"/caldav/p1/calendars/{name}/",
+                                     f"<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>{cal['name']}</d:displayname>"
+                                     f"<a:calendar-color>{cal['color']}</a:calendar-color><c:supported-calendar-component-set>{comps}</c:supported-calendar-component-set>"
+                                     f"<d:current-user-privilege-set>{rights}</d:current-user-privilege-set>"))
+        return multistatus(entries)
+    if len(parts) >= 3 and parts[:2] == ["p1", "calendars"] and parts[2] in dav["calendars"]:
+        cal = dav["calendars"][parts[2]]
+        if request.method == "REPORT":
+            return multistatus([dav_entry(f"/caldav/p1/calendars/{parts[2]}/{name}",
+                                          f"<d:getetag>{ev['etag']}</d:getetag><c:calendar-data>{xml_escape(ev['ics'])}</c:calendar-data>")
+                                for name, ev in cal["events"].items()])
+        name = parts[3] if len(parts) == 4 else ""
+        current = cal["events"].get(name)
+        if request.method == "GET":
+            return Response(current["ics"], media_type="text/calendar", headers={"ETag": current["etag"]}) if current else Response(status_code=404)
+        if not cal["write"]:
+            return Response(status_code=403)
+        match = request.headers.get("if-match")
+        if request.method == "DELETE":
+            if not current:
+                return Response(status_code=404)
+            if match and match != current["etag"]:
+                return Response(status_code=412)
+            del cal["events"][name]
+            return Response(status_code=204)
+        if request.method == "PUT":
+            if dav["fail_put"]:
+                return Response(status_code=500)
+            if (request.headers.get("if-none-match") == "*" and current) or (match and (not current or match != current["etag"])):
+                return Response(status_code=412)
+            etag = f'"{hashlib.sha1((await request.body())).hexdigest()[:10]}"'
+            cal["events"][name] = {"ics": (await request.body()).decode(), "etag": etag}
+            return Response(status_code=204 if current else 201, headers={"ETag": etag})
+    return Response(status_code=404)
+
+
+def xml_escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+@app.get("/ics/{name}")
+async def ics_feed(name: str):
+    """Stands in for Google's secret iCal address."""
+    feed = state["caldav"]["ics"].get(name)
+    return Response(feed, media_type="text/calendar") if feed is not None else Response("nicht da", status_code=404)
+
+
 @app.post("/test/state")
 async def set_state(body: dict):
     if "loaded" in body:
@@ -165,7 +255,15 @@ async def set_state(body: dict):
     for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
+    if "caldav" in body:
+        for key, value in body["caldav"].items():
+            if key == "events":
+                for cal, events in value.items():
+                    state["caldav"]["calendars"][cal]["events"] = events
+            else:
+                state["caldav"][key] = value
     if body.get("reset"):
+        state["caldav"] = fresh_caldav()
         state["unloads"].clear()
         state["chats"].clear()
         state["dev_answer"], state["dev_delay"] = None, 0
