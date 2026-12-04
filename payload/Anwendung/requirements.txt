@@ -10,3 +10,4 @@ ddgs>=9,<10
 trafilatura>=2,<3
 icalendar>=6,<7
 recurring-ical-events>=3,<4
+pyyaml>=6,<7
