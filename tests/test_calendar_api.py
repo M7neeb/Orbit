@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import time
 
 import pytest
@@ -11,9 +10,15 @@ from test_mail_api import PASSWORD, box, connect  # noqa: F401  (box is a fixtur
 from test_memory_api import server, wait
 
 
+def utc(day: dt.date, hour: int, minute: int = 0) -> str:
+    """This machine's wall-clock time on `day`, in UTC the way iCal writes it. The tests then work in
+    any time zone; the Berlin conversions themselves are checked in test_calendars.py."""
+    when = dt.datetime(day.year, day.month, day.day, hour, minute).astimezone().astimezone(dt.timezone.utc)
+    return f"{when:%Y%m%dT%H%M%S}Z"
+
+
 def stamp(day: dt.date, hour: int) -> str:
-    """A local wall-clock time on `day`, written the way iCloud does with a TZID."""
-    return f"DTSTART;TZID=Europe/Berlin:{day:%Y%m%d}T{hour:02d}0000"
+    return "DTSTART:" + utc(day, hour)
 
 
 def ics(uid: str, start: str, summary: str, *extra: str) -> dict:
@@ -25,18 +30,7 @@ def ics(uid: str, start: str, summary: str, *extra: str) -> dict:
 @pytest.fixture
 def dav(orbit, monkeypatch, box):  # noqa: F811
     monkeypatch.setenv("ORBIT_CALDAV_URL", orbit.ollama + "/caldav")
-    # Server and test agree on the clock: both in Berlin, where summer and winter time matter.
-    before = os.environ.get("TZ")
-    os.environ["TZ"] = "Europe/Berlin"
-    time.tzset()
-    try:
-        yield box
-    finally:
-        if before is None:
-            os.environ.pop("TZ", None)
-        else:
-            os.environ["TZ"] = before
-        time.tzset()
+    return box
 
 
 def tomorrow() -> dt.date:
@@ -105,7 +99,7 @@ def test_new_appointment_goes_to_icloud_with_an_alarm_once(orbit, tmp_path, dav)
 
 def test_outside_appointments_never_come_as_orbit_reminders(orbit, tmp_path, dav):
     soon = dt.datetime.now() + dt.timedelta(minutes=5)
-    start = f"DTSTART;TZID=Europe/Berlin:{soon:%Y%m%dT%H%M00}"
+    start = "DTSTART:" + utc(soon.date(), soon.hour, soon.minute)
     orbit.fake({"caldav": {"events": {"home": {"s.ics": ics("s", start, "Gleich")}}}})
     with server(orbit, tmp_path) as api:
         connect(api, dav)
@@ -143,7 +137,7 @@ def test_move_and_delete_from_the_chat(orbit, tmp_path, dav):
         day = (tomorrow() + dt.timedelta(days=1)).isoformat()
         assert (titled(api, "Zahnarzt")[0]["date"], titled(api, "Zahnarzt")[0]["time"]) == (day, "10:00")
         stored = list(fake_events(orbit).values())[0]["ics"]
-        assert f"DTSTART:{day.replace('-', '')}T090000Z" in stored, "10:00 in Berlin in winter"
+        assert "DTSTART:" + utc(dt.date.fromisoformat(day), 10) in stored, "local 10:00, written in UTC"
         sync(api)
         assert (titled(api, "Zahnarzt")[0]["date"], titled(api, "Zahnarzt")[0]["time"]) == (day, "10:00")
 
