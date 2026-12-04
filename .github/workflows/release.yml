@@ -64,6 +64,13 @@ jobs:
           keyring.set_password('ORBIT-check', 'x', 'ok');
           assert keyring.get_password('ORBIT-check', 'x') == 'ok', type(keyring.get_keyring()).__name__;
           keyring.delete_password('ORBIT-check', 'x'); print(type(keyring.get_keyring()).__name__)"
+      - name: Bundled Python searches and reads web pages
+        working-directory: desktop/runtime/python
+        run: >
+          ./python.exe -c "import ddgs, trafilatura, lxml.etree;
+          html = '<html><head><title>Test</title></head><body><article><h1>Test</h1>' + '<p>Ein Absatz mit genug Text, damit er als Artikel gilt.</p>' * 8 + '</article></body></html>';
+          out = trafilatura.extract(html, output_format='xml', favor_recall=True, with_metadata=True);
+          assert out and 'Ein Absatz' in out, out; print('ok')"
       - name: Build the signed setup
         working-directory: desktop
         env:

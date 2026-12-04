@@ -1,5 +1,12 @@
-ORBIT 0.11.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.12.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.12.0
+- ORBIT schaut selbst im Internet nach, wenn eine Frage aktuelle Fakten braucht (Nachrichten, Ergebnisse, Preise, Öffnungszeiten). Es liest die besten Seiten und nennt sie unter der Antwort als Quellen. „Such im Internet nach …“ geht immer.
+- Neuer Bereich „Browser“ (Alt + W): Adresse oder Suchwörter eingeben, Seiten als ruhigen Text lesen, Links folgen, „Fass diese Seite zusammen“. „Originalseite“ öffnet die echte Seite in einem eigenen ORBIT-Fenster.
+- Wetter für deinen Standort: „Wie wird das Wetter morgen?“, „Regnet es heute?“ und eine Wetterkarte unter Nützliche Tools. Statt des Standorts geht auch eine Stadt.
+- Einstellungen → Internet: Suche an oder aus, Wetter für den Standort oder eine Stadt, und eine Liste der letzten Suchen.
+- Was auf einer Webseite steht, ist für ORBIT nur Lesestoff: Es merkt sich davon nichts und tut deswegen nichts am PC. Adressen im eigenen Netz (Router, andere Geräte, ORBIT selbst) öffnet es nicht.
 
 NEU IN 0.11.0
 - ORBIT steuert den PC, im Chat am PC, auf dem Handy und in Telegram: „Öffne Steam“, „Öffne YouTube“, „Lauter“, „Lautstärke auf 30“, „Nächstes Lied“, „Mach einen Screenshot“, „Such die Datei Referat“ (mit „Öffnen“ bei jedem Treffer).

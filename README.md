@@ -26,6 +26,9 @@ The app's interface is currently in German. An English interface is planned.
 - PC control from the chat, the phone and Telegram: open apps and websites, find and open files,
   volume and music, screenshots. Shutdown, closing apps, installing with winget and changing files
   outside ORBIT's drive always ask first, and every action is listed in the settings
+- Web search when a question needs current facts: ORBIT searches DuckDuckGo, reads the best pages and
+  lists them as sources under the answer. A browser panel shows those pages as plain text, follows
+  links and opens the real page in its own window. Weather for where you are, from Open-Meteo
 - Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
@@ -75,6 +78,11 @@ telemetry and no account. It goes online only in these cases:
   reminders pass through Telegram's servers. The bot key stays in the Windows Credential Manager.
 - **Screenshots:** saved in ORBIT's folder on your PC. They leave it only when you ask for one from
   the phone (over Tailscale) or from Telegram (through Telegram's servers).
+- **Web search:** on unless you turn it off under Einstellungen → Internet. A short search query
+  that ORBIT writes from your question goes to DuckDuckGo, and the pages it reads are loaded from
+  their own sites. Addresses in your home network are never opened.
+- **Weather:** your device's location, rounded to about a kilometre, or the city you entered, goes
+  to Open-Meteo.
 
 ## Code signing policy
 
