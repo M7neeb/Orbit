@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-APP = Path(__file__).resolve().parents[1]
+APP = Path(__file__).resolve().parents[1] / "payload" / "Anwendung"
 sys.path.insert(0, str(APP))
 from backend import skills  # noqa: E402
 

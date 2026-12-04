@@ -135,3 +135,11 @@ def test_app_looks_for_updates_where_releases_put_them():
     release = read(".github/workflows/release.yml")
     assert "latest.json" in release and "--config src-tauri/tauri.updater.conf.json" in release
     assert json.loads(read("desktop/src-tauri/tauri.updater.conf.json")) == {"bundle": {"createUpdaterArtifacts": True}}
+
+
+def test_shipped_tests_run_without_pytest():
+    """ORBIT checks its own changes on the PC with unittest; a shipped test that needs pytest would fail every time."""
+    for path in sorted((REPO / "payload" / "Anwendung" / "tests").glob("test_*.py")):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(import pytest|from pytest)", text, re.M), path.name
+        assert "fake_ollama" not in text, path.name

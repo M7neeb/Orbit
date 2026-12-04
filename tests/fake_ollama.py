@@ -23,7 +23,7 @@ state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answe
          "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
          "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": [],
-         "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": []}
+         "untis": None, "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": []}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -272,6 +272,8 @@ async def set_state(body: dict):
         state["vram_share"] = body["vram_share"]
     if "tg_update" in body:
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
+    if "untis" in body:
+        state["untis"] = None if body["untis"] is None else {**fresh_untis(), **body["untis"]}
     for key in ("github_zips", "skill", "skill_step", "mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
@@ -302,10 +304,135 @@ async def set_state(body: dict):
         state["tg_token"], state["tg_status"] = None, 200
         state["tg_updates"].clear()
         state["tg_calls"].clear()
+        state["untis"] = None
         state["github_zips"], state["skill"], state["skill_asks"] = {}, None, 0
         state["skill_step"], state["skill_steps"] = None, 0
         state["api_calls"].clear()
     return state
+
+
+# WebUntis ----------------------------------------------------------------------------------------
+# One weekly plan for every weekday; "changes" keyed "YYYY-MM-DD HH:MM" cancel a lesson, swap its room or teacher.
+UNTIS_WEEK = [("M", "Mathematik", "08:00", "08:45", "112", "Mül"), ("D", "Deutsch", "09:45", "10:30", "204", "Sch"),
+              ("E", "Englisch", "11:30", "12:15", "112", "Bau")]
+UNTIS_SUBJECTS = {code: n for n, (code, *_) in enumerate(UNTIS_WEEK, 1)}
+UNTIS_ROOMS = {"112": 1, "204": 2, "301": 3}
+UNTIS_TEACHERS = {"Mül": 1, "Sch": 2, "Bau": 3, "Ver": 4}
+
+
+def fresh_untis() -> dict:
+    return {"school": "gym-muster", "user": "muneeb.khan", "key": "JBSWY3DPEHPK3PXP", "password": "schule123", "parent": False,
+            "children": [], "changes": {}, "down": False, "calls": [], "int_types": False, "elem_id": 77}
+
+
+def untis_totp(key: str, at: float) -> str:
+    import hmac
+    import struct
+    secret = base64.b32decode(key.upper() + "=" * (-len(key) % 8))
+    digest = hmac.new(secret, struct.pack(">Q", int(at) // 30), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    return f"{(struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def untis_lessons(start: str, end: str) -> list[dict]:
+    import datetime as dt
+    day, last, out = dt.date.fromisoformat(start), dt.date.fromisoformat(end), []
+    while day <= last:
+        if day.weekday() < 5:
+            for code, name, begin, finish, room, teacher in UNTIS_WEEK:
+                change = state["untis"]["changes"].get(f"{day.isoformat()} {begin}", {})
+                out.append({"id": int(day.strftime("%Y%m%d")) * 10 + UNTIS_SUBJECTS[code], "date": day.isoformat(), "start": begin, "end": finish,
+                            "code": code, "name": name, "room": change.get("room", room), "org_room": room, "teacher": change.get("teacher", teacher),
+                            "org_teacher": teacher, "cancelled": bool(change.get("cancelled")), "info": change.get("info", "")})
+        day += dt.timedelta(days=1)
+    return out
+
+
+def untis_error(rid, code, message):
+    return {"id": rid, "jsonrpc": "2.0", "error": {"code": code, "message": message}}
+
+
+@app.post("/untis/WebUntis/jsonrpc_intern.do")
+async def untis_intern(request: Request, m: str = "", school: str = ""):
+    body = await request.json()
+    untis = state["untis"]
+    if untis is None or untis["down"]:
+        return Response("Service Unavailable", status_code=503)
+    untis["calls"].append(m)
+    params = body["params"][0]
+    auth = params.get("auth") or {}
+    if school != untis["school"]:
+        return untis_error(body["id"], -8500, "invalid schoolname")
+    now = auth.get("clientTime", 0) / 1000
+    good = {untis_totp(untis["key"], now + shift) for shift in (-30, 0, 30)}
+    if auth.get("user") != untis["user"] or f"{int(auth.get('otp', -1)):06d}" not in good:
+        return untis_error(body["id"], -8504, "bad credentials")
+    kind = (lambda name, number: number if untis["int_types"] else name)
+    master = {"timeStamp": 1, "subjects": [{"id": n, "name": c, "longName": UNTIS_WEEK[n - 1][1]} for c, n in UNTIS_SUBJECTS.items()],
+              "rooms": [{"id": n, "name": r, "longName": f"Raum {r}"} for r, n in UNTIS_ROOMS.items()],
+              "teachers": [{"id": n, "name": t, "firstName": "", "lastName": t} for t, n in UNTIS_TEACHERS.items()]}
+    if m == "getUserData2017":
+        user = {"elemId": 0 if untis["parent"] else untis["elem_id"], "elemType": kind("LEGAL_GUARDIAN", 12) if untis["parent"] else kind("STUDENT", 5),
+                "displayName": "Elternteil Khan" if untis["parent"] else "Muneeb Khan", "children": untis["children"]}
+        return {"id": body["id"], "jsonrpc": "2.0", "result": {"masterData": master, "userData": user}}
+    if m == "getTimetable2017":
+        untis["asked_for"] = {"id": params["id"], "type": params["type"]}
+        periods = []
+        for lesson in untis_lessons(params["startDate"], params["endDate"]):
+            states = ["CANCELLED"] if lesson["cancelled"] else ["REGULAR"]
+            periods.append({"id": lesson["id"], "lessonId": lesson["id"] // 10, "startDateTime": f"{lesson['date']}T{lesson['start']}",
+                            "endDateTime": f"{lesson['date']}T{lesson['end']}", "text": {"lesson": "", "substitution": lesson["info"], "info": ""},
+                            "elements": [{"type": kind("CLASS", 1), "id": 9, "orgId": 9},
+                                         {"type": kind("TEACHER", 2), "id": UNTIS_TEACHERS[lesson["teacher"]], "orgId": UNTIS_TEACHERS[lesson["org_teacher"]]},
+                                         {"type": kind("SUBJECT", 3), "id": UNTIS_SUBJECTS[lesson["code"]], "orgId": UNTIS_SUBJECTS[lesson["code"]]},
+                                         {"type": kind("ROOM", 4), "id": UNTIS_ROOMS[lesson["room"]], "orgId": UNTIS_ROOMS[lesson["org_room"]]}],
+                            "is": states, "can": []})
+        periods.append({"id": 1, "lessonId": 1, "startDateTime": f"{params['startDate']}T10:30", "endDateTime": f"{params['startDate']}T10:45",
+                        "text": {}, "elements": [], "is": ["BREAK_SUPERVISION"], "can": []})
+        return {"id": body["id"], "jsonrpc": "2.0", "result": {"timetable": {"periods": periods}, "masterData": master}}
+    return untis_error(body["id"], -32601, "method not found")
+
+
+@app.post("/untis/WebUntis/jsonrpc.do")
+async def untis_public(request: Request, school: str = ""):
+    body = await request.json()
+    untis = state["untis"]
+    if untis is None or untis["down"]:
+        return Response("Service Unavailable", status_code=503)
+    method, params = body["method"], body.get("params") or {}
+    untis["calls"].append(method)
+    session = request.cookies.get("JSESSIONID")
+    if method == "authenticate":
+        if school != untis["school"] or params.get("user") != untis["user"] or params.get("password") != untis["password"]:
+            return untis_error(body["id"], -8504, "bad credentials")
+        response = Response(json.dumps({"id": body["id"], "jsonrpc": "2.0", "result": {
+            "sessionId": "S1", "personType": 12 if untis["parent"] else 5, "personId": untis["elem_id"]}}), media_type="application/json")
+        response.set_cookie("JSESSIONID", "S1")
+        return response
+    if session != "S1":
+        return untis_error(body["id"], -8520, "not authenticated")
+    if method == "logout":
+        return {"id": body["id"], "jsonrpc": "2.0", "result": None}
+    if method == "getTimetable":
+        options = params["options"]
+        to_iso = lambda v: f"{str(v)[:4]}-{str(v)[4:6]}-{str(v)[6:]}"  # noqa: E731
+        untis["asked_for"] = options["element"]
+        lessons = []
+        for lesson in untis_lessons(to_iso(options["startDate"]), to_iso(options["endDate"])):
+            room = {"id": UNTIS_ROOMS[lesson["room"]], "name": lesson["room"], "longname": f"Raum {lesson['room']}"}
+            if lesson["room"] != lesson["org_room"]:
+                room.update(orgid=UNTIS_ROOMS[lesson["org_room"]], orgname=lesson["org_room"])
+            entry = {"id": lesson["id"], "date": int(lesson["date"].replace("-", "")), "startTime": int(lesson["start"].replace(":", "")),
+                     "endTime": int(lesson["end"].replace(":", "")), "su": [{"id": UNTIS_SUBJECTS[lesson["code"]], "name": lesson["code"], "longname": lesson["name"]}],
+                     "ro": [room], "te": [{"id": UNTIS_TEACHERS[lesson["teacher"]], "name": lesson["teacher"]}]}
+            if lesson["cancelled"]:
+                entry["code"] = "cancelled"
+            elif lesson["teacher"] != lesson["org_teacher"]:
+                entry["code"] = "irregular"
+                entry["substText"] = lesson["info"]
+            lessons.append(entry)
+        return {"id": body["id"], "jsonrpc": "2.0", "result": lessons}
+    return untis_error(body["id"], -32601, "method not found")
 
 
 @app.get("/github/repos/{owner}/{repo}/zipball/{ref:path}")
