@@ -10,6 +10,8 @@ import base64
 import hashlib
 import json
 import re
+from email.parser import BytesParser
+from email.policy import default as email_policy
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
@@ -154,7 +156,15 @@ async def telegram(token: str, method: str, request: Request):
         return Response(status_code=state["tg_status"])
     if token != state["tg_token"]:
         return Response('{"ok":false,"error_code":401,"description":"Unauthorized"}', status_code=401, media_type="application/json")
-    body = await request.json() if await request.body() else {}
+    raw = await request.body()
+    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+        # sendPhoto: keep the text fields and how big the upload was.
+        form = BytesParser(policy=email_policy).parsebytes(b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + raw)
+        parts = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in form.iter_parts()}
+        body = {k: v.decode() for k, v in parts.items() if k != "photo"}
+        body["size"] = len(parts.get("photo") or b"")
+    else:
+        body = json.loads(raw) if raw else {}
     if method == "getMe":
         return {"ok": True, "result": {"id": 1, "is_bot": True, "first_name": "ORBIT", "username": "orbit_test_bot"}}
     if method == "getUpdates":

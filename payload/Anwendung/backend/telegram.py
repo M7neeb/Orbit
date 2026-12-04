@@ -5,6 +5,7 @@ The bot token is part of every request URL, so errors are reported without the U
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -17,6 +18,8 @@ TOKEN_NAME = "telegram_bot_token"
 TOKEN_RE = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{30,60}")
 START_RE = re.compile(r"/start(?:@\w+)?(?:\s+(\d{6}))?")
 BUTTON_RE = re.compile(r"(done|snooze):(task|event):(\d{1,12})")
+PC_BUTTON_RE = re.compile(r"pc(yes|no):([0-9a-f]{16})|pcopen:([0-9a-f]{8}):(\d{1,3})|(pcstop)")
+MAX_FILE_BUTTONS = 10
 MAX_TEXT = 4000  # Telegram allows 4096 characters per message
 # httpx logs every request URL, and the URL holds the token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -42,11 +45,17 @@ def new_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def call(token: str, method: str, payload: Optional[dict] = None, timeout: float = 15.0):
+def call(token: str, method: str, payload: Optional[dict] = None, timeout: float = 15.0, files: Optional[dict] = None):
     if not valid_token(token):
         raise TelegramError("ungültiger Schlüssel", unauthorized=True)
     try:
-        r = httpx.post(f"{api_base()}/bot{token}/{method}", json=payload or {}, timeout=timeout)
+        url = f"{api_base()}/bot{token}/{method}"
+        if files:
+            # Uploads go as a form; Telegram reads the other fields as text there.
+            fields = {k: v if isinstance(v, str) else json.dumps(v) if isinstance(v, dict) else str(v) for k, v in (payload or {}).items()}
+            r = httpx.post(url, data=fields, files=files, timeout=timeout)
+        else:
+            r = httpx.post(url, json=payload or {}, timeout=timeout)
     except httpx.HTTPError as exc:
         raise TelegramError(f"{method}: {type(exc).__name__}") from None
     if r.status_code in (401, 404):
@@ -90,6 +99,14 @@ def handle_update(update: dict, state: dict) -> list[tuple]:
         chat = ((query.get("message") or {}).get("chat") or {}).get("id")
         if chat != state["chat_id"]:
             return []
+        message_id = (query.get("message") or {}).get("message_id")
+        pc_button = PC_BUTTON_RE.fullmatch(query.get("data") or "")
+        if pc_button:
+            if pc_button[1]:
+                return [("pc_confirm", pc_button[2], pc_button[1] == "yes", query.get("id"), message_id)]
+            if pc_button[3]:
+                return [("pc_open", pc_button[3], int(pc_button[4]), query.get("id"))]
+            return [("pc_stop", query.get("id"), message_id)]
         found = BUTTON_RE.fullmatch(query.get("data") or "")
         if not found:
             return [("ack", query.get("id"))]
@@ -104,6 +121,22 @@ def reminder_message(message: dict) -> tuple[str, Optional[dict]]:
     item = f"{message['kind']}:{message['id']}"
     return text, {"inline_keyboard": [[{"text": "Erledigt", "callback_data": f"done:{item}"},
                                        {"text": "In 1 Stunde", "callback_data": f"snooze:{item}"}]]}
+
+
+def pc_markup(pc: Optional[dict]) -> Optional[dict]:
+    """Buttons for a reply that did something on the PC."""
+    if not pc:
+        return None
+    if pc.get("confirm"):
+        pending = pc["confirm"]["id"]
+        return {"inline_keyboard": [[{"text": "Ja, ausführen", "callback_data": f"pcyes:{pending}"},
+                                     {"text": "Abbrechen", "callback_data": f"pcno:{pending}"}]]}
+    if pc.get("files"):
+        return {"inline_keyboard": [[{"text": f"Öffnen: {f['name']}"[:60], "callback_data": f"pcopen:{pc['search']}:{f['index']}"}]
+                                    for f in pc["files"][:MAX_FILE_BUTTONS]]}
+    if pc.get("cancel_power"):
+        return {"inline_keyboard": [[{"text": "Herunterfahren abbrechen", "callback_data": "pcstop"}]]}
+    return None
 
 
 def split_text(text: str) -> list[str]:

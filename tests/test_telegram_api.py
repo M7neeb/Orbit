@@ -205,3 +205,51 @@ def test_telegram_settings_on_the_pc(orbit, tmp_path):
         section.get_by_text("Telegram ist aus.").wait_for()
         assert TOKEN not in page.content()
         assert not errors, errors
+
+
+def test_pc_commands_from_telegram(orbit, tmp_path, monkeypatch):
+    from test_pc_api import APPS, ELSEWHERE, FILES
+    state = tmp_path / "pc.json"
+    state.write_text(json.dumps({"apps": APPS, "files": FILES, "packages": []}), encoding="utf-8")
+    monkeypatch.setenv("ORBIT_PC_FAKE", str(state))
+    pc_calls = lambda: json.loads(state.read_text(encoding="utf-8")).get("calls", [])  # noqa: E731
+
+    def sent(text):
+        """The message ORBIT sent with this text, and the id Telegram gave it."""
+        found = wait(lambda: [(i + 1, c["body"]) for i, c in enumerate(orbit.fake()["tg_calls"])
+                              if c["method"] == "sendMessage" and c["body"]["text"].startswith(text)])
+        return found[-1]
+
+    with server(orbit, tmp_path) as api:
+        link(orbit, api)
+        write(orbit, "Mach einen Screenshot")
+        photo = wait(lambda: calls(orbit, "sendPhoto"))[0]
+        assert photo["chat_id"] == "42" and photo["size"] > 60 and photo["caption"].startswith("Hier ist der Screenshot.")
+
+        write(orbit, "Fahr den PC herunter")
+        message_id, asked = sent("PC in 30 Sekunden herunterfahren?")
+        buttons = asked["reply_markup"]["inline_keyboard"][0]
+        assert [b["text"] for b in buttons] == ["Ja, ausführen", "Abbrechen"]
+        assert not [c for c in pc_calls() if c[0] == "power"], "nothing before the yes"
+        press(orbit, buttons[0]["callback_data"], message_id)
+        wait(lambda: ["power", ["shutdown", 30]] in pc_calls())
+        stop_id, done = sent("Der PC fährt in 30 Sekunden herunter.")
+        assert {"chat_id": 42, "message_id": message_id, "reply_markup": {"inline_keyboard": []}} in calls(orbit, "editMessageReplyMarkup")
+        assert done["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "pcstop"
+        press(orbit, "pcstop", stop_id)
+        wait(lambda: ["cancel_power", []] in pc_calls())
+        press(orbit, buttons[0]["callback_data"], message_id)
+        sent("Diese Anfrage ist abgelaufen.")
+
+        asked_on_pc = api("/api/chat", {"message": "Ruhezustand"})[1]["pc"]["confirm"]["id"]
+        press(orbit, f"pcyes:{asked_on_pc}", 1)
+        sent(ELSEWHERE)
+        assert not [c for c in pc_calls() if c[:2] == ["power", ["sleep", 30]]], "the PC's question is answered at the PC"
+
+        write(orbit, "Such die Datei Referat")
+        message_id, found = sent("Gefunden (2):")
+        rows = found["reply_markup"]["inline_keyboard"]
+        assert [r[0]["text"] for r in rows] == ["Öffnen: Referat.docx", "Öffnen: Referat alt.docx"]
+        press(orbit, rows[1][0]["callback_data"], message_id)
+        wait(lambda: ["open_path", [FILES[1]]] in pc_calls())
+        sent("Ich öffne „Referat alt.docx“.")

@@ -71,6 +71,33 @@ class Buttons(unittest.TestCase):
         self.assertEqual((text, markup), ("3 Erinnerungen verpasst\nA, B, C", None), "a summary has no buttons")
 
 
+class PcButtons(unittest.TestCase):
+    ID = "0123456789abcdef"
+
+    def test_pc_buttons_are_read(self):
+        self.assertEqual(telegram.handle_update(button(f"pcyes:{self.ID}"), LINKED), [("pc_confirm", self.ID, True, "cb1", 9)])
+        self.assertEqual(telegram.handle_update(button(f"pcno:{self.ID}"), LINKED), [("pc_confirm", self.ID, False, "cb1", 9)])
+        self.assertEqual(telegram.handle_update(button("pcopen:0a1b2c3d:4"), LINKED), [("pc_open", "0a1b2c3d", 4, "cb1")])
+        self.assertEqual(telegram.handle_update(button("pcstop"), LINKED), [("pc_stop", "cb1", 9)])
+        for bad in ("pcyes:x", "pcyes:0123456789abcdef0", "pcopen:0a1b2c3d:", "pcopen:zz:1", "pcstop:1"):
+            self.assertEqual(telegram.handle_update(button(bad), LINKED), [("ack", "cb1")], bad)
+        self.assertEqual(telegram.handle_update(button(f"pcyes:{self.ID}", chat=99), LINKED), [], "another chat")
+
+    def test_pc_markup(self):
+        self.assertIsNone(telegram.pc_markup(None))
+        self.assertIsNone(telegram.pc_markup({"image": "/api/pc/screenshot/a.png"}))
+        self.assertEqual(telegram.pc_markup({"confirm": {"id": self.ID, "text": "?"}}),
+                         {"inline_keyboard": [[{"text": "Ja, ausführen", "callback_data": f"pcyes:{self.ID}"},
+                                               {"text": "Abbrechen", "callback_data": f"pcno:{self.ID}"}]]})
+        files = [{"index": i, "name": f"Datei {i}.docx" + "x" * (60 if i == 1 else 0), "folder": "C:\\"} for i in range(12)]
+        rows = telegram.pc_markup({"search": "0a1b2c3d", "files": files})["inline_keyboard"]
+        self.assertEqual(len(rows), 10, "at most ten buttons")
+        self.assertEqual(rows[0], [{"text": "Öffnen: Datei 0.docx", "callback_data": "pcopen:0a1b2c3d:0"}])
+        self.assertLessEqual(len(rows[1][0]["text"]), 60)
+        self.assertEqual(telegram.pc_markup({"cancel_power": True}),
+                         {"inline_keyboard": [[{"text": "Herunterfahren abbrechen", "callback_data": "pcstop"}]]})
+
+
 class Token(unittest.TestCase):
     def test_only_real_looking_tokens_are_accepted(self):
         self.assertTrue(telegram.valid_token("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"))

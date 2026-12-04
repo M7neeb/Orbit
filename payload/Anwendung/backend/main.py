@@ -1821,11 +1821,13 @@ async def telegram_act(action: tuple) -> None:
         except telegram.TelegramError:
             pass
         try:
-            reply = (await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main"), "telegram"))["response"]
+            reply = await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main"), "telegram")
         except Exception as exc:
             log(f"Telegram-Nachricht nicht beantwortet: {type(exc).__name__}: {exc}")
-            reply = TELEGRAM_FAILED
-        await asyncio.to_thread(telegram_send, reply)
+            reply = {"response": TELEGRAM_FAILED}
+        await asyncio.to_thread(telegram_reply, reply)
+    elif kind in ("pc_confirm", "pc_open", "pc_stop"):
+        await telegram_pc_button(action)
     elif kind in ("done", "snooze"):
         _, item_kind, item_id, query_id, message_id = action
         if kind == "done":
@@ -1840,6 +1842,39 @@ async def telegram_act(action: tuple) -> None:
                                 {"callback_query_id": query_id, "text": "Erledigt" if kind == "done" else "Kommt in einer Stunde wieder"})
     elif kind == "ack":
         await asyncio.to_thread(telegram.call, telegram_token() or "", "answerCallbackQuery", {"callback_query_id": action[1]})
+
+
+def telegram_reply(reply: dict) -> None:
+    """A chat reply in Telegram: the screenshot as a photo, PC questions and found files with buttons."""
+    pc_extra = reply.get("pc") or {}
+    if pc_extra.get("image"):
+        path = ROOT / "Screenshots" / pc_extra["image"].rsplit("/", 1)[-1]
+        with path.open("rb") as picture:
+            telegram.call(telegram_token() or "", "sendPhoto", {"chat_id": settings["telegram_chat_id"], "caption": reply["response"][:1000]},
+                          60, files={"photo": (path.name, picture, "image/png")})
+        return
+    telegram_send(reply["response"], telegram.pc_markup(pc_extra))
+
+
+async def telegram_pc_button(action: tuple) -> None:
+    kind, token, chat_id = action[0], telegram_token() or "", settings["telegram_chat_id"]
+    query_id = action[3] if kind != "pc_stop" else action[1]
+    message_id = action[4] if kind == "pc_confirm" else action[2] if kind == "pc_stop" else None
+    if message_id is not None:
+        # The question is answered, whatever comes of it: its buttons go.
+        await asyncio.to_thread(telegram.call, token, "editMessageReplyMarkup",
+                                {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}})
+    await asyncio.to_thread(telegram.call, token, "answerCallbackQuery", {"callback_query_id": query_id})
+    try:
+        if kind == "pc_confirm":
+            reply = await pc_confirm(action[1], action[2], "telegram")
+        elif kind == "pc_open":
+            reply = await pc_open_found("telegram", action[1], action[2])
+        else:
+            reply = await pc_cancel("telegram")
+    except HTTPException as exc:
+        reply = {"response": exc.detail}
+    await asyncio.to_thread(telegram_reply, reply)
 
 
 async def telegram_pause(seconds: float) -> None:
@@ -2475,25 +2510,31 @@ class PcOpen(BaseModel):
     index: int = Field(ge=0, lt=1000)
 
 
-@app.post("/api/pc/open")
-async def pc_open(body: PcOpen, request: Request):
-    origin = origin_of(request)
+async def pc_open_found(origin: str, search: str, index: int) -> dict:
     blocked = pc_blocked(origin)
     if blocked:
         raise HTTPException(status_code=403, detail=blocked)
     found = PC_FOUND.get(origin)
-    if not found or found["search"] != body.search or body.index >= len(found["paths"]):
+    if not found or found["search"] != search or index >= len(found["paths"]):
         raise HTTPException(status_code=404, detail="Diese Liste ist veraltet. Such bitte noch einmal.")
-    return await pc_execute({"action": "open_path", "path": found["paths"][body.index]}, origin, "main")
+    return await pc_execute({"action": "open_path", "path": found["paths"][index]}, origin, "main")
 
 
-@app.post("/api/pc/cancel-power")
-async def pc_cancel_power(request: Request):
-    origin = origin_of(request)
+async def pc_cancel(origin: str) -> dict:
     blocked = pc_blocked(origin)
     if blocked:
         raise HTTPException(status_code=403, detail=blocked)
     return await pc_execute({"action": "cancel_power"}, origin, "main")
+
+
+@app.post("/api/pc/open")
+async def pc_open(body: PcOpen, request: Request):
+    return await pc_open_found(origin_of(request), body.search, body.index)
+
+
+@app.post("/api/pc/cancel-power")
+async def pc_cancel_power(request: Request):
+    return await pc_cancel(origin_of(request))
 
 
 @app.get("/api/pc/screenshot/{name}")
