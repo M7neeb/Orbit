@@ -767,7 +767,7 @@ function drawCalendar(el){
     const where=a.place?esc(a.place)+(CITIES[a.place]?', '+COUNTRY[CITIES[a.place][2]][0]:''):a.calendar?'':a.source==='chat'?'aus dem Chat':'ohne Ort';
     const src=a.calendar?`<span class="src"><i class="sw" style="background:${/^#[0-9a-f]{3,8}$/i.test(a.color||'')?a.color:'var(--mute)'}"></i>${esc(a.calendar_name||'Kalender')}</span>${where?' · ':''}`:'';
     const ro=a.editable===false;
-    const st=a.status==='cancelled'?'<em class="st">fällt aus</em> · ':a.status==='changed'?`<em class="st">${esc(a.note||'geändert')}</em> · `:'';
+    const st=a.status==='cancelled'?'<em class="st">fällt aus</em> · ':a.status==='changed'?`<em class="st">${esc(a.info||'geändert')}</em> · `:'';
     list+=`<div class="ap${ro?' ro':''}${a.status?' '+(a.status==='cancelled'?'cancelled':'changed'):''}" ${ro?`data-ro="${a.id}"`:`data-ev="${a.id}"`} tabindex="0" title="${ro?'Nur anzeigen':'Bearbeiten'}"><span class="time">${a.time||'ganztags'}${a.end_time?`<i>${a.end_time}</i>`:''}</span><div class="d"><b>${esc(a.title)}</b><small>${st}${src}${where}</small></div></div>`}
   const dayTasks=P.day?T.filter(t=>t.due_date===P.day):[];
   el.innerHTML=`<div class="cal-h"><button data-nav="-1" aria-label="Voriger Monat">‹</button><span>${new Date(y,m,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</span><button data-nav="1" aria-label="Nächster Monat">›</button></div>

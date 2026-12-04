@@ -3374,16 +3374,16 @@ def calendar_upsert(cal_id: str, found: list[dict]) -> None:
                 continue
             keep.add(key)
             values = (ev["title"][:200], ev["date"], ev["time"], ev["place"][:200], ev.get("href"), ev.get("etag"), ev["uid"], int(ev["recurring"]),
-                      ev.get("end_time"), ev.get("status"), (ev.get("note") or None) and ev["note"][:300])
+                      ev.get("end_time"), ev.get("status"), (ev.get("info") or None) and ev["info"][:300])
             row = have.get(key)
             if row is None:
                 con.execute("INSERT OR IGNORE INTO plan_events(title,date,time,place,source,created_at,updated_at,calendar,remote_key,remote_href,remote_etag,"
-                            "remote_uid,recurring,end_time,status,note) VALUES(?,?,?,?,'calendar',?,?,?,?,?,?,?,?,?,?,?)",
+                            "remote_uid,recurring,end_time,status,info) VALUES(?,?,?,?,'calendar',?,?,?,?,?,?,?,?,?,?,?)",
                             (*values[:4], stamp, stamp, cal_id, key, *values[4:]))
             elif tuple(row[c] for c in ("title", "date", "time", "place", "remote_href", "remote_etag", "remote_uid", "recurring",
-                                        "end_time", "status", "note")) != values:
+                                        "end_time", "status", "info")) != values:
                 con.execute("UPDATE plan_events SET title=?,date=?,time=?,place=?,remote_href=?,remote_etag=?,remote_uid=?,recurring=?,"
-                            "end_time=?,status=?,note=?,updated_at=? WHERE id=?", (*values, stamp, row["id"]))
+                            "end_time=?,status=?,info=?,updated_at=? WHERE id=?", (*values, stamp, row["id"]))
         gone = [r["id"] for k, r in have.items() if k not in keep]
         con.executemany("DELETE FROM plan_events WHERE id=?", [(i,) for i in gone])
 
@@ -4112,7 +4112,7 @@ def lesson_line(row) -> str:
     if row["status"] == "cancelled":
         return f"{title} – fällt aus"
     if row["status"] == "changed":
-        return f"{title} – {row['note'] or 'geändert'}"
+        return f"{title} – {row['info'] or 'geändert'}"
     return f"{title} ({place})" if place else title
 
 
@@ -4124,7 +4124,7 @@ def untis_range() -> tuple[date, date]:
 
 def untis_events(lessons: list[dict]) -> list[dict]:
     return [{"key": x["key"], "title": x["subject"], "date": x["date"], "time": x["start"], "place": f"Raum {x['room']}" if x["room"] else "",
-             "href": None, "etag": None, "uid": x["key"], "recurring": False, "end_time": x["end"], "status": x["status"], "note": x["note"]}
+             "href": None, "etag": None, "uid": x["key"], "recurring": False, "end_time": x["end"], "status": x["status"], "info": x["note"]}
             for x in lessons]
 
 

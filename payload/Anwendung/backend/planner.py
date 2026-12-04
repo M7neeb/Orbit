@@ -61,8 +61,8 @@ def init(con: sqlite3.Connection) -> None:
     have = {row[1] for row in con.execute("PRAGMA table_info(plan_events)")}
     for column, kind in (("calendar", "TEXT"), ("remote_key", "TEXT"), ("remote_href", "TEXT"), ("remote_etag", "TEXT"),
                          ("remote_uid", "TEXT"), ("recurring", "INTEGER NOT NULL DEFAULT 0"),
-                         # 0.14.0: lessons from WebUntis have an end, can be cancelled or changed, and carry a note.
-                         ("end_time", "TEXT"), ("status", "TEXT"), ("note", "TEXT")):
+                         # 0.14.0: lessons from WebUntis have an end, can be cancelled or changed, and carry a line of information.
+                         ("end_time", "TEXT"), ("status", "TEXT"), ("info", "TEXT")):
         if column not in have:
             con.execute(f"ALTER TABLE plan_events ADD COLUMN {column} {kind}")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_events_remote ON plan_events(calendar, remote_key) WHERE calendar IS NOT NULL")

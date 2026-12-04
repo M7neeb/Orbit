@@ -111,6 +111,7 @@ def test_change_today_sends_one_notice(untis, tmp_path):
         assert [d for d in api("/api/reminders/due")[1]["due"] if d["kind"] == "untis"] == []
         cancelled = lessons(api, tomorrow)[0]
         assert cancelled["status"] == "cancelled" and lessons(api, today())[1]["status"] == "changed"
+        assert lessons(api, today())[1]["info"] == "Raum 301 statt 204"
 
 
 def test_down_keeps_lessons(untis, tmp_path):
