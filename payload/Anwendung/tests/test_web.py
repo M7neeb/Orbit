@@ -45,6 +45,39 @@ class Addresses(unittest.TestCase):
         with self.assertRaises(web.WebError):
             web.check_url("http://127.0.0.1:11434/x")
 
+    def test_a_name_that_changes_to_the_own_network_is_refused(self):
+        """A name may answer with a public address for the check and with 127.0.0.1 a moment later."""
+        import http.server
+        import threading
+        from unittest import mock
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<html><body><p>Ollama intern</p></body></html>")
+
+            def log_message(self, *args):
+                pass
+
+        local = http.server.HTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=local.serve_forever, daemon=True).start()
+        self.addCleanup(local.shutdown)
+        real = socket.getaddrinfo
+        answers = iter(["93.184.216.34"])
+
+        def changing(host, port, *args, **kwargs):
+            if host != "wechsel.example":
+                return real(host, port, *args, **kwargs)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers, "127.0.0.1"), port))]
+
+        no_proxy = {k: "" for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")}
+        with mock.patch.dict(os.environ, no_proxy), mock.patch("socket.getaddrinfo", changing):
+            with self.assertRaises(web.WebError) as caught:
+                web.fetch(f"http://wechsel.example:{local.server_port}/")
+        self.assertEqual(str(caught.exception), web.OWN_NETWORK)
+
     def test_own_network_text(self):
         with self.assertRaises(web.WebError) as caught:
             web.check_url("http://192.168.0.1/")

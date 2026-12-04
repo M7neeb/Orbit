@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Optional
 from urllib.parse import urljoin, urlsplit
@@ -40,7 +41,7 @@ def _public(address: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified)
 
 
-def check_url(url: str, resolve=socket.getaddrinfo) -> str:
+def check_url(url: str, resolve=None) -> str:
     """The address as ORBIT will load it, or WebError when it must not be loaded."""
     url = url.strip()
     if not re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I):
@@ -53,12 +54,27 @@ def check_url(url: str, resolve=socket.getaddrinfo) -> str:
     if f"{host}:{port}" in allowed_hosts():
         return url
     try:
-        found = resolve(host, port, proto=socket.IPPROTO_TCP)
+        found = (resolve or socket.getaddrinfo)(host, port, proto=socket.IPPROTO_TCP)
     except (socket.gaierror, UnicodeError, OSError):
         raise WebError(f"Die Seite {host} gibt es nicht oder sie ist nicht erreichbar.") from None
     if not found or not all(_public(entry[4][0]) for entry in found):
         raise WebError(OWN_NETWORK)
     return url
+
+
+def _connected_outside(response: httpx.Response, url: str) -> bool:
+    """The address the page really came from. A name can answer the check with a public address and the
+    connection a moment later with 127.0.0.1; looking at the open connection catches that."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if f"{host}:{parts.port or (443 if parts.scheme == 'https' else 80)}" in allowed_hosts():
+        return True
+    proxies = urllib.request.getproxies_environment()
+    if (proxies.get(parts.scheme) or proxies.get("all")) and not urllib.request.proxy_bypass_environment(host):
+        return True  # the proxy connects to the site, not ORBIT
+    stream = response.extensions.get("network_stream")
+    peer = stream.get_extra_info("server_addr") if stream else None
+    return bool(peer) and _public(peer[0])
 
 
 def fetch(url: str) -> tuple[str, str]:
@@ -69,6 +85,8 @@ def fetch(url: str) -> tuple[str, str]:
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 with client.stream("GET", url) as response:
+                    if not _connected_outside(response, url):
+                        raise WebError(OWN_NETWORK)
                     if response.is_redirect and response.headers.get("location"):
                         url = check_url(urljoin(url, response.headers["location"]))
                         continue

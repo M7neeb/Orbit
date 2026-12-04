@@ -138,3 +138,25 @@ def test_phone_sees_sources_and_reads_pages(orbit, tmp_path, web):
         assert page.locator("#netLog").is_hidden()
         page.screenshot(path=str(tmp_path / "phone-browser.png"))
         assert not errors, errors
+
+
+def test_refused_location_asks_for_a_city(orbit, tmp_path, web):
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.add_init_script("""window.asked = 0; navigator.geolocation.getCurrentPosition = (ok, fail) => { window.asked++; setTimeout(() => fail({code: 1, message: 'denied'}), 50); };""")
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(api.url)
+        page.wait_for_selector("#nav .nav")
+        page.locator(".nav[data-id='tools']").first.click(force=True)
+        page.locator("#wxBody").get_by_text("Standort nicht erlaubt. Trag unter Einstellungen → Internet eine Stadt ein.").wait_for()
+        page.locator(".nav[data-id='sprechen']").first.click(force=True)
+        page.wait_for_selector("#orbitChatInput")
+        say(page, "Wie wird das Wetter morgen?")
+        page.wait_for_timeout(300)
+        texts = page.locator("#orbitChatLog .orbit-chat-msg.assistant").all_inner_texts()
+        assert len(texts) == 1 and "Wo bist du gerade?" in texts[0], "a refused location is not asked for again"
+        assert orbit.fake()["weather_asks"] == [] and page.evaluate("window.asked") == 1
+        assert not errors, errors
+        browser.close()
