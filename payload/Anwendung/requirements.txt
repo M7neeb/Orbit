@@ -6,3 +6,5 @@ numpy>=1.26,<3
 keyring>=24,<27
 segno>=1.6,<2
 pywebpush>=2,<3
+ddgs>=9,<10
+trafilatura>=2,<3

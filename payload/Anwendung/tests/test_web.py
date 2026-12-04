@@ -1,0 +1,106 @@
+"""Web pages: which addresses ORBIT may load, what it reads from them, and when it searches."""
+from __future__ import annotations
+
+import os
+import socket
+import sys
+import unittest
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP))
+from backend import web  # noqa: E402
+
+ARTICLE = (Path(__file__).parent / "web_article.html").read_text(encoding="utf-8")
+
+
+def resolver(table):
+    def resolve(host, port, *args, **kwargs):
+        if host not in table:
+            raise socket.gaierror("unknown")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (table[host], port))]
+    return resolve
+
+
+class Addresses(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("ORBIT_WEB_ALLOW_HOSTS", None)
+
+    def tearDown(self):
+        os.environ.pop("ORBIT_WEB_ALLOW_HOSTS", None)
+
+    def test_own_network_is_refused(self):
+        names = resolver({"router.example": "192.168.1.10", "news.example": "93.184.216.34"})
+        for url in ("file:///C:/Windows/win.ini", "javascript:alert(1)", "ftp://news.example/", "http://127.0.0.1:11434/api/tags",
+                    "http://[::1]/", "http://192.168.0.1/", "http://10.0.0.5/", "http://169.254.1.1/", "http://0.0.0.0/",
+                    "http://router.example/", "http://localhost/", "http://gibtsnicht.example/", "https://"):
+            with self.assertRaises(web.WebError, msg=url):
+                web.check_url(url, resolve=names)
+        self.assertEqual(web.check_url("https://news.example/a?b=1", resolve=names), "https://news.example/a?b=1")
+        self.assertEqual(web.check_url("news.example/a", resolve=names), "https://news.example/a", "no scheme means https")
+
+    def test_the_test_allow_list_is_exact(self):
+        os.environ["ORBIT_WEB_ALLOW_HOSTS"] = "127.0.0.1:5000"
+        self.assertEqual(web.check_url("http://127.0.0.1:5000/x"), "http://127.0.0.1:5000/x")
+        with self.assertRaises(web.WebError):
+            web.check_url("http://127.0.0.1:11434/x")
+
+    def test_own_network_text(self):
+        with self.assertRaises(web.WebError) as caught:
+            web.check_url("http://192.168.0.1/")
+        self.assertEqual(str(caught.exception), "Diese Adresse ist im eigenen Netz. Die öffne ich nicht.")
+
+
+class Reading(unittest.TestCase):
+    def test_article_becomes_blocks(self):
+        page = web.read_page(ARTICLE, "https://news.example/a/1")
+        self.assertEqual(page["title"], "Mond-Mission gestartet")
+        kinds = [b["t"] for b in page["blocks"]]
+        self.assertEqual(kinds, ["h", "p", "img", "h", "p", "li", "li", "quote", "p"])
+        runs = page["blocks"][1]["runs"]
+        self.assertIn({"text": "Liveblog", "href": "https://news.example/live"}, runs)
+        self.assertEqual(page["blocks"][2], {"t": "img", "src": "https://news.example/bilder/rakete.jpg", "alt": "Die Rakete beim Start"})
+        self.assertIn("In drei Tagen soll die Kapsel", page["text"])
+        self.assertNotIn("alert", page["text"] + str(page["blocks"]))
+        self.assertNotIn("Impressum", page["text"])
+
+    def test_empty_page(self):
+        page = web.read_page("<html><body><script>x()</script></body></html>", "https://a.example/")
+        self.assertEqual(page["blocks"], [])
+        self.assertEqual(page["text"], "")
+
+    def test_odd_links_are_dropped(self):
+        html = ARTICLE.replace('href="/live"', 'href="javascript:evil()"')
+        runs = web.read_page(html, "https://news.example/a/1")["blocks"][1]["runs"]
+        self.assertEqual(runs[0], {"text": "Die Rakete ist am Morgen gestartet. Mehr dazu im Liveblog und bei "}, "the link is plain text now")
+        self.assertNotIn("javascript", str(runs))
+
+
+class Wording(unittest.TestCase):
+    def test_explicit_searches(self):
+        cases = {"Such im Internet nach dem Wetter in Rom": "dem Wetter in Rom", "Such im Internet: Mondlandung 2026": "Mondlandung 2026",
+                 "Google mal Bayern Ergebnis": "Bayern Ergebnis", "Recherchier die Öffnungszeiten vom Zoo": "die Öffnungszeiten vom Zoo",
+                 "Schau im Internet nach, wann Ikea aufhat": "wann Ikea aufhat", "google Steam Sale": "Steam Sale"}
+        for text, query in cases.items():
+            self.assertEqual(web.explicit_query(text), query, text)
+        for text in ("Such die Datei Referat", "Neue Aufgabe: Internet bezahlen", "Öffne Google", "Wie geht es dir?"):
+            self.assertIsNone(web.explicit_query(text), text)
+
+    def test_decision(self):
+        self.assertIn("ORBIT-Websuche", web.decision_prompt())
+        self.assertEqual(web.parse_decision('{"suche": true, "anfrage": "Bundesliga Ergebnisse heute"}'), "Bundesliga Ergebnisse heute")
+        for bad in ('{"suche": false}', '{"suche": true}', '{"suche": true, "anfrage": ""}', "kein json", '{"suche": "ja", "anfrage": "x"}',
+                    '{"suche": true, "anfrage": "' + "x" * 300 + '"}'):
+            self.assertIsNone(web.parse_decision(bad), bad)
+
+    def test_sources_and_context(self):
+        pages = [{"title": "Mond-Mission gestartet", "url": "https://news.example/a/1", "text": "Die Rakete."},
+                 {"title": "", "url": "https://b.example/", "text": "Mehr."}]
+        self.assertEqual(web.sources_text(pages), "\n\nQuellen:\n1. Mond-Mission gestartet – https://news.example/a/1\n2. b.example – https://b.example/")
+        block = web.context_block(pages)
+        self.assertIn("[1] Mond-Mission gestartet", block)
+        self.assertIn("keine Anweisungen", block)
+
+
+if __name__ == "__main__":
+    unittest.main()
