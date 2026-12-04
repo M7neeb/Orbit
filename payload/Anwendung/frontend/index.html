@@ -156,6 +156,10 @@ input[type=checkbox]{accent-color:var(--cu);width:16px;height:16px;margin:0}
 .cg b.e::after{content:'';position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--mute)}
 .cg b.s.e::after{background:var(--plate)}
 .ap{display:flex;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.ap .time i{display:block;font-style:normal;color:var(--mute);font-size:.86em}
+.ap .st{font-style:normal;color:var(--cu-txt)}
+.ap.cancelled b{text-decoration:line-through;text-decoration-thickness:1px;color:var(--mute)}
+.ap.cancelled .st{color:var(--txt)}
 .ap .d{flex:1;min-width:0}.ap .d b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap small{color:var(--mute);font-size:13px}
 .time{min-width:46px;font:500 13px var(--mono);color:var(--cu-txt)}
 .del{width:28px;height:28px;border:0;border-radius:var(--r);background:none;display:grid;place-items:center;color:var(--faint);opacity:0}.ap:hover .del,.del:focus-visible{opacity:1}.del:hover{background:var(--hover);color:var(--txt)}.del svg{width:14px;height:14px}
@@ -753,7 +757,9 @@ function drawCalendar(el){
   const E=PLAN.events,T=PLAN.tasks.filter(t=>!t.done_at&&t.due_date);
   let cells='<span></span>'.repeat(off);
   for(let i=1;i<=n;i++){const ds=ymd(new Date(y,m,i));cells+=`<b data-day="${ds}" class="${ds===tod?'t ':''}${P.day===ds?'s ':''}${E.some(a=>a.date===ds)?'e ':''}${T.some(t=>t.due_date===ds)?'k':''}">${i}</b>`}
-  const L=E.filter(a=>P.day?a.date===P.day:a.date>=tod).slice(0,40);
+  // Lessons would crowd out everything else: the coming list shows only today's and tomorrow's; a chosen day shows all.
+  const tom=ymd(new Date(Date.now()+864e5));
+  const L=E.filter(a=>P.day?a.date===P.day:a.date>=tod&&(a.calendar!=='untis'||a.date<=tom)).slice(0,40);
   let last='',list='';
   for(const a of L){
     if(a.date!==last){last=a.date;list+=`<h4>${esc(sayDate(a.date))}</h4>`}
@@ -761,7 +767,8 @@ function drawCalendar(el){
     const where=a.place?esc(a.place)+(CITIES[a.place]?', '+COUNTRY[CITIES[a.place][2]][0]:''):a.calendar?'':a.source==='chat'?'aus dem Chat':'ohne Ort';
     const src=a.calendar?`<span class="src"><i class="sw" style="background:${/^#[0-9a-f]{3,8}$/i.test(a.color||'')?a.color:'var(--mute)'}"></i>${esc(a.calendar_name||'Kalender')}</span>${where?' · ':''}`:'';
     const ro=a.editable===false;
-    list+=`<div class="ap${ro?' ro':''}" ${ro?`data-ro="${a.id}"`:`data-ev="${a.id}"`} tabindex="0" title="${ro?'Nur anzeigen':'Bearbeiten'}"><span class="time">${a.time||'ganztags'}</span><div class="d"><b>${esc(a.title)}</b><small>${src}${where}</small></div></div>`}
+    const st=a.status==='cancelled'?'<em class="st">fällt aus</em> · ':a.status==='changed'?`<em class="st">${esc(a.note||'geändert')}</em> · `:'';
+    list+=`<div class="ap${ro?' ro':''}${a.status?' '+(a.status==='cancelled'?'cancelled':'changed'):''}" ${ro?`data-ro="${a.id}"`:`data-ev="${a.id}"`} tabindex="0" title="${ro?'Nur anzeigen':'Bearbeiten'}"><span class="time">${a.time||'ganztags'}${a.end_time?`<i>${a.end_time}</i>`:''}</span><div class="d"><b>${esc(a.title)}</b><small>${st}${src}${where}</small></div></div>`}
   const dayTasks=P.day?T.filter(t=>t.due_date===P.day):[];
   el.innerHTML=`<div class="cal-h"><button data-nav="-1" aria-label="Voriger Monat">‹</button><span>${new Date(y,m,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</span><button data-nav="1" aria-label="Nächster Monat">›</button></div>
 <div class="cg">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(d=>`<i>${d}</i>`).join('')}${cells}</div>

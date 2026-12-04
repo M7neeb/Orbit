@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from . import guard, hardware, idle
 from . import memory as mem
-from . import calendars, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web
+from . import calendars, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web, webuntis
 from . import planner as plan
 from .workshop import Workshop
 
@@ -177,6 +178,7 @@ def init_db() -> None:
                     "extra TEXT NOT NULL DEFAULT '{}', consented TEXT NOT NULL, installed_at TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS skill_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, skill TEXT NOT NULL, "
                     "kind TEXT NOT NULL, what TEXT NOT NULL, result TEXT NOT NULL)")
+        con.execute("CREATE TABLE IF NOT EXISTS untis_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, text TEXT NOT NULL, shown_at TEXT)")
         # A question from before a restart is not answered any more.
         con.execute("UPDATE pc_pending SET used_at=? WHERE used_at IS NULL", (time.time(),))
         con.execute("UPDATE asks SET used_at=?, outcome='closed' WHERE used_at IS NULL", (time.time(),))
@@ -386,6 +388,7 @@ async def startup() -> None:
     spawn_background(telegram_loop())
     spawn_background(mail_loop())
     spawn_background(calendar_loop())
+    spawn_background(untis_loop())
     spawn_background(index_memory())
 
 
@@ -1785,13 +1788,13 @@ async def reminders_due():
         return {"due": [], "missed": [], "quiet": False, "enabled": False}
     with db() as con:
         found = plan.due_reminders(con, local_now(), morning(), event_lead())
-    found["due"] = found["due"] + mail_due()
+    found["due"] = found["due"] + mail_due() + untis_due()
     # While a game or video runs fullscreen, the app waits.
     return {**found, "quiet": bool(idle.idle_state().get("busy")), "enabled": True}
 
 
 class ReminderItem(BaseModel):
-    kind: Literal["task", "event", "mail"]
+    kind: Literal["task", "event", "mail", "untis"]
     id: int
 
 
@@ -1806,6 +1809,8 @@ async def reminders_shown(body: ReminderShown):
         for item in body.items:
             if item.kind == "mail":
                 con.execute("UPDATE mail_summaries SET shown_at=? WHERE id=?", (now.isoformat(), item.id))
+            elif item.kind == "untis":
+                con.execute("UPDATE untis_notes SET shown_at=COALESCE(shown_at,?) WHERE id=?", (now.isoformat(), item.id))
             else:
                 plan.mark_reminded(con, item.kind, item.id, now)
     return {"ok": True}
@@ -1817,12 +1822,19 @@ def close_reminder(kind: str, item_id: int) -> None:
         if kind == "mail":
             con.execute("UPDATE mail_summaries SET shown_at=COALESCE(shown_at,?) WHERE id=?", (now_iso(), item_id))
             return
+        if kind == "untis":
+            con.execute("UPDATE untis_notes SET shown_at=COALESCE(shown_at,?) WHERE id=?", (now_iso(), item_id))
+            return
         if kind == "task":
             con.execute("UPDATE plan_tasks SET done_at=COALESCE(done_at,?),updated_at=? WHERE id=?", (now_iso(), now_iso(), item_id))
         plan.close_everywhere(con, kind, item_id, local_now(), morning(), event_lead())
 
 
 def snooze_reminder(kind: str, item_id: int, minutes: int = 60) -> None:
+    if kind == "untis":
+        # A timetable change is news for today; later it is old news.
+        close_reminder(kind, item_id)
+        return
     with db() as con:
         if kind == "mail":
             until = (local_now() + timedelta(minutes=minutes)).replace(microsecond=0).isoformat()
@@ -2196,7 +2208,10 @@ def plan_context(con) -> str:
     names = {r["id"]: r["name"] for r in con.execute("SELECT id,name FROM plan_projects")}
     tasks = con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL ORDER BY due_date IS NULL, due_date, due_time LIMIT 40").fetchall()
     until = (today + timedelta(days=30)).isoformat()
-    events = con.execute("SELECT * FROM plan_events WHERE date>=? AND date<=? ORDER BY date, time LIMIT 40", (today.isoformat(), until)).fetchall()
+    events = con.execute("SELECT * FROM plan_events WHERE date>=? AND date<=? AND calendar IS NOT 'untis' ORDER BY date, time LIMIT 40",
+                         (today.isoformat(), until)).fetchall()
+    school = con.execute("SELECT * FROM plan_events WHERE calendar='untis' AND date>=? AND date<=? ORDER BY date, time",
+                         (today.isoformat(), (today + timedelta(days=1)).isoformat())).fetchall()
     if tasks:
         lines.append("Offene Aufgaben des Nutzers:")
         for t in tasks:
@@ -2208,6 +2223,10 @@ def plan_context(con) -> str:
         lines.append("Termine in den nächsten 30 Tagen:")
         for e in events:
             lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {e['title']}" + (f" in {e['place']}" if e["place"] else ""))
+    if school:
+        lines.append("Stundenplan heute und morgen:")
+        for e in school:
+            lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {lesson_line(e)}")
     if names:
         lines.append("Projekte: " + ", ".join(sorted(names.values(), key=str.lower)))
     lines.append("Aufgaben, Termine und Notizen legt ORBIT selbst an, wenn der Nutzer darum bittet; behaupte nie, etwas eingetragen zu haben, was hier nicht steht.")
@@ -2342,7 +2361,8 @@ async def run_plan_command(found: dict, message: str, conversation_id: str, orig
             undated = con.execute("SELECT COUNT(*) FROM plan_tasks WHERE done_at IS NULL AND due_date IS NULL").fetchone()[0]
             lines = []
             for e in events:
-                lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {e['title']}" + (f" ({e['place']})" if e["place"] else ""))
+                what = lesson_line(e) if e["calendar"] == "untis" else e["title"] + (f" ({e['place']})" if e["place"] else "")
+                lines.append(f"- {plan.say_date(e['date'], e['time'], today)}: {what}")
             for t in tasks:
                 late = " (überfällig)" if t["due_date"] < today.isoformat() else ""
                 lines.append(f"- Aufgabe: {t['title']} · {plan.say_date(t['due_date'], t['due_time'], today)}{late}")
@@ -3319,6 +3339,8 @@ def calendar_list() -> list[dict]:
     found = [{**c, "source": "icloud"} for c in settings.get("icloud_calendars") or [] if mail_account(c["account"])]
     found += [{"id": f"google:{g['n']}", "name": g["name"], "color": GOOGLE_COLORS[g["n"] % len(GOOGLE_COLORS)], "writable": False,
                "source": "google", "n": g["n"]} for g in settings.get("google_calendars") or []]
+    if settings.get("untis"):
+        found.append({"id": "untis", "name": "Stundenplan", "color": UNTIS_COLOR, "writable": False, "source": "untis"})
     return [{**c, "shown": shown.get(c["id"], True), "target": c["id"] == target} for c in found]
 
 
@@ -3351,15 +3373,17 @@ def calendar_upsert(cal_id: str, found: list[dict]) -> None:
             if key in keep:
                 continue
             keep.add(key)
-            values = (ev["title"][:200], ev["date"], ev["time"], ev["place"][:200], ev.get("href"), ev.get("etag"), ev["uid"], int(ev["recurring"]))
+            values = (ev["title"][:200], ev["date"], ev["time"], ev["place"][:200], ev.get("href"), ev.get("etag"), ev["uid"], int(ev["recurring"]),
+                      ev.get("end_time"), ev.get("status"), (ev.get("note") or None) and ev["note"][:300])
             row = have.get(key)
             if row is None:
                 con.execute("INSERT OR IGNORE INTO plan_events(title,date,time,place,source,created_at,updated_at,calendar,remote_key,remote_href,remote_etag,"
-                            "remote_uid,recurring) VALUES(?,?,?,?,'calendar',?,?,?,?,?,?,?,?)",
+                            "remote_uid,recurring,end_time,status,note) VALUES(?,?,?,?,'calendar',?,?,?,?,?,?,?,?,?,?,?)",
                             (*values[:4], stamp, stamp, cal_id, key, *values[4:]))
-            elif tuple(row[c] for c in ("title", "date", "time", "place", "remote_href", "remote_etag", "remote_uid", "recurring")) != values:
-                con.execute("UPDATE plan_events SET title=?,date=?,time=?,place=?,remote_href=?,remote_etag=?,remote_uid=?,recurring=?,updated_at=? WHERE id=?",
-                            (*values, stamp, row["id"]))
+            elif tuple(row[c] for c in ("title", "date", "time", "place", "remote_href", "remote_etag", "remote_uid", "recurring",
+                                        "end_time", "status", "note")) != values:
+                con.execute("UPDATE plan_events SET title=?,date=?,time=?,place=?,remote_href=?,remote_etag=?,remote_uid=?,recurring=?,"
+                            "end_time=?,status=?,note=?,updated_at=? WHERE id=?", (*values, stamp, row["id"]))
         gone = [r["id"] for k, r in have.items() if k not in keep]
         con.executemany("DELETE FROM plan_events WHERE id=?", [(i,) for i in gone])
 
@@ -3894,7 +3918,11 @@ async def skills_log(name: str, request: Request):
 
 
 def builtin_addons() -> list[dict]:
-    return []
+    config = settings.get("untis") or {}
+    server = config.get("server")
+    return [{"id": "untis", "name": "WebUntis", "description": "Dein Stundenplan unter Termine und im Chat.", "set_up": bool(config),
+             "consent": [f"Verbindet sich mit {server}." if server else "Verbindet sich mit dem WebUntis-Server deiner Schule.",
+                         "Speichert deinen WebUntis-Schlüssel in der Windows-Anmeldeinformationsverwaltung."]}]
 
 
 @app.get("/api/skills/local")
@@ -4063,6 +4091,212 @@ async def skills_export(name: str):
         raise HTTPException(status_code=400, detail=skill["broken"])
     data = await asyncio.to_thread(skills.pack_zip, skill["folder"], name)
     return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
+
+
+# WebUntis ------------------------------------------------------------------------------------------
+UNTIS_EVERY_S = 1800
+UNTIS_SECRET = "ORBIT-untis"
+UNTIS_COLOR = "#5E7A3A"
+UNTIS_WAKE = asyncio.Event()
+UNTIS_LOCK = asyncio.Lock()
+UNTIS_STATE = {"last": 0.0}
+
+
+def untis_gap() -> float:
+    # Only the tests shorten the pause between two manual refreshes.
+    return float(os.environ.get("ORBIT_UNTIS_MIN_GAP_S", "60"))
+
+
+def lesson_line(row) -> str:
+    title, place = row["title"], row["place"]
+    if row["status"] == "cancelled":
+        return f"{title} – fällt aus"
+    if row["status"] == "changed":
+        return f"{title} – {row['note'] or 'geändert'}"
+    return f"{title} ({place})" if place else title
+
+
+def untis_range() -> tuple[date, date]:
+    today = local_now().date()
+    start = today - timedelta(days=today.weekday())
+    return start, start + timedelta(days=13)
+
+
+def untis_events(lessons: list[dict]) -> list[dict]:
+    return [{"key": x["key"], "title": x["subject"], "date": x["date"], "time": x["start"], "place": f"Raum {x['room']}" if x["room"] else "",
+             "href": None, "etag": None, "uid": x["key"], "recurring": False, "end_time": x["end"], "status": x["status"], "note": x["note"]}
+            for x in lessons]
+
+
+def untis_changes(before: dict, lessons: list[dict], today: date) -> list[str]:
+    """What changed for today and tomorrow since the last fetch, as short lines. Nothing on the first fetch."""
+    if not before:
+        return []
+    days = {today.isoformat(): "heute", (today + timedelta(days=1)).isoformat(): "morgen"}
+    out = []
+    for x in lessons:
+        old = before.get(x["key"])
+        if x["date"] not in days or old is None:
+            continue
+        when = f"{days[x['date']]} {x['start']}"
+        room = f"Raum {x['room']}" if x["room"] else ""
+        if x["status"] == "cancelled":
+            if old["status"] != "cancelled":
+                out.append(f"{x['subject']} {when} fällt aus")
+        elif room and old["place"] and room != old["place"]:
+            out.append(f"{x['subject']} {when} in {room} statt {old['place'].removeprefix('Raum ')}")
+        elif x["status"] == "changed" and old["status"] is None:
+            out.append(f"{x['subject']} {when}: {x['note'] or 'geändert'}")
+    return out
+
+
+def untis_due() -> list[dict]:
+    with db() as con:
+        rows = con.execute("SELECT id,text FROM untis_notes WHERE shown_at IS NULL ORDER BY id DESC LIMIT 1").fetchall()
+    return [{"kind": "untis", "id": r["id"], "title": "Stundenplan geändert", "text": r["text"]} for r in rows]
+
+
+async def untis_tell(lines: list[str]) -> None:
+    text = "\n".join(lines)
+    with db() as con:
+        note_id = con.execute("INSERT INTO untis_notes(at,text) VALUES(?,?)", (now_iso(), text)).lastrowid
+        con.execute("UPDATE untis_notes SET shown_at=COALESCE(shown_at,?) WHERE id<?", (now_iso(), note_id))
+        if settings.get("reminders", True) and push.has_subscribers(con):
+            send_push(con, {"title": "Stundenplan geändert", "body": text[:300], "tag": f"untis-{note_id}", "url": "/?panel=kalender"})
+    if settings.get("reminders", True) and telegram_ready():
+        try:
+            await asyncio.to_thread(telegram_send, f"Stundenplan geändert\n{text}")
+        except telegram.TelegramError as exc:
+            log(f"Stundenplan-Hinweis an Telegram fehlgeschlagen: {exc}")
+
+
+async def untis_apply(found: dict, notify_changes: bool) -> None:
+    """Stores what WebUntis sent and tells about changes for today and tomorrow."""
+    with db() as con:
+        before = {r["remote_key"]: {"status": r["status"], "place": r["place"]}
+                  for r in con.execute("SELECT remote_key,status,place FROM plan_events WHERE calendar='untis'")}
+    shown = (settings.get("calendars_shown") or {}).get("untis", True)
+    if shown:
+        await asyncio.to_thread(calendar_upsert, "untis", untis_events(found["lessons"]))
+    changes = untis_changes(before, found["lessons"], local_now().date()) if notify_changes else []
+    if changes:
+        await untis_tell(changes)
+
+
+async def untis_sync(manual: bool = False) -> dict:
+    config = settings.get("untis")
+    if not config:
+        return {"fetched": False}
+    async with UNTIS_LOCK:
+        if manual and time.time() - UNTIS_STATE["last"] < untis_gap():
+            return {"fetched": False}
+        UNTIS_STATE["last"] = time.time()
+        secret = await asyncio.to_thread(secrets_store.get, UNTIS_SECRET)
+        start, end = untis_range()
+        try:
+            if not secret:
+                raise webuntis.UntisError("Der WebUntis-Schlüssel fehlt. Richte WebUntis bitte neu ein.")
+            found = await asyncio.to_thread(webuntis.fetch, config, secret, start, end)
+        except webuntis.UntisError as exc:
+            if config.get("problem") != str(exc):
+                log(f"WebUntis nicht abrufbar: {exc}")
+            config["problem"] = str(exc)
+            save_settings()
+            return {"fetched": True}
+        await untis_apply(found, notify_changes=True)
+        config.update(problem=None, who=found["who"], children=found["children"], last_at=now_iso())
+        save_settings()
+        return {"fetched": True}
+
+
+async def untis_loop() -> None:
+    while True:
+        if settings.get("untis"):
+            try:
+                await untis_sync()
+            except Exception as exc:
+                log(f"Stundenplan abgleichen fehlgeschlagen: {type(exc).__name__}: {exc}")
+        try:
+            await asyncio.wait_for(UNTIS_WAKE.wait(), UNTIS_EVERY_S)
+        except asyncio.TimeoutError:
+            pass
+        UNTIS_WAKE.clear()
+
+
+def untis_public() -> dict:
+    config = settings.get("untis") or {}
+    return {"set_up": bool(config), "server": config.get("server"), "school": config.get("school"), "user": config.get("user"),
+            "mode": config.get("mode"), "who": config.get("who"), "children": config.get("children") or [], "child": config.get("child"),
+            "last_at": config.get("last_at"), "problem": config.get("problem")}
+
+
+@app.get("/api/untis")
+async def untis_get():
+    return untis_public()
+
+
+class UntisSetup(BaseModel):
+    qr: Optional[str] = Field(default=None, max_length=2000)
+    server: Optional[str] = Field(default=None, max_length=200)
+    school: Optional[str] = Field(default=None, max_length=200)
+    user: Optional[str] = Field(default=None, max_length=200)
+    key: Optional[str] = Field(default=None, max_length=200)
+    password: Optional[str] = Field(default=None, max_length=500)
+    child: Optional[int] = None
+
+
+@app.post("/api/untis")
+async def untis_setup(body: UntisSetup, request: Request):
+    pc_only(request)
+    old = settings.get("untis")
+    try:
+        if body.qr:
+            found = webuntis.parse_qr(body.qr)
+            config, secret = {k: found[k] for k in ("server", "school", "user")} | {"mode": "key"}, found["key"]
+        elif body.server and body.school and body.user and (body.key or body.password):
+            server = (urlsplit(body.server).hostname if "://" in body.server else body.server).strip("/").lower()
+            config = {"server": server, "school": body.school.strip(), "user": body.user.strip(), "mode": "key" if body.key else "password"}
+            secret = body.key.replace(" ", "").upper() if body.key else body.password
+        elif old:
+            config, secret = {k: old[k] for k in ("server", "school", "user", "mode")}, await asyncio.to_thread(secrets_store.get, UNTIS_SECRET)
+        else:
+            raise webuntis.UntisError("Füg den Text aus dem QR-Code ein oder füll Server, Schule, Benutzer und Schlüssel aus.")
+        config["child"] = body.child if body.child is not None else (old or {}).get("child")
+        start, end = untis_range()
+        found = await asyncio.to_thread(webuntis.fetch, config, secret or "", start, end)
+    except webuntis.UntisError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Diese Angaben versteht ORBIT nicht.") from None
+    await asyncio.to_thread(secrets_store.set, UNTIS_SECRET, secret)
+    new_account = not old or any(old.get(k) != config[k] for k in ("server", "school", "user", "child"))
+    if new_account:
+        with db() as con:
+            con.execute("DELETE FROM plan_events WHERE calendar='untis'")
+    settings["untis"] = {**config, "who": found["who"], "children": found["children"], "last_at": now_iso(), "problem": None}
+    save_settings()
+    UNTIS_STATE["last"] = time.time()
+    await untis_apply(found, notify_changes=not new_account)
+    log(f"WebUntis eingerichtet ({config['server']}, {config['mode']})")
+    return untis_public()
+
+
+@app.post("/api/untis/refresh")
+async def untis_refresh():
+    done = await untis_sync(manual=True)
+    return {**untis_public(), **done}
+
+
+@app.delete("/api/untis")
+async def untis_remove(request: Request):
+    pc_only(request)
+    settings.pop("untis", None)
+    (settings.get("calendars_shown") or {}).pop("untis", None)
+    save_settings()
+    await asyncio.to_thread(secrets_store.delete, UNTIS_SECRET)
+    with db() as con:
+        con.execute("DELETE FROM plan_events WHERE calendar='untis'")
+    return untis_public()
 
 
 # Internet and weather ----------------------------------------------------------------------------

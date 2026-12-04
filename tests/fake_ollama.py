@@ -322,7 +322,7 @@ UNTIS_TEACHERS = {"Mül": 1, "Sch": 2, "Bau": 3, "Ver": 4}
 
 def fresh_untis() -> dict:
     return {"school": "gym-muster", "user": "muneeb.khan", "key": "JBSWY3DPEHPK3PXP", "password": "schule123", "parent": False,
-            "children": [], "changes": {}, "down": False, "calls": [], "int_types": False, "elem_id": 77}
+            "children": [], "changes": {}, "down": False, "calls": [], "int_types": False, "elem_id": 77, "weekend": False}
 
 
 def untis_totp(key: str, at: float) -> str:
@@ -338,7 +338,7 @@ def untis_lessons(start: str, end: str) -> list[dict]:
     import datetime as dt
     day, last, out = dt.date.fromisoformat(start), dt.date.fromisoformat(end), []
     while day <= last:
-        if day.weekday() < 5:
+        if day.weekday() < 5 or state["untis"]["weekend"]:
             for code, name, begin, finish, room, teacher in UNTIS_WEEK:
                 change = state["untis"]["changes"].get(f"{day.isoformat()} {begin}", {})
                 out.append({"id": int(day.strftime("%Y%m%d")) * 10 + UNTIS_SUBJECTS[code], "date": day.isoformat(), "start": begin, "end": finish,
