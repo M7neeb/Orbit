@@ -71,6 +71,13 @@ jobs:
           html = '<html><head><title>Test</title></head><body><article><h1>Test</h1>' + '<p>Ein Absatz mit genug Text, damit er als Artikel gilt.</p>' * 8 + '</article></body></html>';
           out = trafilatura.extract(html, output_format='xml', favor_recall=True, with_metadata=True);
           assert out and 'Ein Absatz' in out, out; print('ok')"
+      - name: Bundled Python reads calendars
+        working-directory: desktop/runtime/python
+        run: >
+          ./python.exe -c "import datetime, icalendar, recurring_ical_events;
+          cal = icalendar.Calendar.from_ical('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=Europe/Berlin:20261207T150000\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
+          got = recurring_ical_events.of(cal).between(datetime.date(2026, 12, 1), datetime.date(2027, 1, 1));
+          assert len(got) == 3, got; print('ok')"
       - name: Build the signed setup
         working-directory: desktop
         env:

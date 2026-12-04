@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 try {
-    Write-Host "ORBIT-Update auf 0.12.0 (behaelt Chats, Datenbank und Einstellungen)" -ForegroundColor Cyan
+    Write-Host "ORBIT-Update auf 0.13.0 (behaelt Chats, Datenbank und Einstellungen)" -ForegroundColor Cyan
     $entered = Read-Host 'Pfad deiner bestehenden ORBIT-Installation (Ordner mit Start_ORBIT.bat), z. B. D:\ORBIT'
     $root = [Environment]::ExpandEnvironmentVariables($entered.Trim().Trim('"'))
     if (-not (Test-Path (Join-Path $root 'Anwendung\backend\main.py'))) { throw "Dort wurde keine ORBIT-Installation gefunden: $root" }
@@ -8,7 +8,7 @@ try {
     if ($running) { throw 'ORBIT laeuft noch (Port 8765). Bitte zuerst Stop_ORBIT.bat ausfuehren und das ORBIT-Server-Fenster schliessen.' }
     $payload = Join-Path $PSScriptRoot 'payload'
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $backup = Join-Path $root "Backups_und_Versionen\Anwendung\vor_0.12.0_$stamp"
+    $backup = Join-Path $root "Backups_und_Versionen\Anwendung\vor_0.13.0_$stamp"
     $files = @(
         'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py',
         'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',

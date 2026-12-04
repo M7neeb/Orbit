@@ -1,5 +1,13 @@
-ORBIT 0.12.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.13.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.13.0
+- Neuer Bereich „E-Mails“ (Alt + 6): Mails von iCloud und Gmail der letzten 30 Tage in einer Liste, mit Suche. Antworten und neue Mails schreiben geht dort, und vor dem Senden zeigt ORBIT die Mail noch einmal. Erst „Senden“ schickt sie ab.
+- Im Chat: „Schreib eine Mail an Lisa: Ich komme später.“ oder „Antworte auf die Mail von Lisa: Passt.“ ORBIT zeigt den Entwurf mit „Senden“, „Ändern“ und „Abbrechen“, am PC, auf dem Handy und in Telegram.
+- „Was gibt es Neues in meinen Mails?“ fasst die Mails der letzten 24 Stunden zusammen. Morgens kommt die Zusammenfassung von selbst, in Telegram nur, wenn du das einschaltest.
+- Deine iCloud-Kalender und Google Kalender stehen unter Termine, jeder mit seiner Farbe. Neue Termine aus ORBIT kommen in iCloud, mit Erinnerung auf dem iPhone. Verschieben geht im Chat, Löschen fragt vorher.
+- Einstellungen → „E-Mail und Kalender“: Konten mit App-Passwort, welche Kalender ORBIT zeigt, wohin neue Termine kommen, Google Kalender über seine iCal-Adresse.
+- Was in einer Mail steht, ist für ORBIT nur Lesestoff: Es merkt sich davon nichts und tut deswegen nichts am PC.
 
 NEU IN 0.12.0
 - ORBIT schaut selbst im Internet nach, wenn eine Frage aktuelle Fakten braucht (Nachrichten, Ergebnisse, Preise, Öffnungszeiten). Es liest die besten Seiten und nennt sie unter der Antwort als Quellen. „Such im Internet nach …“ geht immer.

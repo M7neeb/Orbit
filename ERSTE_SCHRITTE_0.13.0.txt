@@ -1,0 +1,87 @@
+ORBIT 0.13.0 - ERSTE SCHRITTE (kurz)
+====================================
+
+Neu: ORBIT liest deine Mails von iCloud und Gmail, schreibt Antworten und schickt sie erst, wenn
+du auf "Senden" tippst. Deine iCloud-Kalender und Google Kalender stehen jetzt unter Termine, und
+neue Termine aus ORBIT landen in iCloud, damit dein iPhone dich erinnert.
+
+A) Du hast schon die ORBIT-App (0.6 bis 0.12.0)
+ Oben im Dashboard steht "ORBIT 0.13.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
+ 1. Stop_ORBIT.bat ausführen, das ORBIT-Server-Fenster schließen. Ollama läuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.13.0" die Datei ORBIT_0.13.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschützt":
+    "Weitere Informationen" -> "Trotzdem ausführen".
+ 4. Als Zielordner deinen ORBIT-Ordner wählen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher. Es lädt zwei kleine neue Python-Pakete.
+
+VORHER - Ein App-Passwort anlegen
+ ORBIT bekommt nie dein richtiges Passwort, sondern ein App-Passwort, das du jederzeit löschen kannst.
+ iCloud: appleid.apple.com öffnen -> "Anmelden und Sicherheit" -> "App-spezifische Passwörter"
+         -> Plus -> Name "ORBIT" -> das Passwort (vier Gruppen mit Bindestrich) kopieren.
+         Es gilt für Mail und Kalender.
+ Gmail:  Im Google-Konto muss die Bestätigung in zwei Schritten an sein.
+         Dann myaccount.google.com/apppasswords öffnen -> Name "ORBIT" -> "Erstellen" -> kopieren.
+
+TEST 1 - Konto hinzufügen (am PC)
+ Alt + 0 -> "E-Mail und Kalender" -> "iCloud" (oder "Gmail").
+ Adresse, deinen Namen und das App-Passwort eintragen, "Verbindung testen und speichern".
+ Erwartet: "Verbunden." Das Konto steht oben in der Liste. Bei iCloud erscheinen darunter
+ nach ein paar Sekunden deine Kalender, jeder mit seiner Farbe.
+ Kommt "Anmeldung abgelehnt": App-Passwort noch einmal kopieren. Lautet deine Apple-ID anders
+ als die Mailadresse: oben bei "Einstellungen" auf "Alle" stellen, dann gibt es das Feld "Apple-ID".
+
+TEST 2 - Posteingang
+ Alt + 6 (E-Mails).
+ Erwartet: deine Mails der letzten 30 Tage, ungelesene mit einem Punkt. Oben suchen geht auch.
+ Eine Mail anklicken: Der Text steht rechts. Links darin öffnen sich im ORBIT-Browser.
+ Auf dem iPhone lesen geht genauso; dort steht die Liste und nach dem Antippen die Mail.
+
+TEST 3 - Antworten mit Prüfung
+ In einer Mail "Antworten" klicken, einen Satz schreiben, "Entwurf prüfen".
+ Erwartet: "Vor dem Senden" mit Von, An, Betreff und Text. Noch ist nichts verschickt.
+ "Senden" klicken. Erwartet: "Gesendet an ...". Die Mail steht auch in "Gesendet" im Mailprogramm.
+
+TEST 4 - Mail aus dem Chat
+ Im Chat: Schreib eine Mail an <jemand, der dir schon geschrieben hat>: Ich komme morgen später.
+ Erwartet: der Entwurf mit "Senden", "Ändern" und "Abbrechen". "Ändern" öffnet ihn im Bereich E-Mails.
+ Auch so: Antworte auf die Mail von <Name>: Passt mir gut.
+ Kennt ORBIT den Namen nicht, fragt es nach der Adresse. Nichts geht raus ohne "Senden".
+
+TEST 5 - Zusammenfassung
+ Im Chat: Was gibt es Neues in meinen Mails?
+ Erwartet: eine kurze Zusammenfassung der Mails der letzten 24 Stunden, von deinem lokalen Modell.
+ Morgens (zur Uhrzeit aus Einstellungen -> Erinnerungen) kommt sie von selbst als Hinweis.
+ In Telegram nur, wenn du unter "E-Mail und Kalender" "Zusammenfassung auch in Telegram" einschaltest.
+
+TEST 6 - Termin aufs iPhone
+ Im Chat: Termin morgen um 15 Uhr Zahnarzt
+ Erwartet: "Termin eingetragen ... (Kalender „Privat“)" und "Dein iPhone erinnert dich 15 Minuten vorher."
+ Auf dem iPhone in der Kalender-App steht der Termin nach kurzer Zeit, mit Erinnerung.
+ Unter Termine (Alt + 2) hat er einen farbigen Punkt mit dem Kalendernamen.
+ Verschieben geht auch: Verschieb den Zahnarzt auf übermorgen um 10 Uhr
+ Welcher Kalender: Alt + 0 -> "E-Mail und Kalender" -> "Neue Termine ... kommen in".
+
+TEST 7 - Google Kalender anzeigen
+ Im Google Kalender am Computer: Zahnrad -> Einstellungen -> links deinen Kalender wählen
+ -> ganz unten "Privatadresse im iCal-Format" kopieren.
+ In ORBIT: Alt + 0 -> "E-Mail und Kalender" -> "Google Kalender anzeigen", einen Namen und die
+ Adresse eintragen, "Kalender hinzufügen".
+ Erwartet: Die Google-Termine stehen unter Termine, mit "nur anzeigen". Ändern geht in Google.
+
+TEST 8 - Löschen fragt vorher
+ Unter Termine einen iCloud-Termin anklicken -> "Löschen".
+ Erwartet: ORBIT fragt, ob er auch aus iCloud verschwinden soll. "Abbrechen" -> "Der Termin bleibt."
+ Im Chat geht es auch: Lösche den Termin Zahnarzt -> "Löschen" oder "Abbrechen".
+
+Was ins Netz geht: Mails und Termine gehen nur zwischen deinem PC und Apple oder Google hin und her.
+Die Zusammenfassung schreibt dein Modell auf dem PC. Was in einer Mail steht, ist für ORBIT nur
+Lesestoff: Es merkt sich davon nichts und tut deswegen nichts am PC.
+Die App-Passwörter und die Google-Adresse liegen in der Windows-Anmeldeinformationsverwaltung.
+
+Kürzel: Alt + 1 Chat, 2 Termine, 3 Aufgaben, 4 Notizen, 6 E-Mails, 7 Tools, W Browser,
+8 Gedächtnis, 0 Einstellungen.
+
+Wenn etwas schiefgeht: Foto vom Bildschirm schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log

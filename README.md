@@ -29,6 +29,11 @@ The app's interface is currently in German. An English interface is planned.
 - Web search when a question needs current facts: ORBIT searches DuckDuckGo, reads the best pages and
   lists them as sources under the answer. A browser panel shows those pages as plain text, follows
   links and opens the real page in its own window. Weather for where you are, from Open-Meteo
+- Mail from iCloud and Gmail with an app password: one inbox for the last 30 days, search, replies and
+  new mails, and mails written from the chat ("Schreib eine Mail an Lisa: ..."). Nothing is sent
+  before you tap "Senden". A short summary of new mail every morning, written by your local model
+- Your iCloud calendars and Google calendars in Termine, each with its colour. New appointments from
+  ORBIT go into iCloud with an alarm, so the iPhone reminds you. Deleting one there asks first
 - Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
@@ -83,6 +88,11 @@ telemetry and no account. It goes online only in these cases:
   their own sites. Addresses in your home network are never opened.
 - **Weather:** your device's location, rounded to about a kilometre, or the city you entered, goes
   to Open-Meteo.
+- **Mail and calendars:** only once you add an account. Mail and appointments then travel only
+  between your PC and Apple or Google. The morning summary is written by your local model, and a
+  copy goes to Telegram only if you turn that on. App passwords and the private address of a Google
+  calendar, which works like a password, stay in the Windows Credential Manager. ORBIT treats what a
+  mail says as text to read: it remembers nothing from it and does nothing on the PC because of it.
 
 ## Code signing policy
 
