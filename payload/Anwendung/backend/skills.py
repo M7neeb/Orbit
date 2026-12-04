@@ -38,7 +38,7 @@ def _front_matter(text: str) -> tuple[dict, str]:
         raise SkillError("Die SKILL.md hat keine Kopfzeilen (Name und Beschreibung zwischen ---).")
     try:
         data = yaml.safe_load("\n".join(lines[1:end]))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError, ValueError, TypeError):
         raise SkillError("Die Kopfzeilen der SKILL.md lassen sich nicht lesen.") from None
     if not isinstance(data, dict):
         raise SkillError("Die SKILL.md hat keine Kopfzeilen (Name und Beschreibung zwischen ---).")
@@ -173,7 +173,8 @@ def _member_parts(name: str) -> Optional[list[str]]:
     if "\\" in name or name.startswith("/") or re.match(r"^[A-Za-z]:", name) or "\x00" in name:
         return None
     parts = [p for p in name.split("/") if p]
-    if any(p in ("..", ".") for p in parts):
+    # Windows reads "C:.." like "..", "E:x" as another drive, and drops dots and spaces at the end of a name.
+    if any(p in ("..", ".") or ":" in p or p.endswith((".", " ")) for p in parts):
         return None
     return parts
 
@@ -189,7 +190,7 @@ def unpack_zip(data: bytes, dest: Path, inside: str = "") -> Path:
         infos = archive.infolist()
     except (zipfile.BadZipFile, ValueError):
         raise SkillError("Das ist keine ZIP-Datei.") from None
-    files, total = [], 0
+    files = []
     for info in infos:
         parts = _member_parts(info.filename)
         if parts is None:
@@ -199,11 +200,6 @@ def unpack_zip(data: bytes, dest: Path, inside: str = "") -> Path:
         if info.is_dir():
             continue
         files.append((info, parts))
-        total += info.file_size
-        if len(files) > MAX_FILES:
-            raise SkillError(f"Der Skill hat zu viele Dateien (mehr als {MAX_FILES}).")
-        if total > MAX_FOLDER:
-            raise SkillError(f"Der Skill ist zu groß (mehr als {MAX_FOLDER // 1_000_000} MB).")
     inside_parts = [p for p in inside.split("/") if p]
     homes = {tuple(parts[:-1]) for _, parts in files if parts[-1] == "SKILL.md"}
 
@@ -219,12 +215,19 @@ def unpack_zip(data: bytes, dest: Path, inside: str = "") -> Path:
     if len(homes) > 1:
         raise SkillError("In diesem Ordner sind mehrere Skills. Gib den Link zu einem davon an.")
     home = next(iter(homes))
+    # Only the skill's own folder counts; a GitHub repo around it may be much bigger.
+    mine = [(info, parts) for info, parts in files if tuple(parts[:len(home)]) == home]
+    if len(mine) > MAX_FILES:
+        raise SkillError(f"Der Skill hat zu viele Dateien (mehr als {MAX_FILES}).")
+    if sum(info.file_size for info, _ in mine) > MAX_FOLDER:
+        raise SkillError(f"Der Skill ist zu groß (mehr als {MAX_FOLDER // 1_000_000} MB).")
+    root = Path(dest).resolve()
     # The sizes in a zip are the packer's word; count what really comes out.
     data_left = MAX_FOLDER
-    for info, parts in files:
-        if tuple(parts[:len(home)]) != home:
-            continue
+    for info, parts in mine:
         target = Path(dest).joinpath(*parts[len(home):])
+        if not target.resolve().is_relative_to(root):
+            raise SkillError("Die ZIP-Datei enthält Pfade außerhalb ihres Ordners. Die übernimmt ORBIT nicht.")
         target.parent.mkdir(parents=True, exist_ok=True)
         with archive.open(info) as source:
             with target.open("wb") as out:
@@ -363,6 +366,12 @@ def step_prompt(skill: dict) -> str:
     parts.append('Antworte nur mit JSON, jeder Teil darf fehlen: {"lesen": ["references/…"], "abrufen": [{"url": "https://…", '
                  '"methode": "GET", "json": null}], "skript": {"datei": "scripts/…", "argumente": ["…"]}}. Braucht er nichts: {}.')
     return "\n".join(parts)
+
+
+def secret_ok(url: str) -> bool:
+    """A secret only travels encrypted."""
+    from urllib.parse import urlsplit
+    return urlsplit(url).scheme == "https"
 
 
 def host_allowed(url: str, hosts: list[str]) -> bool:

@@ -72,6 +72,8 @@ def test_skills_on_the_pc(orbit, tmp_path, world):
         row.get_by_role("button", name="Öffnen").click()
         detail = box.locator("#skDetail")
         detail.get_by_text("Fragt eine Wetter-API ab.").wait_for()
+        assert detail.locator("#skHosts").input_value() == "", "the skill's own sites are not in the editable list"
+        detail.get_by_text("Laut SKILL.md: api.wetter.example").wait_for()
         detail.locator("input[data-secret=token]").fill("geheim-123")
         detail.get_by_role("button", name="Schlüssel speichern").click()
         detail.get_by_text("gespeichert", exact=True).wait_for()

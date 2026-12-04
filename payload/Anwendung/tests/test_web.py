@@ -153,7 +153,17 @@ class Requests(unittest.TestCase):
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length).decode() if length else ""
                 seen.append({"method": self.command, "path": self.path, "key": self.headers.get("X-Api-Key"), "body": body})
-                if self.path == "/big":
+                if self.path.startswith("/hop"):
+                    self.send_response(302)
+                    self.send_header("Location", self.path.split("to=", 1)[1])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path == "/long":
+                    data = b"y" * 5000
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                elif self.path == "/big":
                     data = b"x" * 5000
                     self.send_response(200)
                     self.send_header("Content-Type", "application/zip")
@@ -173,11 +183,28 @@ class Requests(unittest.TestCase):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
-        os.environ["ORBIT_WEB_ALLOW_HOSTS"] = f"127.0.0.1:{self.server.server_port}"
+        self.other = f"http://localhost:{self.server.server_port}"
+        os.environ["ORBIT_WEB_ALLOW_HOSTS"] = f"127.0.0.1:{self.server.server_port},localhost:{self.server.server_port}"
 
     def tearDown(self):
         self.server.shutdown()
         os.environ.pop("ORBIT_WEB_ALLOW_HOSTS", None)
+
+    def test_headers_stay_with_the_first_host_after_a_redirect(self):
+        status, _ = web.request(f"{self.base}/hop?to={self.other}/api", "GET", {"X-Api-Key": "geheim"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.seen[-1]["path"], "/api")
+        self.assertIsNone(self.seen[-1]["key"])
+
+    def test_redirect_outside_the_allowed_hosts_is_refused(self):
+        with self.assertRaises(web.WebError):
+            web.request(f"{self.base}/hop?to={self.other}/api", "GET", allow=lambda url: url.startswith(self.base))
+        self.assertEqual([s["path"] for s in self.seen], [f"/hop?to={self.other}/api"])
+
+    def test_long_answer_is_cut_not_refused(self):
+        status, text = web.request(self.base + "/long", max_bytes=1000)
+        self.assertEqual(status, 200)
+        self.assertEqual(text, "y" * 1000)
 
     def test_request_posts_json_to_allowed_host(self):
         status, text = web.request(self.base + "/api", "POST", {"X-Api-Key": "geheim"}, {"frage": "x"})

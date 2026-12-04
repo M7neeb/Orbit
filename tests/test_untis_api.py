@@ -173,3 +173,15 @@ def test_loop_picks_up_after_restart(untis, tmp_path):
     with server(untis, tmp_path) as api:
         wait(lambda: lessons(api, today()))
         assert api("/api/untis")[1]["set_up"]
+
+
+def test_hidden_timetable_sends_no_notices(untis, tmp_path):
+    with server(untis, tmp_path) as api:
+        set_up(api)
+        assert api("/api/settings/calendars", {"shown": {"untis": False}})[0] == 200
+        assert lessons(api, today()) == []
+        change(untis, today(), "09:45", room="301")
+        api("/api/untis/refresh", {})
+        api("/api/untis/refresh", {})
+        assert [d for d in api("/api/reminders/due")[1]["due"] if d["kind"] == "untis"] == []
+        assert lessons(api, today()) == []

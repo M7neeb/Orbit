@@ -106,10 +106,14 @@ def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, str]:
     raise WebError("Die Seite leitet zu oft weiter.")
 
 
-def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_bytes: int, resolve=None) -> tuple[int, str, bytes]:
+def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_bytes: int, resolve=None,
+             allow=None, cut: bool = False) -> tuple[int, str, bytes]:
     """One request under the same rules as fetch: checked address, checked connection, checked redirects.
-    Only GET follows redirects; a POST that is sent somewhere else is not repeated there."""
+    Only GET follows redirects; a POST that is sent somewhere else is not repeated there. Headers go only to
+    the first host, and allow, when given, must accept every address on the way. With cut, a long answer is
+    shortened to max_bytes instead of refused."""
     url = check_url(url, resolve)
+    first_host = urlsplit(url).netloc.lower()
     with httpx.Client(timeout=PAGE_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
         for _ in range(MAX_REDIRECTS + 1):
             try:
@@ -118,12 +122,19 @@ def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_byte
                         raise WebError(OWN_NETWORK)
                     if response.is_redirect and response.headers.get("location") and method == "GET":
                         url = check_url(urljoin(url, response.headers["location"]), resolve)
+                        if allow and not allow(url):
+                            raise WebError("Die Seite leitet zu einer Adresse weiter, die nicht erlaubt ist.")
+                        if urlsplit(url).netloc.lower() != first_host:
+                            headers = None
                         continue
                     body = b""
                     for chunk in response.iter_bytes():
                         body += chunk
                         if len(body) > max_bytes:
-                            raise WebError("Die Datei ist zu groß.")
+                            if not cut:
+                                raise WebError("Die Datei ist zu groß.")
+                            body = body[:max_bytes]
+                            break
                     return response.status_code, response.encoding or "utf-8", body
             except httpx.HTTPError as exc:
                 raise WebError(f"Die Seite lädt nicht ({type(exc).__name__}).") from None
@@ -131,12 +142,15 @@ def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_byte
 
 
 def request(url: str, method: str = "GET", headers: Optional[dict] = None, json_body=None, max_bytes: int = 200_000,
-            resolve=None) -> tuple[int, str]:
-    """A request a skill may make: any method, own headers, JSON; the answer as text."""
+            resolve=None, allow=None) -> tuple[int, str]:
+    """A request a skill may make: GET or POST, own headers, JSON; the answer as text, cut to max_bytes."""
     method = method.upper()
     if method not in ("GET", "POST"):
         raise WebError("Nur GET und POST sind erlaubt.")
-    status, encoding, body = _guarded(method, url, headers, json_body if method == "POST" else None, max_bytes, resolve)
+    if allow and not allow(check_url(url, resolve)):
+        raise WebError("Diese Adresse ist nicht erlaubt.")
+    status, encoding, body = _guarded(method, url, headers, json_body if method == "POST" else None, max_bytes, resolve,
+                                      allow=allow, cut=True)
     return status, body.decode(encoding, "replace")
 
 

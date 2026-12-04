@@ -1205,8 +1205,12 @@ async function wireSkillSettings(root){
     openName=name;const lock=ON_PHONE;
     const h=mlEl('h4','',s.name),p=mlEl('p','mu',s.description),m=mlEl('p','meta',`Aus ${s.source} · ${files(s.files)}`+(s.scripts.length?` · Skripte: ${s.scripts.join(', ')}`:'')),text=mlEl('div','sk-text',s.instructions||'(keine Anleitung)');
     const rights=skConsentList(s.consent);
-    const sl=mlEl('label','orbit-check'),sc=document.createElement('input');sc.type='checkbox';sc.id='skScripts';sc.checked=!!s.perms.scripts;sc.disabled=lock;sl.append(sc,document.createTextNode(' Skripte ausführen (ORBIT fragt jedes Mal am PC)'));
-    const hl=mlEl('label','sk-secret'),hosts=mlEl('input','add');hosts.id='skHosts';hosts.value=s.perms.hosts.join(', ');hosts.placeholder='keine';hosts.disabled=lock;hosts.maxLength=2000;hl.append('Websites, die er abrufen darf',hosts);
+    // Rights the SKILL.md asks for stay as long as the skill is installed; only ORBIT's own additions can be changed here.
+    const sl=mlEl('label','orbit-check'),sc=document.createElement('input');sc.type='checkbox';sc.id='skScripts';sc.checked=!!s.perms.scripts;sc.disabled=lock||s.own.scripts;
+    sl.append(sc,document.createTextNode(s.own.scripts?' Skripte ausführen (verlangt der Skill selbst; ORBIT fragt jedes Mal am PC)':' Skripte ausführen (ORBIT fragt jedes Mal am PC)'));
+    const hl=mlEl('label','sk-secret'),hosts=mlEl('input','add');hosts.id='skHosts';hosts.value=s.extra.hosts.join(', ');hosts.placeholder='keine';hosts.disabled=lock;hosts.maxLength=2000;
+    hl.append(s.own.hosts.length?'Weitere Websites, die er abrufen darf':'Websites, die er abrufen darf',hosts);
+    if(s.own.hosts.length)hl.append(mlEl('small','',`Laut SKILL.md: ${s.own.hosts.join(', ')}`));
     const note=mlEl('p','mu'),bar=mlEl('div','orbit-settings-row'),save=skButton('Übernehmen','btn'),close=skButton('Schließen');bar.append(...(lock?[]:[save]),close);
     const parts=[h,p,m,text,mlEl('p','mu','Was er darf:'),rights,sl,hl];
     for(const sec of s.perms.secrets){const w=mlEl('div','sk-secret'),r=mlEl('div','orbit-settings-row'),i=mlEl('input','add'),b=skButton('Schlüssel speichern','btn');
@@ -1221,8 +1225,8 @@ async function wireSkillSettings(root){
       catch(e){if(e.status!==409||!e.detail?.consent){note.textContent=e.message;return}
         const ok=await ask({title:`${name} darf dann mehr`,description:'Bitte lies, was sich ändert.',lines:e.detail.consent,go:'Erlauben',
           onGo:()=>orbitApi('/api/skills/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({...body,confirm:true})})});
-        if(ok){note.textContent='Gespeichert.';refresh()}else{sc.checked=!!s.perms.scripts;hosts.value=s.perms.hosts.join(', ')}}};
-    const refresh=async()=>{try{const n=await orbitApi('/api/skills/'+encodeURIComponent(name));s.perms=n.perms;rights.replaceChildren(...skConsentList(n.consent).children)}catch{}load()};
+        if(ok){note.textContent='Gespeichert.';refresh()}else{sc.checked=!!s.perms.scripts;hosts.value=s.extra.hosts.join(', ')}}};
+    const refresh=async()=>{try{const n=await orbitApi('/api/skills/'+encodeURIComponent(name));s.perms=n.perms;s.extra=n.extra;hosts.value=n.extra.hosts.join(', ');rights.replaceChildren(...skConsentList(n.consent).children)}catch{}load()};
     sc.onchange=change;save.onclick=change}
   await load();
   if(ON_PHONE)return;

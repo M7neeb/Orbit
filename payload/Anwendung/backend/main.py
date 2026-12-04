@@ -3607,6 +3607,14 @@ async def calendar_settings(body: CalendarSettings, request: Request):
     settings["calendar_target_chosen"] = True
     save_settings()
     CAL_WAKE.set()
+    if settings.get("untis"):
+        # The timetable has its own loop: hide its lessons now, and fetch them again when shown.
+        if settings["calendars_shown"].get("untis", True):
+            UNTIS_STATE["last"] = 0.0
+            UNTIS_WAKE.set()
+        else:
+            with db() as con:
+                con.execute("DELETE FROM plan_events WHERE calendar='untis'")
     return await calendars_get()
 
 
@@ -3661,7 +3669,8 @@ SKILL_GONE = "Diesen Skill gibt es nicht."
 
 
 def skill_secret(skill: str, secret: str) -> str:
-    return f"ORBIT-skill-{skill}-{secret}"
+    # "/" is in neither name, so two skills can never share a stored key.
+    return f"ORBIT-skill/{skill}/{secret}"
 
 
 def skill_rows() -> dict:
@@ -3688,7 +3697,7 @@ def installed_skills() -> list[dict]:
         extra = json.loads(row["extra"]) if row else {}
         perms = skills.merge_perms(found["perms"], extra)
         confirmed = bool(row) and not skills.grew(json.loads(row["consented"]), perms)
-        out.append({**found, "folder": folder, "perms": perms, "extra": extra, "enabled": bool(row and row["enabled"]),
+        out.append({**found, "folder": folder, "perms": perms, "extra": extra, "own": found["perms"], "enabled": bool(row and row["enabled"]),
                     "confirmed": confirmed, "source": row["source"] if row else "Ordner", "broken": None})
     return out
 
@@ -3712,7 +3721,8 @@ def skill_public(skill: dict, full: bool = False) -> dict:
            "source": skill["source"], "perms": skill["perms"], "consent": skills.consent_lines(skill["perms"]), "broken": None,
            "files": skill["count"], "secrets_set": secrets}
     if full:
-        out.update(instructions=skill["instructions"], file_list=skill["files"], scripts=skill["scripts"])
+        out.update(instructions=skill["instructions"], file_list=skill["files"], scripts=skill["scripts"], own=skill["own"],
+                   extra={"hosts": skill["extra"].get("hosts", []), "scripts": bool(skill["extra"].get("scripts"))})
     return out
 
 
@@ -3764,7 +3774,8 @@ def skill_unpack(body: SkillPreview, dest: Path) -> tuple[Path, str]:
     owner, repo, ref, path = skills.parse_github(body.url or "")
     url = f"{GITHUB_API}/repos/{owner}/{repo}/zipball" + (f"/{ref}" if ref else "")
     try:
-        data = web.download(url, skills.MAX_FOLDER + 5_000_000)
+        # The whole repository comes down; only the chosen folder has to stay under the skill limits.
+        data = web.download(url, 3 * skills.MAX_FOLDER)
     except web.WebError as exc:
         if "HTTP 404" in str(exc):
             raise skills.SkillError("Diesen Ordner gibt es auf GitHub nicht, oder er ist privat.") from None
@@ -3831,13 +3842,16 @@ def skill_fetch(skill: dict, call: dict) -> tuple[Optional[tuple[str, str]], Opt
     headers = {}
     for secret in skill["perms"]["secrets"]:
         if secret["host"] == host:
+            if not skills.secret_ok(call["url"]) and host not in web.allowed_hosts():
+                return None, f"({host}: Schlüssel schickt ORBIT nur verschlüsselt, über https.)", host
             value = secrets_store.get(skill_secret(skill["name"], secret["name"]))
             if not value:
                 return None, f"(Für {host} fehlt der Schlüssel „{secret['name']}“. Eintragen unter Einstellungen → Skills und Add-ons.)", host
             headers[secret["header"]] = value
     what = f"{call['method']} {call['url']}"
     try:
-        status, text = web.request(call["url"], call["method"], headers, call["json"], skills.MAX_OUTPUT)
+        status, text = web.request(call["url"], call["method"], headers, call["json"], 200_000,
+                                   allow=lambda url: skills.host_allowed(url, skill["perms"]["hosts"]))
     except web.WebError as exc:
         skill_log(skill["name"], "web", what, str(exc))
         return None, f"({host}: {exc})", host
@@ -3862,7 +3876,8 @@ async def skill_material(skill: dict, message: str, model: Optional[str], origin
             out["reply"] = {"response": SKILL_SCRIPT_PC}
             return out
         payload = {"skill": skill["name"], "file": step["script"]["file"], "args": step["script"]["args"], "message": message}
-        text = (f"Skript „{payload['file']}“ aus dem Skill „{skill['name']}“ ausführen? "
+        given = f" mit den Angaben {', '.join(f'„{a}“' for a in payload['args'])}" if payload["args"] else ""
+        text = (f"Skript „{payload['file']}“{given} aus dem Skill „{skill['name']}“ ausführen? "
                 "Ein bestätigtes Skript kann alles, was ein Programm auf dem PC kann.")
         ask_id = new_ask("skill_script", payload, origin, conversation_id)
         out["reply"] = {"response": text, "ask": {"id": ask_id, "kind": "skill_script", "text": text}}
@@ -4035,11 +4050,13 @@ async def skills_change(name: str, body: SkillChange, request: Request):
     if skill.get("broken"):
         raise HTTPException(status_code=400, detail=skill["broken"])
     extra = dict(skill["extra"])
+    file_perms = skills.read_skill(skill["folder"])["perms"]
+    if body.scripts is False and file_perms["scripts"]:
+        raise HTTPException(status_code=400, detail="Skripte verlangt der Skill selbst in seiner SKILL.md. Wer das nicht will, schaltet den Skill aus.")
     if body.hosts is not None:
-        extra["hosts"] = clean_hosts(body.hosts)
+        extra["hosts"] = [h for h in clean_hosts(body.hosts) if h not in file_perms["hosts"]]
     if body.scripts is not None:
         extra["scripts"] = body.scripts
-    file_perms = skills.read_skill(skill["folder"])["perms"]
     perms = skills.merge_perms(file_perms, extra)
     with db() as con:
         row = con.execute("SELECT * FROM skills WHERE name=?", (name,)).fetchone()
@@ -4175,9 +4192,12 @@ async def untis_apply(found: dict, notify_changes: bool) -> None:
     with db() as con:
         before = {r["remote_key"]: {"status": r["status"], "place": r["place"]}
                   for r in con.execute("SELECT remote_key,status,place FROM plan_events WHERE calendar='untis'")}
-    shown = (settings.get("calendars_shown") or {}).get("untis", True)
-    if shown:
-        await asyncio.to_thread(calendar_upsert, "untis", untis_events(found["lessons"]))
+    if not (settings.get("calendars_shown") or {}).get("untis", True):
+        # Hidden: no lessons in Termine and no notices about them.
+        with db() as con:
+            con.execute("DELETE FROM plan_events WHERE calendar='untis'")
+        return
+    await asyncio.to_thread(calendar_upsert, "untis", untis_events(found["lessons"]))
     changes = untis_changes(before, found["lessons"], local_now().date()) if notify_changes else []
     if changes:
         await untis_tell(changes)

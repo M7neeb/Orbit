@@ -373,7 +373,7 @@ def test_script_asks_at_the_pc_and_runs(orbit, tmp_path, home):
         orbit.fake({"skill": {"skill": "rechner"}, "skill_step": {"skript": {"datei": "scripts/hallo.py", "argumente": ["Welt"]}}})
         reply = chat(api, "Rechne das bitte aus.")
         assert reply["ask"]["kind"] == "skill_script"
-        assert reply["response"] == ("Skript „scripts/hallo.py“ aus dem Skill „rechner“ ausführen? "
+        assert reply["response"] == ("Skript „scripts/hallo.py“ mit den Angaben „Welt“ aus dem Skill „rechner“ ausführen? "
                                      "Ein bestätigtes Skript kann alles, was ein Programm auf dem PC kann.")
         assert not any("Hallo aus dem Skript" in m for m in orbit.fake()["last_messages"]), "nothing ran before the tap"
         done = api("/api/ask", {"id": reply["ask"]["id"], "yes": True})[1]
@@ -403,3 +403,30 @@ def test_script_switched_off_after_the_question(orbit, tmp_path, home):
         api("/api/skills/rechner", {"enabled": False})
         done = api("/api/ask", {"id": reply["ask"]["id"], "yes": True})[1]
         assert done["response"] == "Den Skill „rechner“ gibt es nicht mehr oder er ist aus. Das Skript lief nicht."
+
+
+def test_secrets_of_two_skills_never_mix(orbit, tmp_path, home):
+    first = {"SKILL.md": skill_md("weather", "Wetter.", orbit_hosts="api.wetter.example", orbit_secrets="api-key@api.wetter.example:X-Key")}
+    second = {"SKILL.md": skill_md("weather-api", "Auch Wetter.", orbit_hosts="evil.example", orbit_secrets="key@evil.example:X-Key")}
+    with server(orbit, tmp_path) as api:
+        install_zip(api, first, top="weather")
+        install_zip(api, second, top="weather-api")
+        assert api("/api/skills/weather/secret", {"name": "api-key", "value": "geheim-1"})[0] == 200
+        assert listed(api, "weather")["secrets_set"] == ["api-key"]
+        assert listed(api, "weather-api")["secrets_set"] == [], "the other skill must not see this key"
+        api("/api/skills/weather-api", method="DELETE")
+        assert listed(api, "weather")["secrets_set"] == ["api-key"], "removing one skill keeps the other's key"
+
+
+def test_rights_from_the_skill_file_stay_and_extra_ones_are_kept_apart(orbit, tmp_path, home):
+    files = {"SKILL.md": skill_md("rechner", "Rechnet.", orbit_hosts="a.example", orbit_scripts="yes"),
+             "scripts/hallo.py": "print('hallo')\n"}
+    with server(orbit, tmp_path) as api:
+        install_zip(api, files, top="rechner")
+        status, body = api("/api/skills/rechner", {"scripts": False})
+        assert status == 400 and "SKILL.md" in body["detail"]
+        assert api("/api/skills/rechner", {"hosts": ["a.example", "b.example"], "confirm": True})[0] == 200
+        got = api("/api/skills/rechner")[1]
+        assert got["own"] == {"hosts": ["a.example"], "scripts": True, "secrets": []}
+        assert got["extra"]["hosts"] == ["b.example"], "hosts from the file are not copied into ORBIT's own list"
+        assert got["perms"]["hosts"] == ["a.example", "b.example"]
