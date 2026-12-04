@@ -2986,7 +2986,8 @@ def new_ask(kind: str, payload: dict, origin: str, conversation_id: str) -> str:
 def mail_draft_reply(draft: dict, origin: str, conversation_id: str) -> dict:
     ask_id = new_ask("mail", draft, origin, conversation_id)
     account = mail_account(draft["account"]) or {}
-    shown = {"account": draft["account"], "from": account.get("address", ""), "to": draft["to"], "subject": draft["subject"], "text": draft["text"]}
+    shown = {"account": draft["account"], "from": account.get("address", ""), "to": draft["to"], "subject": draft["subject"], "text": draft["text"],
+             "reply_to": draft.get("reply_to")}
     text = f"Entwurf an {draft['to']}\nBetreff: {draft['subject']}\n\n{draft['text']}\n\nSenden?"
     return {"response": text, "ask": {"id": ask_id, "kind": "mail", "draft": shown}}
 
