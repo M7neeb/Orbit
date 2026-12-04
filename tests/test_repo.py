@@ -143,3 +143,10 @@ def test_shipped_tests_run_without_pytest():
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"^\s*(import pytest|from pytest)", text, re.M), path.name
         assert "fake_ollama" not in text, path.name
+
+
+def test_opentelemetry_stays_below_the_release_that_breaks_fastapi():
+    # opentelemetry-api 1.46.0 changed get_logger, and FastAPI's built-in telemetry then fails every request.
+    text = (REPO / "payload" / "Anwendung" / "requirements.txt").read_text(encoding="utf-8")
+    pins = [line.replace(" ", "") for line in text.splitlines() if line.startswith("opentelemetry-api")]
+    assert pins and pins[0].endswith("<1.46")
