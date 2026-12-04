@@ -68,7 +68,7 @@ UNLOAD_TIMEOUT_S = 30
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))
 INFERENCE_TIMEOUT_S = int(settings.get("inference_timeout_s", 600))
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 WORKSHOP = Workshop(ROOT, APP_DIR, settings.get("dev_git_remote"))
 
 app = FastAPI(title="ORBIT", version=VERSION, description="Lokaler ORBIT-Assistent mit kontrollierter Selbstentwicklung")

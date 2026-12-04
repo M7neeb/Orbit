@@ -1,0 +1,76 @@
+ORBIT 0.11.0 - ERSTE SCHRITTE (kurz)
+====================================
+
+Neu: ORBIT steuert den PC. Sag es im Chat, am PC, auf dem Handy oder in Telegram.
+Was etwas kaputt machen kann, fragt ORBIT vorher.
+
+A) Du hast schon die ORBIT-App (0.6 bis 0.10.0)
+ Oben im Dashboard steht "ORBIT 0.11.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
+ 1. Stop_ORBIT.bat ausführen, das ORBIT-Server-Fenster schließen. Ollama läuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.11.0" die Datei ORBIT_0.11.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschützt":
+    "Weitere Informationen" -> "Trotzdem ausführen".
+ 4. Als Zielordner deinen ORBIT-Ordner wählen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher.
+
+Handy und Telegram noch nicht eingerichtet? Das steht in der Anleitung zu 0.10.0
+(GitHub -> Releases -> ORBIT 0.10.0). Die Tests hier gehen auch nur am PC.
+
+TEST 1 - Programme und Websites (am PC im Chat)
+ Schreib: Öffne Editor
+ Erwartet: "Ich öffne „Editor“." und der Windows-Editor geht auf.
+ Schreib: Öffne YouTube
+ Erwartet: YouTube öffnet sich im Browser.
+ Gibt es zwei passende Programme, fragt ORBIT "Meinst du ... oder ...?". Dann den genauen Namen schreiben.
+
+TEST 2 - Lautstärke und Musik
+ Musik laufen lassen (z. B. Spotify oder YouTube). Schreib nacheinander:
+ Lauter / Leiser / Lautstärke auf 30 / Pause / Nächstes Lied
+ Erwartet: Die Lautstärke ändert sich, die Musik hält an, das nächste Lied kommt.
+
+TEST 3 - Screenshot
+ Schreib: Mach einen Screenshot
+ Erwartet: Das Bild erscheint im Chat. Draufklicken öffnet es groß.
+ Es liegt auch in <ORBIT-Ordner>\Screenshots.
+
+TEST 4 - Datei suchen und öffnen
+ Schreib: Such die Datei <ein Name, den es auf deinem Desktop gibt>
+ Erwartet: eine Liste mit Name und Ordner, bei jedem Treffer "Öffnen". "Öffnen" startet die Datei.
+ Gesucht wird in Desktop, Dokumente, Downloads, Bilder, Musik, Videos und auf ORBITs Laufwerk.
+
+TEST 5 - Löschen fragt vorher (außerhalb von E:)
+ Auf dem Desktop eine Textdatei "test.txt" anlegen. Schreib:
+ Lösch die Datei C:\Users\<dein Name>\Desktop\test.txt
+ (Den genauen Pfad siehst du mit Rechtsklick auf die Datei -> "Als Pfad kopieren".)
+ Erwartet: "... in den Papierkorb legen?" mit "Ja, ausführen" und "Abbrechen".
+ "Ja, ausführen" drücken: Die Datei liegt im Papierkorb, nicht endgültig gelöscht.
+ Eine Datei auf E: (ORBITs Laufwerk) löscht ORBIT ohne Frage, aber auch nur in den Papierkorb.
+
+TEST 6 - Herunterfahren (vorher alles speichern)
+ Schreib: Fahr den PC herunter
+ Erwartet: "PC in 30 Sekunden herunterfahren?" -> "Abbrechen" drücken -> "Abgebrochen. Nichts passiert."
+ Noch einmal schreiben, diesmal "Ja, ausführen". Windows meldet das Herunterfahren.
+ Innerhalb von 30 Sekunden "Herunterfahren abbrechen" drücken. Der PC bleibt an.
+ Wartest du mit "Ja" länger als 2 Minuten, sagt ORBIT "Diese Anfrage ist abgelaufen".
+
+TEST 7 - Vom Handy und aus Telegram
+ Auf dem Handy in ORBIT oder dem Bot in Telegram schreiben: Mach einen Screenshot
+ Erwartet: Das Bild vom PC-Bildschirm kommt aufs Handy (in Telegram als Foto).
+ Schreib dort: Fahr den PC herunter -> "Abbrechen".
+ Die Frage lässt sich nur dort beantworten, wo sie gestellt wurde, nicht am PC.
+
+TEST 8 - Einstellungen
+ Alt + 0 -> "PC-Steuerung". Unter "Zuletzt gemacht" steht alles aus den Tests, mit Uhrzeit und Ort.
+ "Vom Handy und aus Telegram erlauben" ausschalten, "Übernehmen". Auf dem Handy "Lauter" schreiben.
+ Erwartet: "PC-Steuerung vom Handy und aus Telegram ist aus. ..." Am PC geht es weiter.
+ Danach wieder einschalten, wenn du es vom Handy willst.
+
+Was ORBIT nie tut: Windows- und Programmordner anfassen, Dateien endgültig löschen,
+irgendetwas außerhalb dieser Liste ausführen.
+
+Kürzel: Alt + 1 Chat, 2 Termine, 3 Aufgaben, 4 Notizen, 8 Gedächtnis, 0 Einstellungen.
+
+Wenn etwas schiefgeht: Foto vom Bildschirm schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log

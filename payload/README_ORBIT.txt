@@ -1,5 +1,13 @@
-ORBIT 0.10.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.11.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.11.0
+- ORBIT steuert den PC, im Chat am PC, auf dem Handy und in Telegram: „Öffne Steam“, „Öffne YouTube“, „Lauter“, „Lautstärke auf 30“, „Nächstes Lied“, „Mach einen Screenshot“, „Such die Datei Referat“ (mit „Öffnen“ bei jedem Treffer).
+- Was etwas kaputt machen kann, fragt ORBIT vorher, mit „Ja, ausführen“ und „Abbrechen“: Herunterfahren, Neustart, Ruhezustand, Abmelden, Programme schließen, Installieren mit winget und Dateien außerhalb von ORBITs Laufwerk löschen, verschieben oder umbenennen. Die Frage gilt 2 Minuten und nur dort, wo du gefragt hast.
+- Herunterfahren und Neustart warten 30 Sekunden. Bis dahin hält „Herunterfahren abbrechen“ den PC an.
+- Gelöschte Dateien landen im Papierkorb. Windows- und Programmordner fasst ORBIT nie an.
+- Einstellungen → PC-Steuerung: an oder aus, vom Handy und aus Telegram erlauben, und eine Liste von allem, was ORBIT am PC getan hat.
+- Screenshots liegen im Ordner Screenshots in deinem ORBIT-Ordner.
 
 NEU IN 0.10.0
 - ORBIT auf dem Handy, zu Hause und unterwegs: Über Tailscale öffnest du ORBIT auf dem iPhone oder einem Android-Handy. Einstellungen → Handy → „Handy verbinden“ zeigt einen QR-Code und einen Code zum Koppeln. Nur gekoppelte Geräte kommen hinein; unter Einstellungen → Handy lassen sie sich wieder entfernen.

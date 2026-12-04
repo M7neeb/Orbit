@@ -23,6 +23,9 @@ The app's interface is currently in German. An English interface is planned.
   internet
 - An optional Telegram bot: chat with ORBIT and get reminders with "done" and "snooze" buttons.
   It answers only the one Telegram account you link
+- PC control from the chat, the phone and Telegram: open apps and websites, find and open files,
+  volume and music, screenshots. Shutdown, closing apps, installing with winget and changing files
+  outside ORBIT's drive always ask first, and every action is listed in the settings
 - Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
@@ -70,6 +73,8 @@ telemetry and no account. It goes online only in these cases:
   the push service cannot read it.
 - **Telegram:** off until you turn it on. Then your messages to the bot and ORBIT's answers and
   reminders pass through Telegram's servers. The bot key stays in the Windows Credential Manager.
+- **Screenshots:** saved in ORBIT's folder on your PC. They leave it only when you ask for one from
+  the phone (over Tailscale) or from Telegram (through Telegram's servers).
 
 ## Code signing policy
 
