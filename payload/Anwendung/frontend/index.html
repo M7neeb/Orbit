@@ -291,6 +291,31 @@ li.editing{display:block;padding:0}li.editing .pform{border-top:0}
 .pc-log .r-failed,.pc-log .r-refused{color:var(--warn)}
 #calList .r-failed,#mailAccounts .r-failed{color:var(--warn)}
 
+/* skills and add-ons */
+.sk-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sk-row .w,.sk-list .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.sk-row small,.sk-list small{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.sk-tag{font:500 11px var(--mono);font-style:normal;letter-spacing:.04em;color:var(--cu-txt);margin-left:6px}
+.sk-list li{flex-wrap:wrap;row-gap:8px}.sk-list li>.w,.sk-list .orbit-check{flex:1 1 240px;min-width:0;margin:0;align-items:flex-start}.sk-list .orbit-check input{margin-top:3px}
+.sk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}.sk-list .btn{min-height:32px;padding:4px 12px}
+#skillSection .orbit-settings-sub{margin-top:20px}
+.sk-list .r-failed,.sk-addon .r-failed{color:var(--warn)}
+#untisForm,#untisOn{margin-top:12px}
+.sk-or{margin:2px 0 -4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.sk-child{max-width:32ch;margin:6px 0 4px}
+.sk-add{flex-wrap:wrap;margin-top:14px}
+.sk-panel{margin-top:16px;padding:2px 0 2px 14px;border-left:2px solid var(--line2)}
+#skConsent{border-left-color:var(--cu)}
+.sk-panel h4{margin:0 0 4px;font-size:15px;font-weight:600}
+.sk-panel .meta{margin:0 0 10px;font:500 12px var(--mono);color:var(--mute);overflow-wrap:anywhere}
+.sk-consent{list-style:none;margin:8px 0 12px;padding:0;display:grid;gap:6px;font-size:14px;line-height:1.5}
+.sk-consent li{padding-left:16px;position:relative}.sk-consent li::before{content:"";position:absolute;left:2px;top:.62em;width:6px;height:1px;background:var(--cu)}
+.sk-text{margin:8px 0 12px;max-height:260px;overflow:auto;padding:10px 12px;background:var(--well);border:1px solid var(--line);border-radius:var(--r);font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.sk-secret{display:grid;gap:5px;margin:10px 0;font-size:13px;color:var(--mute)}.sk-secret .orbit-settings-row{margin:0}.sk-secret input{flex:1;min-width:0}
+.sk-secret em{font-style:normal;font:500 12px var(--mono);color:var(--cu-txt)}
+.sk-found{max-height:280px;overflow:auto}
+.skill-used{margin-top:10px;font:500 12px var(--mono);color:var(--mute);white-space:normal}.skill-used b{font-weight:500;color:var(--cu-txt)}
+
 /* web: sources under answers, the browser panel, the weather card */
 .web-src{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px;white-space:normal}
 .web-src button{display:inline-flex;align-items:baseline;gap:7px;max-width:100%;min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:var(--r);background:none;color:var(--txt);font:inherit;font-size:13px;cursor:pointer;text-align:left;transition:border-color .15s}
@@ -710,6 +735,27 @@ einstellungen:()=>`<div class="orbit-settings">
 <h3 class="orbit-settings-sub">Morgens</h3><label class="orbit-check"><input type="checkbox" id="mailTg"> Zusammenfassung der neuen Mails auch in Telegram</label><p class="tg-note">Dann laufen Absender, Betreffzeilen und Inhalte deiner Mails über die Server von Telegram. Am PC und auf dem Handy kommt die Zusammenfassung immer.</p></div>
 <p class="mu phone-only">Ändern geht am PC.</p></section>
 <section class="set" id="netSection"><h3>Internet</h3><p class="mu">Braucht eine Frage aktuelle Fakten, sucht ORBIT selbst im Internet und nennt unter der Antwort die Seiten, die es gelesen hat. Suchanfragen gehen an DuckDuckGo, die Seiten lädt ORBIT direkt. Fürs Wetter geht nur ein ungefährer Ort an Open-Meteo.</p><label class="orbit-check"><input type="checkbox" id="netSearch"> Selbst im Internet suchen</label><label class="mu">Wetter für</label><div class="seg" id="netMode" role="group" aria-label="Wetter für"><button type="button" data-v="device">Standort des Geräts</button><button type="button" data-v="city">Eine Stadt</button></div><input id="netCity" class="add net-city" maxlength="100" placeholder="Stadt, z. B. Recklinghausen" aria-label="Stadt" hidden><div class="orbit-settings-row"><button class="btn" id="netSave">Übernehmen</button><button class="btn muted" id="netLocate">Standort neu bestimmen</button></div><p id="netInfo" class="mu"></p><div class="pc-only"><h3 class="orbit-settings-sub">Zuletzt gesucht</h3><ul class="list pc-log" id="netLog"><li class="mu">Wird geladen …</li></ul></div></section>
+<section class="set" id="skillSection"><h3>Skills und Add-ons</h3><p class="mu">Skills bringen ORBIT neue Fähigkeiten bei. Sie kommen von dir, von anderen oder aus Claude und Codex. Vor dem Installieren zeigt ORBIT, was ein Skill darf.</p>
+<div class="sk-addon" id="untisBox"><div class="sk-row"><span class="w"><span>WebUntis <i class="sk-tag">eingebaut</i></span><small id="untisState">Dein Stundenplan unter Termine und im Chat.</small></span><button type="button" class="btn pc-only" id="untisOpen">Einrichten</button></div>
+<div id="untisForm" hidden><ul class="sk-consent" id="untisConsent"></ul>
+<p class="mu">Im Browser bei WebUntis anmelden, oben rechts dein Profil öffnen, dann „Freigaben“. Bei „Zugriff über Untis Mobile“ auf „Anzeigen“: Dort stehen der QR-Code und darunter Schule, Benutzer und Schlüssel.</p>
+<div class="ml-form"><label>Text aus dem QR-Code<input class="add" id="untisQr" autocomplete="off" spellcheck="false" maxlength="2000" placeholder="untis://setschool?url=…"></label>
+<p class="mu sk-or">oder von Hand</p>
+<label>Server<input class="add" id="untisServer" autocomplete="off" spellcheck="false" maxlength="200" placeholder="z. B. nessa.webuntis.com"></label><label>Schule<input class="add" id="untisSchool" autocomplete="off" spellcheck="false" maxlength="200"></label><label>Benutzer<input class="add" id="untisUser" autocomplete="off" spellcheck="false" maxlength="200"></label><label>Schlüssel<input class="add" id="untisKey" type="password" autocomplete="off" spellcheck="false" maxlength="200"></label>
+<label class="ex">Passwort, falls deine Schule keinen Schlüssel anbietet<input class="add" id="untisPass" type="password" autocomplete="new-password" maxlength="500"></label></div>
+<div class="orbit-settings-row"><button type="button" class="btn pri" id="untisGo">Verbinden</button><button type="button" class="btn muted" id="untisCancel">Abbrechen</button></div></div>
+<div id="untisOn" hidden><label class="mu" for="untisChild" id="untisChildLabel" hidden>Stundenplan von</label><select class="add sk-child" id="untisChild" hidden></select>
+<div class="orbit-settings-row"><button type="button" class="btn" id="untisFetch">Jetzt abrufen</button><button type="button" class="btn muted pc-only" id="untisOff">Trennen</button></div></div>
+<p class="mu" id="untisInfo" aria-live="polite"></p></div>
+<h3 class="orbit-settings-sub">Deine Skills</h3><ul class="list sk-list" id="skList"><li class="mu">Wird geladen …</li></ul>
+<div class="sk-panel" id="skConsent" hidden></div>
+<div class="sk-panel" id="skDetail" hidden></div>
+<div class="pc-only"><div class="orbit-settings-row sk-add"><button type="button" class="btn" id="skLocalGo">Von diesem PC übernehmen</button><button type="button" class="btn" id="skFileGo">Datei wählen</button><button type="button" class="btn" id="skGitGo">Von GitHub</button><button type="button" class="btn" id="skNewGo">Neuer Skill</button><input type="file" id="skFile" accept=".zip,.skill" hidden></div>
+<div class="sk-panel" id="skLocal" hidden></div>
+<div class="sk-panel" id="skGit" hidden><div class="ml-form"><label>Link zu einem GitHub-Projekt oder einem Ordner darin<input class="add" id="skGitUrl" autocomplete="off" spellcheck="false" maxlength="2000" placeholder="https://github.com/name/projekt/tree/main/skills/pdf"></label></div><div class="orbit-settings-row"><button type="button" class="btn pri" id="skGitLoad">Laden</button><button type="button" class="btn muted" data-close>Abbrechen</button></div></div>
+<div class="sk-panel" id="skNew" hidden><div class="ml-form"><label>Name<input class="add" id="skNewName" autocomplete="off" spellcheck="false" maxlength="64" placeholder="z. B. briefe"></label><label>Wofür er gedacht ist (danach wählt ORBIT ihn aus)<input class="add" id="skNewDesc" maxlength="1024" placeholder="z. B. Schreibt Briefe in meinem Ton."></label><label>Anleitung<textarea class="add" id="skNewText" maxlength="90000" placeholder="Was ORBIT tun soll, wenn der Skill gewählt ist."></textarea></label><label class="ex">Websites, die er abrufen darf (mit Komma getrennt)<input class="add" id="skNewHosts" autocomplete="off" spellcheck="false" maxlength="2000" placeholder="api.beispiel.de"></label></div><div class="orbit-settings-row"><button type="button" class="btn pri" id="skNewSave">Speichern</button><button type="button" class="btn muted" data-close>Abbrechen</button></div><p class="mu" id="skNewInfo" aria-live="polite"></p></div>
+<p class="mu" id="skInfo" aria-live="polite"></p></div>
+<p class="mu phone-only">Installieren und ändern geht am PC.</p></section>
 <section class="set phone-only" id="pushSection"><h3>Dieses Handy</h3><p class="mu" id="pushName"></p><p class="mu" id="pushInfo">Prüfe Benachrichtigungen …</p><div class="orbit-settings-row"><button class="btn pri" id="pushOn" hidden>Benachrichtigungen erlauben</button></div></section>
 <section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
@@ -1070,6 +1116,7 @@ async function wireSettings(){
   wireTelegramSettings(root);
   wirePcSettings(root);
   wireNetSettings(root);
+  wireSkillSettings(root);
   wireMailSettings(root);
   wirePushSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
@@ -1085,6 +1132,124 @@ async function wireSettings(){
   wireSystemSettings(root);
 }
 const stamp=iso=>{const t=new Date(iso),p=n=>String(n).padStart(2,'0');return `${p(t.getDate())}.${p(t.getMonth()+1)}. ${p(t.getHours())}:${p(t.getMinutes())}`};
+function skButton(text,cls='btn muted'){const b=mlEl('button',cls,text);b.type='button';return b}
+function skConsentList(lines){const ul=mlEl('ul','sk-consent');lines.forEach(l=>ul.append(mlEl('li','',l)));return ul}
+async function wireUntisSettings(root){
+  const box=root.querySelector('#untisBox');if(!box)return;
+  const $=id=>box.querySelector('#'+id),state=$('untisState'),form=$('untisForm'),on=$('untisOn'),info=$('untisInfo'),open=$('untisOpen'),child=$('untisChild');
+  const plain='Dein Stundenplan unter Termine und im Chat.';
+  const show=d=>{
+    state.className='';state.textContent=d.set_up?`${d.who||d.user} · ${d.school}`+(d.last_at?` · zuletzt ${stamp(d.last_at)}`:''):plain;
+    if(d.problem){state.className='r-failed';state.textContent=d.problem}
+    on.hidden=!d.set_up;form.hidden=true;open.hidden=ON_PHONE||d.set_up;open.textContent='Einrichten';
+    const many=(d.children||[]).length>1;child.hidden=$('untisChildLabel').hidden=!many;child.disabled=ON_PHONE;
+    if(many)child.replaceChildren(...d.children.map(c=>Object.assign(document.createElement('option'),{value:c.id,textContent:c.name,selected:c.id===d.child||(d.child==null&&c.name===d.who)})))};
+  const load=async()=>{try{show(await orbitApi('/api/untis'))}catch(e){state.textContent=e.message}};
+  await load();
+  $('untisFetch').onclick=async e=>{const b=e.currentTarget;b.disabled=true;info.textContent='Frage WebUntis …';
+    try{const d=await orbitApi('/api/untis/refresh',{method:'POST',body:'{}'});show(d);info.textContent=d.problem?'':'Abgerufen.';refreshPlan()}catch(err){info.textContent=err.message}finally{b.disabled=false}};
+  if(ON_PHONE)return;
+  open.onclick=async()=>{info.textContent='';let lines=[];try{lines=(await orbitApi('/api/skills')).builtin.find(a=>a.id==='untis').consent}catch{}
+    $('untisConsent').replaceChildren(...skConsentList(lines).children);form.hidden=false;open.hidden=true;$('untisQr').focus()};
+  $('untisCancel').onclick=()=>{form.hidden=true;open.hidden=false;info.textContent=''};
+  const send=async body=>{info.textContent='Verbinde mit WebUntis …';
+    try{const d=await orbitApi('/api/untis',{method:'POST',body:JSON.stringify(body)});show(d);info.textContent=`Verbunden. Stundenplan von ${d.who}.`;
+      box.querySelectorAll('#untisForm input').forEach(i=>i.value='');refreshPlan();return true}
+    catch(e){info.textContent=e.message;return false}};
+  $('untisGo').onclick=async e=>{const b=e.currentTarget,v=id=>$(id).value.trim(),qr=v('untisQr');b.disabled=true;
+    const body=qr?{qr}:{server:v('untisServer'),school:v('untisSchool'),user:v('untisUser'),...(v('untisKey')?{key:v('untisKey')}:{password:$('untisPass').value})};
+    if(!qr&&!v('untisKey')&&!$('untisPass').value)body.key='';
+    await send(body);b.disabled=false};
+  $('untisQr').onkeydown=e=>{if(e.key==='Enter')$('untisGo').click()};
+  child.onchange=()=>send({child:+child.value});
+  const off=$('untisOff');off.onclick=()=>confirmClick(off,async()=>{try{await orbitApi('/api/untis',{method:'DELETE'});info.textContent='Getrennt. Die Stunden sind aus Termine entfernt.';await load();refreshPlan()}catch(e){info.textContent=e.message}},'Wirklich trennen?')}
+async function wireSkillSettings(root){
+  const box=root.querySelector('#skillSection');if(!box)return;
+  wireUntisSettings(box);
+  const $=id=>box.querySelector('#'+id),list=$('skList'),consent=$('skConsent'),detail=$('skDetail'),info=$('skInfo');
+  const panels=['skLocal','skGit','skNew'].map($);
+  const only=p=>{panels.forEach(x=>{if(x)x.hidden=x!==p});if(info)info.textContent=''};
+  box.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>only(null));
+  let openName=null;
+  async function load(){let d;try{d=await orbitApi('/api/skills')}catch(e){list.innerHTML=`<li class="mu">${orbitEscape(e.message)}</li>`;return}
+    if(!d.skills.length){list.innerHTML='<li class="mu">Noch kein Skill.'+(ON_PHONE?'':' Übernimm einen aus Claude oder Codex, wähl eine Datei oder schreib selbst einen.')+'</li>';return}
+    list.replaceChildren(...d.skills.map(row))}
+  function row(s){const li=document.createElement('li'),acts=mlEl('div','sk-acts');
+    if(s.broken){const w=mlEl('span','w');w.append(mlEl('span','',s.name),mlEl('small','r-failed',s.broken));li.append(w)}
+    else{const l=mlEl('label','orbit-check'),cb=document.createElement('input'),w=mlEl('span','w');cb.type='checkbox';cb.checked=s.enabled&&s.confirmed;cb.disabled=ON_PHONE||!s.confirmed;
+      cb.setAttribute('aria-label',`${s.name} benutzen`);
+      cb.onchange=async()=>{try{await orbitApi('/api/skills/'+encodeURIComponent(s.name),{method:'POST',body:JSON.stringify({enabled:cb.checked})})}catch(e){cb.checked=!cb.checked;info.textContent=e.message}};
+      w.append(mlEl('span','',s.name),mlEl('small','',s.confirmed?s.description:'Noch nicht bestätigt. '+s.description));l.append(cb,w);li.append(l);
+      if(!s.confirmed&&!ON_PHONE){const b=skButton('Bestätigen','btn');b.onclick=()=>ask({title:s.name,description:s.description,meta:`Aus ${s.source} · ${files(s.files)}`,lines:s.consent,go:'Erlauben',
+        onGo:()=>orbitApi('/api/skills/'+encodeURIComponent(s.name),{method:'POST',body:JSON.stringify({enabled:true,confirm:true})}).then(load)});acts.append(b)}
+      const o=skButton('Öffnen');o.onclick=()=>openDetail(s.name);
+      const t=skButton('Teilen');t.onclick=()=>{const a=document.createElement('a');a.href='/api/skills/'+encodeURIComponent(s.name)+'/export';a.download=s.name+'.zip';document.body.append(a);a.click();a.remove()};
+      acts.append(o,t)}
+    if(!ON_PHONE){const r=skButton('Entfernen');r.onclick=()=>confirmClick(r,async()=>{try{await orbitApi('/api/skills/'+encodeURIComponent(s.name),{method:'DELETE'});if(openName===s.name)detail.hidden=true;load()}catch(e){r.textContent=e.message}},'Wirklich entfernen?');acts.append(r)}
+    li.append(acts);return li}
+  const files=n=>n===1?'1 Datei':`${n} Dateien`;
+  // One consent view for installing, confirming and widening rights. onGo returns a promise; its error stays in the view.
+  function ask({title,description,meta,lines,go,onGo,onCancel}){
+    const h=mlEl('h4','',title),p=mlEl('p','mu',description||''),m=mlEl('p','meta',meta||''),note=mlEl('p','mu'),yes=skButton(go,'btn pri'),no=skButton('Abbrechen'),bar=mlEl('div','orbit-settings-row');
+    const lead=mlEl('p','mu','Das darf der Skill:');lead.style.margin='0';
+    bar.append(yes,no);consent.replaceChildren(h,p,m,lead,skConsentList(lines),bar,note);consent.hidden=false;consent.scrollIntoView({block:'nearest'});
+    return new Promise(done=>{
+      no.onclick=()=>{consent.hidden=true;onCancel?.();done(false)};
+      yes.onclick=async()=>{yes.disabled=no.disabled=true;note.textContent='';try{await onGo();consent.hidden=true;done(true)}catch(e){note.textContent=e.message;yes.disabled=no.disabled=false}}})}
+  async function preview(body){if(info)info.textContent='Lese den Skill …';let p;
+    try{p=await orbitApi('/api/skills/preview',{method:'POST',body:JSON.stringify(body)})}catch(e){if(info)info.textContent=e.message;return false}
+    if(info)info.textContent='';
+    return ask({title:p.name+(p.update?' (neue Fassung)':''),description:p.description,meta:`Aus ${p.source} · ${files(p.files)}`+(p.grew?' · darf jetzt mehr als vorher':''),lines:p.consent,go:'Installieren',
+      onGo:async()=>{await orbitApi('/api/skills/install',{method:'POST',body:JSON.stringify({staging:p.staging})});await load();if(info)info.textContent=`„${p.name}“ ist installiert.`}})}
+  async function openDetail(name){let s;try{s=await orbitApi('/api/skills/'+encodeURIComponent(name))}catch(e){info.textContent=e.message;return}
+    openName=name;const lock=ON_PHONE;
+    const h=mlEl('h4','',s.name),p=mlEl('p','mu',s.description),m=mlEl('p','meta',`Aus ${s.source} · ${files(s.files)}`+(s.scripts.length?` · Skripte: ${s.scripts.join(', ')}`:'')),text=mlEl('div','sk-text',s.instructions||'(keine Anleitung)');
+    const rights=skConsentList(s.consent);
+    const sl=mlEl('label','orbit-check'),sc=document.createElement('input');sc.type='checkbox';sc.id='skScripts';sc.checked=!!s.perms.scripts;sc.disabled=lock;sl.append(sc,document.createTextNode(' Skripte ausführen (ORBIT fragt jedes Mal am PC)'));
+    const hl=mlEl('label','sk-secret'),hosts=mlEl('input','add');hosts.id='skHosts';hosts.value=s.perms.hosts.join(', ');hosts.placeholder='keine';hosts.disabled=lock;hosts.maxLength=2000;hl.append('Websites, die er abrufen darf',hosts);
+    const note=mlEl('p','mu'),bar=mlEl('div','orbit-settings-row'),save=skButton('Übernehmen','btn'),close=skButton('Schließen');bar.append(...(lock?[]:[save]),close);
+    const parts=[h,p,m,text,mlEl('p','mu','Was er darf:'),rights,sl,hl];
+    for(const sec of s.perms.secrets){const w=mlEl('div','sk-secret'),r=mlEl('div','orbit-settings-row'),i=mlEl('input','add'),b=skButton('Schlüssel speichern','btn');
+      const label=mlEl('span','',`Schlüssel „${sec.name}“, nur für ${sec.host} `),mark=mlEl('em','',s.secrets_set.includes(sec.name)?'gespeichert':'fehlt');label.append(mark);
+      i.type='password';i.autocomplete='off';i.dataset.secret=sec.name;i.maxLength=4000;i.disabled=lock;i.setAttribute('aria-label',`Schlüssel ${sec.name}`);r.append(i);if(!lock)r.append(b);w.append(label,r);parts.push(w);
+      b.onclick=async()=>{if(!i.value.trim())return;b.disabled=true;try{await orbitApi(`/api/skills/${encodeURIComponent(name)}/secret`,{method:'POST',body:JSON.stringify({name:sec.name,value:i.value})});i.value='';mark.textContent='gespeichert'}catch(e){note.textContent=e.message}finally{b.disabled=false}}}
+    parts.push(bar,note);detail.replaceChildren(...parts);detail.hidden=false;consent.hidden=true;detail.scrollIntoView({block:'nearest'});
+    close.onclick=()=>{detail.hidden=true;openName=null};
+    if(lock)return;
+    const change=async()=>{const body={scripts:sc.checked,hosts:hosts.value.split(/[\s,;]+/).filter(Boolean)};note.textContent='';
+      try{await orbitApi('/api/skills/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify(body)});note.textContent='Gespeichert.';refresh()}
+      catch(e){if(e.status!==409||!e.detail?.consent){note.textContent=e.message;return}
+        const ok=await ask({title:`${name} darf dann mehr`,description:'Bitte lies, was sich ändert.',lines:e.detail.consent,go:'Erlauben',
+          onGo:()=>orbitApi('/api/skills/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({...body,confirm:true})})});
+        if(ok){note.textContent='Gespeichert.';refresh()}else{sc.checked=!!s.perms.scripts;hosts.value=s.perms.hosts.join(', ')}}};
+    const refresh=async()=>{try{const n=await orbitApi('/api/skills/'+encodeURIComponent(name));s.perms=n.perms;rights.replaceChildren(...skConsentList(n.consent).children)}catch{}load()};
+    sc.onchange=change;save.onclick=change}
+  await load();
+  if(ON_PHONE)return;
+  const local=$('skLocal');
+  $('skLocalGo').onclick=async()=>{only(local);local.replaceChildren(mlEl('p','mu','Suche in den Ordnern von Claude und Codex …'));let d;
+    try{d=await orbitApi('/api/skills/local')}catch(e){local.replaceChildren(mlEl('p','mu',e.message));return}
+    const close=skButton('Abbrechen');close.onclick=()=>only(null);
+    if(!d.found.length){local.replaceChildren(mlEl('p','mu','Auf diesem PC gibt es keine Skills von Claude oder Codex.'),close);return}
+    const ul=mlEl('ul','list sk-list sk-found');
+    d.found.forEach(f=>{const li=document.createElement('li'),l=mlEl('label','orbit-check'),cb=document.createElement('input'),w=mlEl('span','w');cb.type='checkbox';cb.value=f.path;
+      w.append(mlEl('span','',f.name),mlEl('small','',`${f.app} · ${f.description}`));l.append(cb,w);li.append(l);ul.append(li)});
+    const go=skButton('Weiter','btn pri'),bar=mlEl('div','orbit-settings-row');bar.append(go,close);
+    local.replaceChildren(mlEl('p','mu','Wähl die Skills, die ORBIT übernehmen soll. Sie werden kopiert; spätere Änderungen in Claude oder Codex ändern ORBIT nicht.'),ul,bar);
+    go.onclick=async()=>{const paths=[...ul.querySelectorAll('input:checked')].map(c=>c.value);if(!paths.length)return;only(null);
+      for(const path of paths)await preview({kind:'local',path})}};
+  const file=$('skFile');$('skFileGo').onclick=()=>{only(null);file.click()};
+  file.onchange=()=>{const f=file.files[0];file.value='';if(!f)return;
+    if(f.size>20_000_000){info.textContent='Die Datei ist zu groß (höchstens 20 MB).';return}
+    const r=new FileReader();r.onload=()=>preview({kind:'file',data:String(r.result).split(',')[1]||''});r.readAsDataURL(f)};
+  $('skGitGo').onclick=()=>{only($('skGit'));$('skGitUrl').focus()};
+  $('skGitLoad').onclick=async e=>{const url=$('skGitUrl').value.trim();if(!url)return;const b=e.currentTarget;b.disabled=true;info.textContent='Lade von GitHub …';
+    try{if(await preview({kind:'github',url}))$('skGitUrl').value='';else if(!consent.hidden)return}finally{b.disabled=false}};
+  $('skNewGo').onclick=()=>{only($('skNew'));$('skNewName').focus()};
+  $('skNewSave').onclick=async e=>{const b=e.currentTarget,v=id=>$(id).value.trim(),note=$('skNewInfo');b.disabled=true;note.textContent='';
+    try{const s=await orbitApi('/api/skills/new',{method:'POST',body:JSON.stringify({name:v('skNewName'),description:v('skNewDesc'),instructions:v('skNewText'),hosts:v('skNewHosts').split(/[\s,;]+/).filter(Boolean)})});
+      ['skNewName','skNewDesc','skNewText','skNewHosts'].forEach(id=>$(id).value='');only(null);await load();info.textContent=`„${s.name}“ ist gespeichert.`}
+    catch(err){note.textContent=err.status===422?'Bitte Name, Beschreibung und Anleitung ausfüllen.':err.message}finally{b.disabled=false}}}
 async function wireNetSettings(root){
   const box=root.querySelector('#netSection');if(!box)return;
   const search=box.querySelector('#netSearch'),seg=box.querySelector('#netMode'),city=box.querySelector('#netCity'),save=box.querySelector('#netSave'),locate=box.querySelector('#netLocate'),info=box.querySelector('#netInfo'),list=box.querySelector('#netLog');
@@ -1371,6 +1536,7 @@ function brStart(){
   for(const r of read)box.append(brRow(r.title||brHost(r.url),`${brHost(r.url)} · ${stamp(r.at)}`,'',()=>openBrowser({url:r.url})));
   return box}
 // Sources sit at the end of a web answer as "Quellen:" lines; in the chat they become buttons for the browser.
+const SKILL_LINE=/\n\nSkill: ([a-z0-9-]+)$/;
 const SOURCES=/\n\nQuellen:\n((?:\d+\. .* – https?:\/\/\S+(?:\n|$))+)$/;
 function webSources(lines){const box=document.createElement('div');box.className='web-src';box.setAttribute('role','group');box.setAttribute('aria-label','Quellen');
   for(const line of lines.trim().split('\n')){const m=/^(\d+)\. (.*) – (https?:\/\/\S+)$/.exec(line);if(!m)continue;
@@ -1463,7 +1629,9 @@ async function refreshProblems(){
   box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
 }
 function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.dataset.text=text;
-  const m=role!=='user'&&SOURCES.exec(text);if(m){d.textContent=text.slice(0,m.index);d.append(webSources(m[1]))}else d.textContent=text;return d}
+  const k=role!=='user'&&SKILL_LINE.exec(text),body=k?text.slice(0,k.index):text;
+  const m=role!=='user'&&SOURCES.exec(body);if(m){d.textContent=body.slice(0,m.index);d.append(webSources(m[1]))}else d.textContent=body;
+  if(k){const u=mlEl('div','skill-used','Mit dem Skill ');u.append(mlEl('b','',k[1]));d.append(u)}return d}
 function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();const d=orbitMakeBubble(role,text);log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 // Panels are redrawn from the chat history, which has no buttons: keep them here for this visit.
 const PC_EXTRAS=new Map();
