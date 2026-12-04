@@ -2724,7 +2724,9 @@ async def weather_reply(ask: dict, origin: str) -> dict:
     try:
         place = await geocode(ask["place"]) if ask["place"] else weather_place(origin)
         if place is None:
-            return {"response": f"Den Ort „{ask['place']}“ finde ich nicht." if ask["place"] else WEATHER_ASK}
+            if ask["place"]:
+                return {"response": f"Den Ort „{ask['place']}“ finde ich nicht."}
+            return {"response": WEATHER_ASK, "needs_place": True}
         data = await weather_json(weather.forecast_url(place["lat"], place["lon"]))
     except web.WebError as exc:
         return {"response": f"Das Wetter bekomme ich gerade nicht. {exc}"}

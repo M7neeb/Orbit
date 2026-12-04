@@ -286,6 +286,53 @@ li.editing{display:block;padding:0}li.editing .pform{border-top:0}
 .pc-log .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
 .pc-log .r-failed,.pc-log .r-refused{color:var(--warn)}
 
+/* web: sources under answers, the browser panel, the weather card */
+.web-src{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px;white-space:normal}
+.web-src button{display:inline-flex;align-items:baseline;gap:7px;max-width:100%;min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:var(--r);background:none;color:var(--txt);font:inherit;font-size:13px;cursor:pointer;text-align:left;transition:border-color .15s}
+.web-src button:hover{border-color:var(--cu)}
+.web-src b{font:500 11px var(--mono);color:var(--cu-txt)}
+.web-src span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:34ch}
+.br{height:100%;min-height:320px;display:flex;flex-direction:column;gap:12px}
+.br-bar{display:flex;gap:8px;align-items:center}
+.br-bar .add{flex:1;min-width:0}
+.br-bar .nb{width:38px;padding:0;flex:none}.br-bar .nb svg{width:18px;height:18px}
+.br-bar .nb:disabled{opacity:.4}
+.br-tools{display:flex;gap:8px;flex-wrap:wrap}
+.br-view{flex:1;min-height:0;overflow:auto;padding:6px 2px 28px}
+.br-art{max-width:68ch;font:400 17px/1.65 var(--serif)}
+.br-art h1,.br-res h1{margin:4px 0 4px;font:600 28px/1.2 var(--serif);text-wrap:balance}
+.br-art .src,.br-res .src{margin:0 0 22px;font:500 12px var(--mono);color:var(--faint);overflow-wrap:anywhere}
+.br-art h2{margin:30px 0 8px;font:600 21px/1.3 var(--serif);text-wrap:balance}
+.br-art p,.br-art ul,.br-art blockquote{margin:0 0 15px}
+.br-art ul{padding-left:22px}.br-art li+li{margin-top:4px}
+.br-art blockquote{padding-left:16px;border-left:1px solid var(--line2);color:var(--mute);font-style:italic}
+.br-art a,.br-msg a{color:var(--cu-txt);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.br-art a:hover{color:var(--txt)}
+.br-art figure{margin:6px 0 20px}.br-art img{display:block;max-width:100%;height:auto;background:var(--well)}
+.br-art figcaption{margin-top:6px;font:400 13px/1.5 var(--sans);color:var(--mute)}
+.br-res,.br-start{max-width:68ch}
+.br-res .gi,.br-start .gi{width:100%;color:var(--txt);font:inherit;cursor:pointer}
+.br-res .gi b,.br-start .gi b{font-weight:500}
+.br-res .gi p{margin:2px 0 0;font-size:13px;color:var(--mute);line-height:1.5}
+.br-start h3{margin:0 0 8px;font:600 19px/1.3 var(--serif)}
+.br-msg{margin:0;color:var(--mute);font-size:14px;max-width:60ch}.br-msg.err{color:var(--err)}
+.tools{display:flex;flex-direction:column;gap:6px}
+.wx h3{margin:0 0 10px;font:600 19px/1.3 var(--serif)}
+.wx-now{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px}
+.wx-now b{font:400 44px/1 var(--serif);letter-spacing:-.02em}
+.wx-now span{font-size:15px}.wx-now small{flex-basis:100%;font:500 12px var(--mono);color:var(--faint)}
+.wx-days{list-style:none;margin:16px 0 0;padding:0}
+.wx-days li{display:grid;grid-template-columns:5.6em minmax(0,1fr) auto auto;gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.wx-days span{white-space:nowrap}.wx-days span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
+.wx-days li:last-child{border-bottom:1px solid var(--line)}
+.wx-days .t{font:500 12px var(--mono);color:var(--cu-txt)}.wx-days .m{font:500 13px var(--mono)}.wx-days .r{font:500 12px var(--mono);color:var(--mute);text-align:right}
+.wx .orbit-settings-row{margin-top:12px}
+.soon li.go{display:block;padding:0}
+.soon li.go button{display:grid;grid-template-columns:22px 1fr auto;gap:4px 14px;align-items:baseline;width:100%;padding:12px 0;border:0;background:none;color:var(--txt);font:inherit;text-align:left;cursor:pointer}
+.soon li.go button:hover b{color:var(--cu-txt)}.soon li.go small{color:var(--cu-txt)}
+.soon+.soon li:first-child{border-top:0}
+.net-city{max-width:320px;margin-top:10px}
+
 /* self-development */
 .orbit-dev{display:flex;flex-direction:column;gap:16px;min-height:260px}
 .orbit-dev-state{display:flex;align-items:flex-start;gap:12px}
@@ -397,6 +444,9 @@ calc:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 7h6M9 12h.01M
 note:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h5"/>',
 mem:'<path d="M4 5h16v4H4z"/><path d="M5 9v10h14V9"/><path d="M10 13h4"/>',
 search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+web:'<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17M6.8 6.8h.01M9.3 6.8h.01M8 13.5h8M8 16h5"/>',
+back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+fwd:'<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
 cloud:'<path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/>',
 file:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -525,14 +575,14 @@ async function boot(){
   if(!me.paired)return showPairing();
   start()}
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const NAV=[['sprechen','Chat','chat'],['kalender','Termine','cal'],['aufgaben','Aufgaben','check'],['notizen','Notizen','note'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
+const NAV=[['sprechen','Chat','chat'],['kalender','Termine','cal'],['aufgaben','Aufgaben','check'],['notizen','Notizen','note'],['karte','Weltkarte','map'],['mail','E-Mails','mail'],['tools','Nützliche Tools','tools'],['browser','Browser','web'],['gedaechtnis','Gedächtnis','mem'],['entwicklung','Selbstentwicklung','orbit'],['einstellungen','Einstellungen','gear']];
 const TT=Object.fromEntries(NAV.map(n=>[n[0],n]));
-// Alt + number opens a screen; the numbers are shown next to each menu entry.
-const KEY=Object.fromEntries(NAV.map((n,i)=>[n[0],n[0]==='einstellungen'?0:i+1]));
+// Alt + number opens a screen; the numbers are shown next to each menu entry. The browser came later and has Alt + W.
+const KEY=Object.fromEntries(NAV.filter(n=>n[0]!=='browser').map((n,i)=>[n[0],n[0]==='einstellungen'?0:i+1]));KEY.browser='W';
 const CARDS={
 karte:[['map','Interaktive Weltkarte','Zoomen, verschieben und entdecken.'],['pin','Standorte','Gespeicherte und aktuelle Orte.'],['route','Routenplanung','Wege und Reisezeiten berechnen.'],['info','Ortsinformationen','Details zu Orten und Umgebung.']],
 mail:[['inbox','Posteingang','Eingehende Nachrichten.'],['send','Gesendete Nachrichten','Alles, was du verschickt hast.'],['draft','Entwürfe','Angefangene E-Mails.'],['manage','E-Mail-Verwaltung','Ordner, Regeln und Konten.']],
-tools:[['calc','Rechner','Schnelle Berechnungen.'],['search','Websuche','Informationen abrufen.'],['cloud','Wetter','Aktuelle Wetterdaten.'],['file','Dateien','Dokumente finden.'],['clock','Timer','Timer und Stoppuhr.']]};
+tools:[['calc','Rechner','Schnelle Berechnungen.'],['file','Dateien','Dokumente finden.'],['clock','Timer','Timer und Stoppuhr.']]};
 const cardsOf=id=>`<ul class="soon">${CARDS[id].map(c=>`<li>${ic(c[0])}<b>${c[1]}</b><small>bald</small><p>${c[2]}</p></li>`).join('')}</ul>`;
 /* Widget-Inhalte: neue Widgets hier und in NAV ergänzen */
 const BODY={
@@ -567,7 +617,13 @@ gedaechtnis:()=>`<div class="orbit-settings orbit-memory" data-orbit-memory>
 <section class="set"><h3 class="orbit-settings-sub">Alles vergessen</h3><p class="mu">Löscht alle Einträge oben. Chats bleiben, die löschst du einzeln.</p>
 <div class="orbit-settings-row"><input id="memWipe" class="add" placeholder="ALLES LÖSCHEN eintippen" aria-label="Bestätigung"><button class="btn warn" id="memWipeGo">Alles vergessen</button></div><p class="mu" id="memWipeInfo"></p></section>
 </div>`,
-karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),tools:()=>cardsOf('tools'),
+karte:()=>cardsOf('karte'),mail:()=>cardsOf('mail'),
+tools:()=>`<div class="tools" data-orbit-tools><section class="wx" aria-labelledby="wxH"><h3 id="wxH">Wetter</h3><div id="wxBody"><p class="br-msg">Wird geladen …</p></div></section>
+<ul class="soon"><li class="go"><button type="button" id="toolSearch">${ic('search')}<b>Websuche</b><small>öffnen</small><p>Im Browser suchen und Seiten lesen.</p></button></li></ul>${cardsOf('tools')}</div>`,
+browser:()=>`<div class="br" data-orbit-browser>
+<form class="br-bar" id="brForm"><button type="button" class="btn muted nb" id="brBack" aria-label="Zurück" title="Zurück">${ic('back')}</button><button type="button" class="btn muted nb" id="brFwd" aria-label="Vor" title="Vor">${ic('fwd')}</button><input id="brAddr" class="add" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Adresse oder Suchwörter" aria-label="Adresse oder Suchwörter"><button class="btn" id="brGo">Los</button></form>
+<div class="br-tools" id="brTools" hidden><button type="button" class="btn muted" id="brSum">Fass diese Seite zusammen</button><button type="button" class="btn muted" id="brOrig">Originalseite</button></div>
+<div class="br-view" id="brView"></div></div>`,
 einstellungen:()=>`<div class="orbit-settings">
 <section class="set"><h3>Aussehen</h3>
 <div class="look"><span>Farben</span><div class="seg" id="themeSeg" role="group" aria-label="Farben"><button type="button" data-v="light">Hell</button><button type="button" data-v="dark">Dunkel</button><button type="button" data-v="system">Wie Windows</button></div>
@@ -580,6 +636,7 @@ einstellungen:()=>`<div class="orbit-settings">
 <section class="set pc-only" id="phoneSection"><h3>Handy</h3><p class="mu">Mit Tailscale erreichst du ORBIT auch unterwegs, über WLAN oder mobile Daten. Nur deine eigenen, gekoppelten Geräte kommen hinein.</p><p class="mu" id="phoneTs">Prüfe Tailscale …</p><div class="orbit-settings-row"><button class="btn pri" id="phoneConnectBtn">Handy verbinden</button><button class="btn muted" id="phoneReload">Aktualisieren</button></div><div id="phoneConnect"></div><h3 class="orbit-settings-sub">Gekoppelte Geräte</h3><ul class="list" id="phoneList"></ul></section>
 <section class="set pc-only" id="tgSection"><h3>Telegram</h3><p class="mu">Schreib ORBIT auch über Telegram und bekomm Erinnerungen dorthin. Dafür braucht das Handy kein Tailscale. Am Anfang ist das aus.</p><p class="tg-note">Nachrichten und Antworten laufen über die Server von Telegram.</p><div id="tgBody"><p class="mu">Prüfe Telegram …</p></div><p class="mu" id="tgInfo"></p></section>
 <section class="set pc-only" id="pcSection"><h3>PC-Steuerung</h3><p class="mu">Sag ORBIT im Chat, was es am PC tun soll: Programme und Websites öffnen, Dateien suchen, Lautstärke, Musik, Screenshots. Herunterfahren, Programme schließen, Installieren und Dateien außerhalb von ORBITs Laufwerk fragt ORBIT vorher. Systemordner fasst es nie an.</p><label class="orbit-check"><input type="checkbox" id="pcOn"> PC-Steuerung an</label><label class="orbit-check"><input type="checkbox" id="pcRemote"> Vom Handy und aus Telegram erlauben</label><div class="orbit-settings-row"><button class="btn" id="pcSave">Übernehmen</button></div><p id="pcInfo" class="mu"></p><h3 class="orbit-settings-sub">Zuletzt gemacht</h3><ul class="list pc-log" id="pcLog"><li class="mu">Wird geladen …</li></ul></section>
+<section class="set" id="netSection"><h3>Internet</h3><p class="mu">Braucht eine Frage aktuelle Fakten, sucht ORBIT selbst im Internet und nennt unter der Antwort die Seiten, die es gelesen hat. Suchanfragen gehen an DuckDuckGo, die Seiten lädt ORBIT direkt. Fürs Wetter geht nur ein ungefährer Ort an Open-Meteo.</p><label class="orbit-check"><input type="checkbox" id="netSearch"> Selbst im Internet suchen</label><label class="mu">Wetter für</label><div class="seg" id="netMode" role="group" aria-label="Wetter für"><button type="button" data-v="device">Standort des Geräts</button><button type="button" data-v="city">Eine Stadt</button></div><input id="netCity" class="add net-city" maxlength="100" placeholder="Stadt, z. B. Recklinghausen" aria-label="Stadt" hidden><div class="orbit-settings-row"><button class="btn" id="netSave">Übernehmen</button><button class="btn muted" id="netLocate">Standort neu bestimmen</button></div><p id="netInfo" class="mu"></p><div class="pc-only"><h3 class="orbit-settings-sub">Zuletzt gesucht</h3><ul class="list pc-log" id="netLog"><li class="mu">Wird geladen …</li></ul></div></section>
 <section class="set phone-only" id="pushSection"><h3>Dieses Handy</h3><p class="mu" id="pushName"></p><p class="mu" id="pushInfo">Prüfe Benachrichtigungen …</p><div class="orbit-settings-row"><button class="btn pri" id="pushOn" hidden>Benachrichtigungen erlauben</button></div></section>
 <section class="set"><h3>Erinnerungen</h3><p class="mu">ORBIT meldet sich mit einer Windows-Nachricht, auch wenn das Fenster zu ist. Während ein Spiel im Vollbild läuft, wartet ORBIT damit.</p><label class="orbit-check"><input type="checkbox" id="remOn"> Erinnerungen zeigen</label><div class="orbit-settings-row"><label class="mu" for="remMorning">Aufgaben ohne Uhrzeit um</label><input type="time" id="remMorning" class="add" style="max-width:120px"></div><div class="orbit-settings-row"><label class="mu" for="remLead">Termine</label><select id="remLead" class="add" style="max-width:220px"><option value="0">zur Startzeit</option><option value="5">5 Minuten vorher</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">1 Stunde vorher</option><option value="120">2 Stunden vorher</option></select></div><div class="orbit-settings-row"><button class="btn" id="remSave">Übernehmen</button></div><p id="remInfo" class="mu"></p></section>
 <section class="set"><h3>Selbstentwicklung</h3><p class="mu">ORBIT verbessert sich, während du den PC nicht benutzt, und pausiert, sobald du zurück bist oder ein Spiel im Vollbild läuft.</p><label class="orbit-check"><input type="checkbox" id="orbitAutoDev"> Arbeiten, wenn der PC ruht</label><div class="orbit-settings-row ex"><label class="mu" for="orbitIdleMin">Ruhezeit in Minuten</label><input type="number" min="1" max="240" id="orbitIdleMin" class="add" style="max-width:90px"></div><div class="orbit-settings-row ex"><input type="text" id="orbitGitRemote" class="add" placeholder="GitHub-Ziel, z. B. https://github.com/name/Orbit.git (leer = nur lokal)" aria-label="GitHub-Ziel"></div><div class="orbit-settings-row"><button class="btn" id="orbitDevSave">Übernehmen</button></div><p id="orbitDevInfo" class="mu"></p></section>
@@ -825,13 +882,15 @@ function wire(){
   wireDevelopment();
   wireSettings();
   wireMemory();
+  wireBrowser();
+  wireTools();
   if(PLAN)planTiles();
 }
 function orbitEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function orbitApi(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});const d=await r.json().catch(()=>({detail:r.statusText}));
   // A phone that was removed at the PC: back to the pairing screen.
   if(r.status===401&&ON_PHONE&&path!=='/api/phone/pair'){showPairing();throw new Error('Nicht gekoppelt')}
-  if(!r.ok)throw new Error(d.detail||'Anfrage fehlgeschlagen');return d}
+  if(!r.ok){const err=new Error(typeof d.detail==='string'?d.detail:'Anfrage fehlgeschlagen');err.status=r.status;throw err}return d}
 // New memories and kept changes carry a copper dot until their panel has been on screen once.
 const SEEN={};
 function isNew(key,at){
@@ -920,6 +979,7 @@ async function wireSettings(){
   wirePhoneSettings(root);
   wireTelegramSettings(root);
   wirePcSettings(root);
+  wireNetSettings(root);
   wirePushSettings(root);
   const select=root.querySelector('#orbitModelSelect'),save=root.querySelector('#orbitModelSave'),info=root.querySelector('#orbitModelInfo');
   try{
@@ -933,19 +993,162 @@ async function wireSettings(){
   }catch(e){select.innerHTML='<option value="">Ollama nicht erreichbar</option>';save.disabled=true;info.textContent=e.message}
   wireSystemSettings(root);
 }
+const stamp=iso=>{const t=new Date(iso),p=n=>String(n).padStart(2,'0');return `${p(t.getDate())}.${p(t.getMonth()+1)}. ${p(t.getHours())}:${p(t.getMinutes())}`};
+async function wireNetSettings(root){
+  const box=root.querySelector('#netSection');if(!box)return;
+  const search=box.querySelector('#netSearch'),seg=box.querySelector('#netMode'),city=box.querySelector('#netCity'),save=box.querySelector('#netSave'),locate=box.querySelector('#netLocate'),info=box.querySelector('#netInfo'),list=box.querySelector('#netLog');
+  let mode='device';
+  const setMode=m=>{mode=m;seg.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v===m);b.setAttribute('aria-pressed',b.dataset.v===m)});city.hidden=m!=='city';locate.hidden=m!=='device'};
+  const show=d=>{search.checked=d.search;city.value=d.city||'';setMode(d.weather_mode)};
+  try{show(await orbitApi('/api/settings/internet'))}catch(e){info.textContent=e.message;return}
+  locate.onclick=async()=>{locate.disabled=true;info.textContent='Frage nach dem Standort …';
+    const ok=await orbitLocate();locate.disabled=false;info.textContent=ok?'Standort übernommen.':geoProblem();refreshWeather(false)};
+  if(ON_PHONE){search.disabled=city.disabled=true;seg.querySelectorAll('button').forEach(b=>b.disabled=true);save.hidden=true;info.textContent='Ändern geht am PC.';return}
+  seg.onclick=e=>{const b=e.target.closest('button');if(b){setMode(b.dataset.v);if(mode==='city')city.focus()}};
+  city.onkeydown=e=>{if(e.key==='Enter')save.click()};
+  save.onclick=async()=>{save.disabled=true;info.textContent='';
+    try{show(await orbitApi('/api/settings/internet',{method:'POST',body:JSON.stringify({search:search.checked,weather_mode:mode,...(mode==='city'?{city:city.value.trim()}:{})})}));info.textContent='Gespeichert.';refreshWeather(false)}
+    catch(e){info.textContent=e.message}finally{save.disabled=false}};
+  let entries,phones={};
+  try{entries=(await orbitApi('/api/web/log')).entries;(await orbitApi('/api/phone')).devices.forEach(d=>{phones['phone:'+d.id]=d.name})}catch(e){if(!entries){list.innerHTML=`<li class="mu">${orbitEscape(e.message)}</li>`;return}}
+  if(!entries.length){list.innerHTML='<li class="mu">Noch nichts. Frag im Chat zum Beispiel „Was gibt es Neues zur Raumfahrt?“</li>';return}
+  const where=o=>o==='pc'?'PC':o==='telegram'?'Telegram':phones[o]||'Handy';
+  const read=n=>n===0?'keine Seite gelesen':n===1?'1 Seite gelesen':`${n} Seiten gelesen`;
+  list.innerHTML=entries.map(e=>`<li><span class="when">${stamp(e.at)}</span><span class="w">${orbitEscape(e.query)}<small class="${e.pages?'':'r-failed'}">${orbitEscape(where(e.origin))} · ${read(e.pages)}</small></span></li>`).join('')}
+/* Location for the weather: asked once per device, rounded to about a kilometre before it leaves the browser. */
+const GEO_KEY='orbit.geo';
+function geoProblem(){return !navigator.geolocation||!isSecureContext?'Dieses Gerät gibt keinen Standort her. Trag unter Einstellungen → Internet eine Stadt ein.'
+  :store.get(GEO_KEY,null)==='denied'?'Standort nicht erlaubt. Trag unter Einstellungen → Internet eine Stadt ein.':'Der Standort ließ sich gerade nicht bestimmen.'}
+function orbitLocate(){return new Promise(done=>{
+  if(!navigator.geolocation||!isSecureContext){done(false);return}
+  navigator.geolocation.getCurrentPosition(async p=>{store.set(GEO_KEY,'ok');const r=x=>Math.round(x*100)/100;
+    try{await orbitApi('/api/weather/location',{method:'POST',body:JSON.stringify({lat:r(p.coords.latitude),lon:r(p.coords.longitude)})});done(true)}catch(e){done(false)}},
+    err=>{if(err.code===1)store.set(GEO_KEY,'denied');done(false)},{maximumAge:1800000,timeout:15000})})}
+const wxDay=d=>d===ymd(new Date())?'Heute':d===dayOff(1)?'Morgen':new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'numeric'});
+let wxTicket=0;
+async function refreshWeather(ask=true){
+  const box=ws.querySelector('#wxBody');if(!box)return;const ticket=++wxTicket;
+  let d;
+  try{d=await orbitApi('/api/weather')}
+  catch(e){if(ticket!==wxTicket)return;
+    if(e.status!==409){box.replaceChildren(brNote(e.message,true));return}
+    if(ask&&store.get(GEO_KEY,null)!=='denied'&&navigator.geolocation&&isSecureContext){box.replaceChildren(brNote('Frage nach deinem Standort …'));if(await orbitLocate())return refreshWeather(false)}
+    const p=brNote(store.get(GEO_KEY,null)==='denied'||!navigator.geolocation||!isSecureContext?geoProblem():'Für das Wetter braucht ORBIT deinen ungefähren Standort.');
+    const row=document.createElement('div');row.className='orbit-settings-row';
+    if(navigator.geolocation&&isSecureContext){const b=document.createElement('button');b.className='btn';b.textContent='Standort verwenden';b.onclick=async()=>{b.disabled=true;await orbitLocate();refreshWeather(false)};row.append(b)}
+    box.replaceChildren(p,row);return}
+  if(ticket!==wxTicket)return;
+  const now=document.createElement('div');now.className='wx-now';
+  const t=document.createElement('b'),w=document.createElement('span'),where=document.createElement('small');
+  t.textContent=`${d.now.temp} °C`;w.textContent=d.now.text;where.textContent=d.place?`in ${d.place}`:'an deinem Standort';now.append(t,w,where);
+  const ul=document.createElement('ul');ul.className='wx-days';
+  for(const day of d.days.slice(0,5)){const li=document.createElement('li');
+    for(const [cls,text] of [['t',wxDay(day.date)],['',day.text],['m',`${day.min}° / ${day.max}°`],['r',`Regen ${day.rain} %`]]){const sp=document.createElement('span');if(cls)sp.className=cls;sp.textContent=text;li.append(sp)}
+    ul.append(li)}
+  box.replaceChildren(now,ul);
+  // A device that already allowed it sends where it is now; a trip shows up without asking again.
+  if(ask&&!d.place&&store.get(GEO_KEY,null)==='ok')orbitLocate().then(ok=>{if(ok)refreshWeather(false)})}
+function wireTools(){
+  const root=ws.querySelector('[data-orbit-tools]');if(!root)return;
+  root.querySelector('#toolSearch').onclick=()=>{if(!has(tree,'browser'))add('browser');ws.querySelector('#brAddr')?.focus()};
+  refreshWeather()}
+/* Browser: ORBIT's reading view. Pages arrive from the server as plain text blocks; nothing of a page's own HTML or scripts is used. */
+const BR={hist:[],i:-1,cache:new Map()};
+const READ_KEY='orbit.read';
+function rememberRead(sources){const old=store.get(READ_KEY,[]).filter(r=>!sources.some(x=>x.url===r.url));
+  store.set(READ_KEY,[...sources.map(x=>({title:x.title,url:x.url,at:new Date().toISOString()})),...old].slice(0,20))}
+const brHost=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return u}};
+function brNote(text,err=false){const p=document.createElement('p');p.className='br-msg'+(err?' err':'');p.textContent=text;return p}
+function openBrowser(entry){BR.hist=BR.hist.slice(0,BR.i+1);BR.hist.push(entry);BR.i=BR.hist.length-1;
+  if(has(tree,'browser'))showBrowser();else add('browser')}
+const brKey=e=>e.url?'u:'+e.url:'q:'+e.q;
+const brCurrentUrl=()=>{const e=BR.hist[BR.i];return e?.url?(BR.cache.get(brKey(e))?.url||e.url):null};
+function orbitAsk(text){if(!has(tree,'sprechen'))add('sprechen');const input=ws.querySelector('#orbitChatInput'),send=ws.querySelector('#orbitChatSend');
+  if(!input||send.disabled)return;input.value=text;send.click()}
+function wireBrowser(){
+  const root=ws.querySelector('[data-orbit-browser]');if(!root)return;
+  const addr=root.querySelector('#brAddr');
+  root.querySelector('#brForm').onsubmit=e=>{e.preventDefault();const v=addr.value.trim();if(!v)return;
+    const looksLikeUrl=/^https?:\/\//i.test(v)||(!/\s/.test(v)&&/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v));
+    openBrowser(looksLikeUrl?{url:/^https?:/i.test(v)?v:'https://'+v}:{q:v})};
+  root.querySelector('#brBack').onclick=()=>{if(BR.i>0){BR.i--;showBrowser()}};
+  root.querySelector('#brFwd').onclick=()=>{if(BR.i<BR.hist.length-1){BR.i++;showBrowser()}};
+  root.querySelector('#brSum').onclick=()=>{const u=brCurrentUrl();if(u)orbitAsk('Fass diese Seite zusammen: '+u)};
+  root.querySelector('#brOrig').onclick=()=>{const u=brCurrentUrl();if(u)window.open(u,'_blank','noopener')};
+  showBrowser()}
+let brTicket=0;
+async function showBrowser(){
+  const root=ws.querySelector('[data-orbit-browser]');if(!root)return;
+  const view=root.querySelector('#brView'),addr=root.querySelector('#brAddr'),e=BR.hist[BR.i],ticket=++brTicket;
+  root.querySelector('#brBack').disabled=BR.i<=0;root.querySelector('#brFwd').disabled=BR.i>=BR.hist.length-1;
+  root.querySelector('#brTools').hidden=!e?.url;
+  if(!e){addr.value='';view.replaceChildren(brStart());return}
+  addr.value=e.url||e.q;
+  let data=BR.cache.get(brKey(e));
+  if(!data){view.replaceChildren(brNote(e.url?'Lade die Seite …':'Suche …'));
+    try{data=await orbitApi(e.url?'/api/browser/read?url='+encodeURIComponent(e.url):'/api/browser/search?q='+encodeURIComponent(e.q))}
+    catch(x){if(ticket===brTicket)view.replaceChildren(brNote(x.message,true));return}
+    BR.cache.set(brKey(e),data);if(BR.cache.size>40)BR.cache.delete(BR.cache.keys().next().value)}
+  if(ticket!==brTicket)return;
+  if(e.url)addr.value=data.url;
+  view.replaceChildren(e.url?brArticle(data):brResults(data));view.scrollTop=0}
+function brRuns(el,runs){
+  for(const r of runs){if(!r.href){el.append(r.text);continue}
+    const a=document.createElement('a');a.href=r.href;a.textContent=r.text;a.target='_blank';a.rel='noopener noreferrer';
+    // A plain click stays in ORBIT's browser; with Ctrl or the middle button it opens as a real page.
+    a.onclick=ev=>{if(ev.ctrlKey||ev.metaKey||ev.shiftKey)return;ev.preventDefault();openBrowser({url:r.href})};el.append(a)}
+  return el}
+function brArticle(p){
+  const art=document.createElement('article');art.className='br-art';
+  const h=document.createElement('h1'),src=document.createElement('p');h.textContent=p.title||brHost(p.url);src.className='src';src.textContent=brHost(p.url);art.append(h,src);
+  const blocks=p.blocks.slice();
+  if(blocks[0]?.t==='h'&&blocks[0].runs.map(r=>r.text).join('').trim()===h.textContent.trim())blocks.shift();
+  let list=null;
+  for(const b of blocks){
+    if(b.t!=='li')list=null;
+    if(b.t==='h')art.append(brRuns(document.createElement('h2'),b.runs));
+    else if(b.t==='p')art.append(brRuns(document.createElement('p'),b.runs));
+    else if(b.t==='quote')art.append(brRuns(document.createElement('blockquote'),b.runs));
+    else if(b.t==='li'){if(!list){list=document.createElement('ul');art.append(list)}list.append(brRuns(document.createElement('li'),b.runs))}
+    else if(b.t==='img'&&/^https?:\/\//i.test(b.src)){const f=document.createElement('figure'),i=document.createElement('img');
+      i.src=b.src;i.alt=b.alt;i.loading='lazy';i.referrerPolicy='no-referrer';i.onerror=()=>f.remove();f.append(i);
+      if(b.alt){const c=document.createElement('figcaption');c.textContent=b.alt;f.append(c)}art.append(f)}}
+  if(!blocks.length)art.append(brNote('Auf dieser Seite steht kein Text, den ORBIT lesen kann. Die Originalseite zeigt sie ganz.'));
+  return art}
+function brRow(title,small,text,onclick){const b=document.createElement('button');b.type='button';b.className='gi';
+  const t=document.createElement('b'),s=document.createElement('small');t.textContent=title;s.textContent=small;b.append(t,s);
+  if(text){const p=document.createElement('p');p.textContent=text;b.append(p)}b.onclick=onclick;return b}
+function brResults(d){
+  const box=document.createElement('div');box.className='br-res';
+  const h=document.createElement('h1'),src=document.createElement('p');h.textContent=d.query;src.className='src';
+  src.textContent=d.results.length?`${d.results.length} Treffer bei DuckDuckGo`:'Nichts gefunden. Versuch andere Wörter.';box.append(h,src);
+  for(const r of d.results)box.append(brRow(r.title||brHost(r.url),brHost(r.url),r.snippet,()=>openBrowser({url:r.url})));
+  return box}
+function brStart(){
+  const box=document.createElement('div');box.className='br-start';const read=store.get(READ_KEY,[]);
+  if(!read.length){box.append(brNote('Gib oben eine Adresse oder Suchwörter ein. Die Seiten, die ORBIT für eine Antwort gelesen hat, stehen dann hier.'));return box}
+  const h=document.createElement('h3');h.textContent='Zuletzt gelesen';box.append(h);
+  for(const r of read)box.append(brRow(r.title||brHost(r.url),`${brHost(r.url)} · ${stamp(r.at)}`,'',()=>openBrowser({url:r.url})));
+  return box}
+// Sources sit at the end of a web answer as "Quellen:" lines; in the chat they become buttons for the browser.
+const SOURCES=/\n\nQuellen:\n((?:\d+\. .* – https?:\/\/\S+(?:\n|$))+)$/;
+function webSources(lines){const box=document.createElement('div');box.className='web-src';box.setAttribute('role','group');box.setAttribute('aria-label','Quellen');
+  for(const line of lines.trim().split('\n')){const m=/^(\d+)\. (.*) – (https?:\/\/\S+)$/.exec(line);if(!m)continue;
+    const b=document.createElement('button'),n=document.createElement('b'),t=document.createElement('span');b.type='button';b.title=m[3];n.textContent=m[1];t.textContent=m[2];
+    b.append(n,' ',t);b.onclick=()=>openBrowser({url:m[3]});box.append(b)}
+  return box}
 const PC_RESULT={done:'erledigt',failed:'fehlgeschlagen',refused:'abgelehnt',cancelled:'abgebrochen',asked:'gefragt',started:'läuft'};
 async function wirePcSettings(root){
   const box=root.querySelector('#pcSection');if(!box||ON_PHONE)return;
   const on=box.querySelector('#pcOn'),remote=box.querySelector('#pcRemote'),btn=box.querySelector('#pcSave'),info=box.querySelector('#pcInfo'),list=box.querySelector('#pcLog');
   const show=d=>{on.checked=d.enabled;remote.checked=d.remote;remote.disabled=!d.enabled};
   on.onchange=()=>{remote.disabled=!on.checked};
-  const when=iso=>{const t=new Date(iso),p=n=>String(n).padStart(2,'0');return `${p(t.getDate())}.${p(t.getMonth()+1)}. ${p(t.getHours())}:${p(t.getMinutes())}`};
   async function loadLog(){
     let entries,phones={};
     try{entries=(await orbitApi('/api/pc/log')).entries;(await orbitApi('/api/phone')).devices.forEach(d=>{phones['phone:'+d.id]=d.name})}catch(e){if(!entries){list.innerHTML=`<li class="mu">${orbitEscape(e.message)}</li>`;return}}
     if(!entries.length){list.innerHTML='<li class="mu">Noch nichts. Probier im Chat zum Beispiel „Mach einen Screenshot“.</li>';return}
     const where=o=>o==='pc'?'PC':o==='telegram'?'Telegram':phones[o]||'Handy';
-    list.innerHTML=entries.map(e=>`<li><span class="when">${when(e.at)}</span><span class="w">${orbitEscape(e.text)}<small class="r-${orbitEscape(e.result)}">${orbitEscape(where(e.origin))} · ${PC_RESULT[e.result]||orbitEscape(e.result)}</small></span></li>`).join('')}
+    list.innerHTML=entries.map(e=>`<li><span class="when">${stamp(e.at)}</span><span class="w">${orbitEscape(e.text)}<small class="r-${orbitEscape(e.result)}">${orbitEscape(where(e.origin))} · ${PC_RESULT[e.result]||orbitEscape(e.result)}</small></span></li>`).join('')}
   try{show(await orbitApi('/api/settings/pc'))}catch(e){info.textContent=e.message;return}
   btn.onclick=async()=>{btn.disabled=true;try{show(await orbitApi('/api/settings/pc',{method:'POST',body:JSON.stringify({enabled:on.checked,remote:remote.checked})}));info.textContent='Gespeichert.'}catch(e){info.textContent='Nicht gespeichert: '+e.message}finally{btn.disabled=false}};
   loadLog()}
@@ -1019,7 +1222,8 @@ async function refreshProblems(){
   const p=list.find(x=>x.level==='error')||list[0];box.hidden=false;box.className='orbit-alert'+(p.level==='error'?' error':'');
   box.textContent='';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=p.text;sp.textContent=p.fix+(list.length>1?` (und ${list.length-1} weitere Hinweise)`:'');box.append(b,sp);
 }
-function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.textContent=text;d.dataset.text=text;return d}
+function orbitMakeBubble(role,text){const d=document.createElement('div');d.className='orbit-chat-msg '+(role==='user'?'user':'assistant');d.dataset.text=text;
+  const m=role!=='user'&&SOURCES.exec(text);if(m){d.textContent=text.slice(0,m.index);d.append(webSources(m[1]))}else d.textContent=text;return d}
 function orbitBubble(log,role,text){const empty=log.querySelector('.orbit-chat-empty');if(empty)empty.remove();const d=orbitMakeBubble(role,text);log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 // Panels are redrawn from the chat history, which has no buttons: keep them here for this visit.
 const PC_EXTRAS=new Map();
@@ -1067,8 +1271,17 @@ function orbitShowHistory(log,messages){
 async function wireOrbitChat(){
   const root=ws.querySelector('[data-orbit-chat]');if(!root)return;
   const log=root.querySelector('#orbitChatLog'),input=root.querySelector('#orbitChatInput'),send=root.querySelector('#orbitChatSend'),state=root.querySelector('#orbitChatState'),model=root.querySelector('#orbitChatModel');
+  const ask=message=>orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});
   const submit=async()=>{const message=input.value.trim();if(!message||send.disabled)return;orbitBubble(log,'user',message);input.value='';send.disabled=true;send.textContent='…';state.textContent='ORBIT arbeitet …';
-    try{const d=await orbitApi('/api/chat',{method:'POST',body:JSON.stringify({message,conversation_id:'main'})});const reply=orbitBubble(log,'assistant',d.response);if(d.pc){pcRemember(d.response,d.pc);pcExtras(reply,d.pc)}if(d.plan)refreshPlan();model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
+    // What ORBIT is doing right now ("Suche im Internet …") while the answer is on its way.
+    const poll=setInterval(async()=>{try{const s=await orbitApi('/api/chat/status');if(s.status&&send.disabled)state.textContent=s.status}catch(e){}},700);
+    try{let d=await ask(message);orbitBubble(log,'assistant',d.response);
+      // No place known for the weather yet: ask this device once, then answer the same question.
+      if(d.needs_place&&store.get(GEO_KEY,null)!=='denied'&&await orbitLocate()){d=await ask(message);orbitBubble(log,'assistant',d.response)}
+      const reply=log.querySelector('.orbit-chat-msg.assistant:last-child');
+      if(d.pc){pcRemember(d.response,d.pc);pcExtras(reply,d.pc)}if(d.plan)refreshPlan();if(d.web)rememberRead(d.web.sources);if(d.weather)refreshWeather(false);
+      model.textContent=d.model||model.textContent;if(d.self_development_started)refreshDevStatus();state.textContent='Bereit'}
+    catch(e){orbitBubble(log,'assistant','ORBIT-Fehler: '+e.message);state.textContent='Fehler'}finally{clearInterval(poll);send.disabled=false;send.innerHTML=ic('send')+'Senden';input.focus()}};
   // Wired before anything loads: a message typed while the history is still coming must not be lost.
   send.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
   try{const h=await orbitApi('/api/health');if(!send.disabled&&state.textContent!=='Bereit')state.textContent=h.ollama==='online'?'Lokal verbunden':'Ollama nicht erreichbar';model.textContent=h.default_model||'Noch kein Modell ausgewählt';
@@ -1161,6 +1374,7 @@ addEventListener('pointerup',()=>{
   if(D.on){sup=true;setTimeout(()=>sup=false,60);D.g.remove();document.body.classList.remove('dragging');if(D.drop)apply(D.id,D.drop);render();save()}
   D=null});
 addEventListener('keydown',e=>{
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyW'){e.preventDefault();add('browser');return}
   if(!e.altKey||e.ctrlKey||e.metaKey||!/^Digit\d$/.test(e.code))return;
   const id=Object.keys(KEY).find(k=>KEY[k]===+e.code.slice(5));
   if(id){e.preventDefault();add(id)}});

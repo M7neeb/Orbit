@@ -127,7 +127,7 @@ def test_weather_for_the_device_city_and_telegram(orbit, tmp_path, web):
     with server(orbit, tmp_path) as api:
         cookie = pair(api)
         reply = chat(api, "Wie wird das Wetter morgen?")
-        assert reply["response"].startswith("Wo bist du gerade?") and orbit.fake()["weather_asks"] == []
+        assert reply["response"].startswith("Wo bist du gerade?") and reply["needs_place"] and orbit.fake()["weather_asks"] == []
         assert api("/api/weather")[0] == 409
         assert api("/api/weather/location", {"lat": 53.551086, "lon": 9.993682})[0] == 200
         reply = chat(api, "Wie wird das Wetter morgen?")
