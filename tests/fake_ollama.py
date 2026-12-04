@@ -103,6 +103,12 @@ async def chat(body: dict):
     elif body.get("format") == "json" and "ORBIT-Entwurf:" in system:
         state["drafts"].append([m["content"] for m in body["messages"]])
         prefix, last = "", json.dumps(state["draft"] or {"betreff": "Kurze Nachricht", "text": "Hallo,\n" + last.split("Wunsch: ", 1)[-1].split("\n")[0] + "\nMuneeb"})
+    elif body.get("format") == "json" and "ORBIT-Skill-Schritt" in system:
+        state["skill_steps"] += 1
+        prefix, last = "", json.dumps(state["skill_step"] or {})
+    elif body.get("format") == "json" and "ORBIT-Skill:" in system:
+        state["skill_asks"] += 1
+        prefix, last = "", json.dumps(state["skill"] or {"skill": None})
     elif body.get("format") == "json" and "PC-Aktion von ORBIT" in system:
         prefix, last = "", json.dumps(state["pc"] or {"action": "none"})
     elif body.get("format") == "json":

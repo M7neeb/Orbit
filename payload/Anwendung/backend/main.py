@@ -1086,6 +1086,17 @@ async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
         save_message(conversation_id, "assistant", answer, model, forgotten=True)
         return {"conversation_id": conversation_id, "model": model, "response": answer, "forgotten": facts, "messages_hidden": messages}
 
+    named = None
+    if body.message.lstrip().startswith("/") or "skill" in body.message.lower():
+        usable = await asyncio.to_thread(enabled_skills)
+        named = skills.pick_explicit(body.message, [s["name"] for s in usable])
+        if named:
+            skill = next(s for s in usable if s["name"] == named[0])
+            try:
+                return await chat_with_model(body.message, conversation_id, model, origin, skill=skill, text=named[1] or body.message)
+            finally:
+                CHAT_STATUS.pop(origin, None)
+
     action = pc.parse(body.message)
     if action is None and model and pc.needs_model(body.message) and not plan.needs_model(body.message):
         if idle_run_active():
@@ -1131,14 +1142,20 @@ async def answer_chat(body: ChatRequest, origin: str = "pc") -> dict:
         CHAT_STATUS.pop(origin, None)
 
 
-async def chat_with_model(message: str, conversation_id: str, model: Optional[str], origin: str) -> dict:
-    query, urls = await web_wanted(message, model)
+async def chat_with_model(message: str, conversation_id: str, model: Optional[str], origin: str,
+                          skill: Optional[dict] = None, text: Optional[str] = None) -> dict:
+    """text: what the model should answer when it differs from the saved message (a skill named in front)."""
+    if skill is None and text is None:
+        skill = await skill_for(message, model)
+    query, urls = (None, []) if skill else await web_wanted(message, model)
     pages, problem = await web_research(query, urls, origin) if (query or urls) else ([], None)
     CHAT_STATUS[origin] = "Schreibe die Antwort …" if pages else CHAT_STATUS.get(origin, "")
     with db() as con:
         rows = con.execute("SELECT role,content FROM messages WHERE conversation_id=? AND forgotten=0 ORDER BY id DESC LIMIT 20", (conversation_id,)).fetchall()
         planned = plan_context(con)
     history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+    if text is not None and history and history[-1]["role"] == "user":
+        history[-1] = {"role": "user", "content": text}
     system = {
         "role": "system",
         "content": (
@@ -1157,18 +1174,24 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
         system["content"] += "\n\n" + known
     if pages:
         system["content"] += "\n\n" + web.context_block(pages)
+    if skill:
+        system["content"] += "\n\n" + skills.skill_block(skill)
     answer = await ask_ollama([system, *history], fail_if_busy=True)
     if pages:
         answer += web.sources_text(pages)
     elif problem:
         answer += f"\n\n(Nicht online geprüft: {problem})"
+    if skill:
+        answer += f"\n\n{skills.USED_LINE}{skill['name']}"
     save_message(conversation_id, "assistant", answer, model)
-    # Page text is someone else's writing: nothing in it may end up in the memory.
-    if settings.get("memory_auto", True) and not pages:
+    # Page text is someone else's writing, and a skill shapes the answer: neither may end up in the memory.
+    if settings.get("memory_auto", True) and not pages and not skill:
         spawn_background(learn(conversation_id, message, answer))
     else:
         spawn_background(index_memory())
     reply = {"conversation_id": conversation_id, "model": model, "response": answer}
+    if skill:
+        reply["skill"] = {"name": skill["name"], "used": []}
     if pages:
         reply["web"] = {"query": query, "sources": [{"n": n, "title": web.page_name(p), "url": p["url"]} for n, p in enumerate(pages, 1)]}
     return reply
@@ -3721,6 +3744,37 @@ def orbit_home() -> Path:
 async def skills_list():
     found = await asyncio.to_thread(installed_skills)
     return {"skills": [skill_public(s) for s in found], "builtin": builtin_addons()}
+
+
+SKILL_CHOICES = 8
+SKILL_VECTORS: dict[str, list[float]] = {}
+
+
+async def skill_for(message: str, model: Optional[str]) -> Optional[dict]:
+    """The one enabled skill that fits this message, or None. Asks the model only when there is a skill to pick."""
+    if not model:
+        return None
+    usable = await asyncio.to_thread(enabled_skills)
+    if not usable:
+        return None
+    candidates = usable
+    if len(usable) > SKILL_CHOICES and MEMORY["embed_ok"]:
+        missing = [s["description"] for s in usable if s["description"] not in SKILL_VECTORS]
+        vectors = await embed([message[:2000], *missing])
+        if vectors:
+            SKILL_VECTORS.update(zip(missing, vectors[1:]))
+            scores = mem.similarities(vectors[0], [mem.pack(SKILL_VECTORS[s["description"]]) for s in usable])
+            candidates = [s for _, s in sorted(zip(scores, usable), key=lambda pair: -pair[0])][:SKILL_CHOICES]
+    if idle_run_active():
+        await pause_dev("paused_user_back", USER_BACK_SUMMARY)
+    try:
+        reply = await ask_ollama([{"role": "system", "content": skills.choice_prompt(candidates)}, {"role": "user", "content": message[:2000]}],
+                                 json_mode=True, fail_if_busy=True, num_predict=60)
+    except HTTPException as exc:
+        log(f"Skill: keine Entscheidung ({exc.detail})")
+        return None
+    name = skills.parse_choice(reply, [s["name"] for s in candidates])
+    return next((s for s in candidates if s["name"] == name), None)
 
 
 def builtin_addons() -> list[dict]:

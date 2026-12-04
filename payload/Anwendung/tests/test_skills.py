@@ -281,3 +281,33 @@ def test_write_skill_reads_back(tmp_path):
     assert found["perms"]["hosts"] == ["example.org"]
     plain = skills.read_skill(skills.write_skill(tmp_path, "plain", "Ohne: Doppelpunkt # und so", "x", []))
     assert plain["description"] == "Ohne: Doppelpunkt # und so" and "metadata" not in (tmp_path / "plain" / "SKILL.md").read_text(encoding="utf-8")
+
+
+# Choosing a skill in the chat ------------------------------------------------------------------
+@pytest.mark.parametrize("message, want", [
+    ("Nutze den Skill pdf: Füll das aus", ("pdf", "Füll das aus")),
+    ("nutze skill pdf Füll das aus", ("pdf", "Füll das aus")),
+    ("Nutz den Skill „pdf“, füll das aus", ("pdf", "füll das aus")),
+    ("/pdf Füll das aus", ("pdf", "Füll das aus")),
+    ("/brief-vorlage  Hallo", ("brief-vorlage", "Hallo")),
+    ("/pdf", ("pdf", "")),
+    ("Nutze den Skill unbekannt: x", None),
+    ("/home/user ist mein Ordner", None),
+    ("Was ist ein Skill?", None),
+])
+def test_pick_explicit(message, want):
+    assert skills.pick_explicit(message, ["pdf", "brief-vorlage"]) == want
+
+
+@pytest.mark.parametrize("answer, want", [
+    ('{"skill": "pdf"}', "pdf"), ('{"skill": null}', None), ('{"skill": "nix"}', None), ("kein json", None), ('["pdf"]', None),
+])
+def test_parse_choice(answer, want):
+    assert skills.parse_choice(answer, ["pdf"]) == want
+
+
+def test_choice_prompt_and_block():
+    prompt = skills.choice_prompt([{"name": "pdf", "description": "PDF-Dateien."}])
+    assert prompt.startswith("Du bist ORBIT-Skill:") and "- pdf: PDF-Dateien." in prompt
+    block = skills.skill_block({"name": "pdf", "instructions": "Tu X."})
+    assert block.startswith("Anleitung aus dem Skill „pdf“ für diese Antwort.") and block.endswith("Tu X.")
