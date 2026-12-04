@@ -18,6 +18,7 @@ TOKEN_NAME = "telegram_bot_token"
 TOKEN_RE = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{30,60}")
 START_RE = re.compile(r"/start(?:@\w+)?(?:\s+(\d{6}))?")
 BUTTON_RE = re.compile(r"(done|snooze):(task|event):(\d{1,12})")
+ASK_BUTTON_RE = re.compile(r"ask(yes|no):([0-9a-f]{16})")
 PC_BUTTON_RE = re.compile(r"pc(yes|no):([0-9a-f]{16})|pcopen:([0-9a-f]{8}):(\d{1,3})|(pcstop)")
 MAX_FILE_BUTTONS = 10
 MAX_TEXT = 4000  # Telegram allows 4096 characters per message
@@ -100,6 +101,9 @@ def handle_update(update: dict, state: dict) -> list[tuple]:
         if chat != state["chat_id"]:
             return []
         message_id = (query.get("message") or {}).get("message_id")
+        ask_button = ASK_BUTTON_RE.fullmatch(query.get("data") or "")
+        if ask_button:
+            return [("ask", ask_button[2], ask_button[1] == "yes", query.get("id"), message_id)]
         pc_button = PC_BUTTON_RE.fullmatch(query.get("data") or "")
         if pc_button:
             if pc_button[1]:
@@ -121,6 +125,15 @@ def reminder_message(message: dict) -> tuple[str, Optional[dict]]:
     item = f"{message['kind']}:{message['id']}"
     return text, {"inline_keyboard": [[{"text": "Erledigt", "callback_data": f"done:{item}"},
                                        {"text": "In 1 Stunde", "callback_data": f"snooze:{item}"}]]}
+
+
+def ask_markup(ask: Optional[dict]) -> Optional[dict]:
+    """Buttons for a question ORBIT asks before acting: sending a mail, deleting an appointment."""
+    if not ask:
+        return None
+    yes = {"mail": "Senden", "calendar_delete": "Löschen"}.get(ask.get("kind"), "Ja")
+    return {"inline_keyboard": [[{"text": yes, "callback_data": f"askyes:{ask['id']}"},
+                                 {"text": "Abbrechen", "callback_data": f"askno:{ask['id']}"}]]}
 
 
 def pc_markup(pc: Optional[dict]) -> Optional[dict]:

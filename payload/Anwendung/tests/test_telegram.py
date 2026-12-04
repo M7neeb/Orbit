@@ -98,6 +98,23 @@ class PcButtons(unittest.TestCase):
                          {"inline_keyboard": [[{"text": "Herunterfahren abbrechen", "callback_data": "pcstop"}]]})
 
 
+class AskButtons(unittest.TestCase):
+    def test_send_and_cancel_are_read(self):
+        query = {"callback_query": {"id": "q1", "data": "askyes:0123456789abcdef", "message": {"message_id": 7, "chat": {"id": 42}}}}
+        self.assertEqual(telegram.handle_update(query, LINKED), [("ask", "0123456789abcdef", True, "q1", 7)])
+        query["callback_query"]["data"] = "askno:0123456789abcdef"
+        self.assertEqual(telegram.handle_update(query, LINKED)[0][2], False)
+        query["callback_query"]["message"]["chat"]["id"] = 99
+        self.assertEqual(telegram.handle_update(query, LINKED), [], "only the linked chat")
+
+    def test_labels(self):
+        mail = telegram.ask_markup({"id": "0123456789abcdef", "kind": "mail"})["inline_keyboard"][0]
+        self.assertEqual([(b["text"], b["callback_data"]) for b in mail],
+                         [("Senden", "askyes:0123456789abcdef"), ("Abbrechen", "askno:0123456789abcdef")])
+        self.assertEqual(telegram.ask_markup({"id": "0123456789abcdef", "kind": "calendar_delete"})["inline_keyboard"][0][0]["text"], "Löschen")
+        self.assertIsNone(telegram.ask_markup(None))
+
+
 class Token(unittest.TestCase):
     def test_only_real_looking_tokens_are_accepted(self):
         self.assertTrue(telegram.valid_token("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"))

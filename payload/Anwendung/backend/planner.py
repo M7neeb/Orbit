@@ -57,6 +57,13 @@ def init(con: sqlite3.Connection) -> None:
                 "at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (kind, item_id, channel, at))")
     con.execute("CREATE INDEX IF NOT EXISTS idx_plan_tasks_open ON plan_tasks(done_at, due_date)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_plan_events_date ON plan_events(date)")
+    # 0.13.0: appointments from iCloud and Google live here too, marked by their calendar.
+    have = {row[1] for row in con.execute("PRAGMA table_info(plan_events)")}
+    for column, kind in (("calendar", "TEXT"), ("remote_key", "TEXT"), ("remote_href", "TEXT"), ("remote_etag", "TEXT"),
+                         ("remote_uid", "TEXT"), ("recurring", "INTEGER NOT NULL DEFAULT 0")):
+        if column not in have:
+            con.execute(f"ALTER TABLE plan_events ADD COLUMN {column} {kind}")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_events_remote ON plan_events(calendar, remote_key) WHERE calendar IS NOT NULL")
 
 
 # dates and times ----------------------------------------------------------------------------------
@@ -412,7 +419,8 @@ def due_reminders(con: sqlite3.Connection, now: dt.datetime, morning: str, lead_
     pc = channel == "pc"
     shown = "" if not pc else " AND reminded_at IS NULL"
     rows = [("task", r, task_reminder(r, morning)) for r in con.execute("SELECT * FROM plan_tasks WHERE done_at IS NULL" + shown)]
-    rows += [("event", r, event_reminder(r, morning, lead_min)) for r in con.execute("SELECT * FROM plan_events WHERE 1=1" + shown)]
+    # Outside calendars remind on the phone themselves.
+    rows += [("event", r, event_reminder(r, morning, lead_min)) for r in con.execute("SELECT * FROM plan_events WHERE calendar IS NULL" + shown)]
     sent = set() if pc else {tuple(r) for r in con.execute("SELECT kind, item_id, at FROM plan_sent WHERE channel=?", (channel,))}
     for kind, row, at in rows:
         if at is None or at > now:

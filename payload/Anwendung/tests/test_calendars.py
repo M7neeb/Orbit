@@ -85,6 +85,13 @@ class Make(unittest.TestCase):
         self.assertIn("SEQUENCE:3", moved)
         self.assertIn("DTEND:20261208T093000Z", moved, "90 minutes as before, written in UTC")
 
+    def test_edit_title_and_place(self):
+        text = calendars.make_ics("e", "Zahnarzt", "2026-12-07", "15:00", "Praxis", 15, "07:30", tz=BERLIN)
+        got = calendars.parse_ics(calendars.moved_ics(text, "2026-12-07", "15:00", tz=BERLIN, title="Zahnarzt Kontrolle", place=""),
+                                  *WINDOW, tz=BERLIN)[0]
+        self.assertEqual((got["title"], got["place"], got["time"]), ("Zahnarzt Kontrolle", "", "15:00"))
+        self.assertIn("BEGIN:VALARM", calendars.moved_ics(text, "2026-12-08", None, tz=BERLIN), "the alarm stays")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,7 +21,8 @@ app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
          "facts": [], "plan": None, "pc": None, "web": None, "web_asks": 0, "searches": [], "search_status": 200,
          "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
-         "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200}
+         "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
+         "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": []}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -95,6 +96,12 @@ async def chat(body: dict):
     elif body.get("format") == "json" and "ORBIT-Websuche" in system:
         state["web_asks"] += 1
         prefix, last = "", json.dumps(state["web"] or {"suche": False})
+    elif body.get("format") == "json" and "ORBIT-Mail:" in system:
+        state["mail_asks"] += 1
+        prefix, last = "", json.dumps(state["mail_intent"] or {"aktion": "keine"})
+    elif body.get("format") == "json" and "ORBIT-Entwurf:" in system:
+        state["drafts"].append([m["content"] for m in body["messages"]])
+        prefix, last = "", json.dumps(state["draft"] or {"betreff": "Kurze Nachricht", "text": "Hallo,\n" + last.split("Wunsch: ", 1)[-1].split("\n")[0] + "\nMuneeb"})
     elif body.get("format") == "json" and "PC-Aktion von ORBIT" in system:
         prefix, last = "", json.dumps(state["pc"] or {"action": "none"})
     elif body.get("format") == "json":
@@ -252,7 +259,7 @@ async def set_state(body: dict):
         state["vram_share"] = body["vram_share"]
     if "tg_update" in body:
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
-    for key in ("dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
+    for key in ("mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if "caldav" in body:
@@ -264,6 +271,8 @@ async def set_state(body: dict):
                 state["caldav"][key] = value
     if body.get("reset"):
         state["caldav"] = fresh_caldav()
+        state["mail_intent"], state["mail_asks"], state["draft"] = None, 0, None
+        state["drafts"].clear()
         state["unloads"].clear()
         state["chats"].clear()
         state["dev_answer"], state["dev_delay"] = None, 0

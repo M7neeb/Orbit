@@ -113,7 +113,8 @@ def make_ics(uid: str, title: str, day: str, clock: Optional[str], place: str, l
     return cal.to_ical().decode()
 
 
-def moved_ics(text: str, day: str, clock: Optional[str], tz=None) -> str:
+def moved_ics(text: str, day: str, clock: Optional[str], tz=None, title: Optional[str] = None, place: Optional[str] = None) -> str:
+    """The same appointment at a new time (and, if given, with a new title or place)."""
     cal = _calendar(text)
     for ev in cal.walk("VEVENT"):
         if ev.get("RECURRENCE-ID"):
@@ -137,6 +138,13 @@ def moved_ics(text: str, day: str, clock: Optional[str], tz=None) -> str:
             new = dt.date.fromisoformat(day)
         ev.add("dtstart", new)
         ev.add("dtend", new + length)
+        if title is not None:
+            ev.pop("SUMMARY", None)
+            ev.add("summary", title)
+        if place is not None:
+            ev.pop("LOCATION", None)
+            if place:
+                ev.add("location", place)
         ev.pop("DTSTAMP", None)
         ev.add("dtstamp", dt.datetime.now(dt.timezone.utc))
         sequence = int(ev.get("SEQUENCE", 0)) + 1

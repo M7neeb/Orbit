@@ -65,7 +65,7 @@ def _content(part: Message) -> str:
         return payload.decode("utf-8", errors="replace")
 
 
-def _address(value) -> tuple[str, str]:
+def split_address(value) -> tuple[str, str]:
     name, addr = parseaddr(str(value or ""))
     return name.strip(), addr.strip().lower()
 
@@ -92,7 +92,7 @@ def read_message(raw: bytes) -> dict:
     else:
         text = _content(body).replace("\r\n", "\n").strip()
     attachments = [part.get_filename() or "Anhang" for part in msg.iter_attachments()] if msg.is_multipart() else []
-    from_name, from_addr = _address(msg["From"])
+    from_name, from_addr = split_address(msg["From"])
     precedence = str(msg["Precedence"] or "").lower()
     return {
         "message_id": str(msg["Message-ID"] or "").strip(),
@@ -230,10 +230,10 @@ def parse_draft(answer: str) -> Optional[dict]:
 
 # contacts -----------------------------------------------------------------------------------------
 _TITLES = {"herrn", "herr", "frau", "an", "die", "den", "dem", "der", "von", "mail", "e-mail"}
-_ADDRESS = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
+ADDRESS_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     text = text.lower()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         text = text.replace(a, b)
@@ -242,17 +242,17 @@ def _fold(text: str) -> str:
 
 def match_contact(name: str, contacts: list[dict]) -> list[dict]:
     name = name.strip().strip("<>")
-    if _ADDRESS.match(name):
+    if ADDRESS_RE.match(name):
         return [{"name": "", "addr": name.lower(), "count": 0}]
-    wanted = [w for w in re.split(r"[\s,]+", _fold(name)) if w and w not in _TITLES]
+    wanted = [w for w in re.split(r"[\s,]+", fold(name)) if w and w not in _TITLES]
     if not wanted:
         return []
     found = []
     for person in contacts:
         local, _, domain = person["addr"].partition("@")
-        words = set(re.split(r"[\s._\-+]+", _fold(f"{person['name']} {local} {domain.split('.')[0]}"))) - {""}
+        words = set(re.split(r"[\s._\-+]+", fold(f"{person['name']} {local} {domain.split('.')[0]}"))) - {""}
         if all(w in words for w in wanted):
-            exact = _fold(person["name"]).split() == wanted
+            exact = fold(person["name"]).split() == wanted
             found.append((not exact, -person.get("count", 0), person))
     found.sort(key=lambda item: item[:2])
     return [person for *_, person in found]

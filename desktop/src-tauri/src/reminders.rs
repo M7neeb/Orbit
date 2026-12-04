@@ -42,7 +42,8 @@ fn single(entry: &Value, missed: bool) -> Option<Notice> {
     Some(Notice {
         title: entry["title"].as_str()?.to_string(),
         body: if missed { format!("Verpasst · {text}") } else { text.to_string() },
-        item: item_of(entry),
+        // Only tasks and appointments get the buttons; the mail summary just opens ORBIT.
+        item: item_of(entry).filter(|(kind, _)| matches!(kind.as_str(), "task" | "event")),
         covers: item_of(entry).into_iter().collect(),
     })
 }
@@ -194,6 +195,13 @@ mod tests {
         let one = notices(&json!({"enabled": true, "due": [], "missed": [entry("event", 2, "Arzt")]}));
         assert_eq!(one[0].body, "Verpasst · Fällig um 15:00 Uhr");
         assert_eq!(one[0].item, Some(("event".into(), 2)));
+    }
+
+    #[test]
+    fn mail_summary_has_no_buttons() {
+        let list = notices(&json!({"enabled": true, "quiet": false, "due": [entry("mail", 3, "Neue E-Mails")], "missed": []}));
+        assert_eq!(list[0].item, None, "Erledigt and In 1 Stunde make no sense for mail; a click opens ORBIT");
+        assert_eq!(list[0].covers, vec![("mail".to_string(), 3)]);
     }
 
     #[test]
