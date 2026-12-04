@@ -1,5 +1,12 @@
-ORBIT 0.13.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
+ORBIT 0.14.0 – Lokaler Assistent mit kontrollierter Selbstentwicklung
 ====================================================================
+
+NEU IN 0.14.0
+- Skills: ORBIT lernt neue Fähigkeiten im Format, das auch Claude und Codex nutzen. Einstellungen → „Skills und Add-ons“: Skills von diesem PC übernehmen, eine Datei (.zip) oder einen GitHub-Link installieren, oder selbst einen schreiben. Vor dem Installieren steht da, was der Skill darf.
+- Im Chat wählt ORBIT selbst den passenden Skill und schreibt unter die Antwort, welchen es benutzt hat. „Nutze den Skill briefe: …“ oder „/briefe …“ wählt ihn direkt.
+- Ein Skill erreicht nur die Websites aus seiner Liste. Skripte laufen nur, wenn du sie am PC jedes Mal bestätigst.
+- „Teilen“ speichert einen Skill als .zip, die auch in Claude und Codex funktioniert.
+- WebUntis: dein Stundenplan unter Termine, ausfallende Stunden durchgestrichen, Vertretungen und Raumwechsel markiert. Im Chat: „Was habe ich morgen?“. Ändert sich etwas für heute oder morgen, kommt ein Hinweis.
 
 NEU IN 0.13.0
 - Neuer Bereich „E-Mails“ (Alt + 6): Mails von iCloud und Gmail der letzten 30 Tage in einer Liste, mit Suche. Antworten und neue Mails schreiben geht dort, und vor dem Senden zeigt ORBIT die Mail noch einmal. Erst „Senden“ schickt sie ab.

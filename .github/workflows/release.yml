@@ -78,6 +78,14 @@ jobs:
           cal = icalendar.Calendar.from_ical('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=Europe/Berlin:20261207T150000\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
           got = recurring_ical_events.of(cal).between(datetime.date(2026, 12, 1), datetime.date(2027, 1, 1));
           assert len(got) == 3, got; print('ok')"
+      - name: Bundled Python reads skills and runs a skill script on its own
+        working-directory: desktop/runtime/python
+        run: >
+          ./python.exe -c "import subprocess, sys, yaml;
+          meta = yaml.safe_load('name: pdf\ndescription: Test\nmetadata:\n  orbit-scripts: \"yes\"\n');
+          assert meta['metadata']['orbit-scripts'] == 'yes', meta;
+          out = subprocess.run([sys.executable, '-I', '-S', '-c', 'import sys; print(len(sys.path) > 0)'], capture_output=True, text=True, timeout=60);
+          assert out.returncode == 0 and out.stdout.strip() == 'True', out; print('ok')"
       - name: Build the signed setup
         working-directory: desktop
         env:

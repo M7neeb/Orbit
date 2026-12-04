@@ -34,6 +34,12 @@ The app's interface is currently in German. An English interface is planned.
   before you tap "Senden". A short summary of new mail every morning, written by your local model
 - Your iCloud calendars and Google calendars in Termine, each with its colour. New appointments from
   ORBIT go into iCloud with an alarm, so the iPhone reminds you. Deleting one there asks first
+- Skills in the format Claude and Codex use: take over the ones already on your PC, install a zip
+  from someone else or a GitHub link, or write your own. Before installing, ORBIT shows what a skill
+  may do. A skill only reaches the websites it names, and its scripts run only after you confirm each
+  run at the PC. Any skill can be shared as a zip that also works in Claude and Codex
+- WebUntis: your school timetable in Termine and in the chat ("Was habe ich morgen?"), with
+  cancelled lessons and room changes marked, and a notice when something changes for today or tomorrow
 - Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
 - One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
   different program has a model loaded
@@ -93,6 +99,11 @@ telemetry and no account. It goes online only in these cases:
   copy goes to Telegram only if you turn that on. App passwords and the private address of a Google
   calendar, which works like a password, stay in the Windows Credential Manager. ORBIT treats what a
   mail says as text to read: it remembers nothing from it and does nothing on the PC because of it.
+- **Skills:** a skill reaches only the websites in its list, through ORBIT, and never addresses in
+  your home network. Keys you type for a skill stay in the Windows Credential Manager; ORBIT puts them
+  only into requests to the site named for them, never into the chat or the model's prompt.
+- **WebUntis:** only once you set it up. ORBIT then talks only to your school's WebUntis server,
+  about every 30 minutes. The key or password stays in the Windows Credential Manager.
 
 ## Code signing policy
 

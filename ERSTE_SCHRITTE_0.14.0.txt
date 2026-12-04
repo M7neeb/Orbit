@@ -1,0 +1,95 @@
+ORBIT 0.14.0 - ERSTE SCHRITTE (kurz)
+====================================
+
+Neu: ORBIT lernt mit Skills neue Fähigkeiten, im selben Format wie Claude und Codex. Du kannst
+deine Skills von dort übernehmen, welche von anderen installieren, eigene schreiben und teilen.
+Und WebUntis ist eingebaut: dein Stundenplan steht unter Termine und ORBIT kennt ihn im Chat.
+
+A) Du hast schon die ORBIT-App (0.6 bis 0.13.0)
+ Oben im Dashboard steht "ORBIT 0.14.0 ist da." -> "Jetzt aktualisieren". ORBIT startet kurz neu.
+
+B) Du startest ORBIT noch mit Start_ORBIT.bat (alles bleibt erhalten)
+ 1. Stop_ORBIT.bat ausführen, das ORBIT-Server-Fenster schließen. Ollama läuft weiter.
+ 2. Auf GitHub unter Releases bei "ORBIT 0.14.0" die Datei ORBIT_0.14.0_x64-setup.exe laden und starten.
+ 3. Windows zeigt vielleicht "Der Computer wurde durch Windows geschützt":
+    "Weitere Informationen" -> "Trotzdem ausführen".
+ 4. Als Zielordner deinen ORBIT-Ordner wählen (z. B. E:\ORBIT). Chats und Einstellungen bleiben.
+ Ohne Setup geht es auch: UPDATE-ORBIT.bat wie bisher. Es lädt ein kleines neues Python-Paket.
+
+TEST 1 - Skills aus Claude übernehmen (am PC)
+ Alt + 0 -> "Skills und Add-ons" -> "Von diesem PC übernehmen".
+ Erwartet: eine Liste deiner Skills aus Claude und Codex, jeweils mit "Claude" oder "Codex" davor.
+ Einen anhaken -> "Weiter".
+ Erwartet: Name, Beschreibung, woher er kommt, und "Das darf der Skill:". "Installieren".
+ Der Skill steht danach unter "Deine Skills", mit Haken = eingeschaltet.
+
+TEST 2 - Skill aus einer Datei
+ Lass dir von jemandem einen Skill als .zip geben (oder nimm die aus Test 5).
+ "Datei wählen" -> die .zip wählen.
+ Erwartet: wieder die Seite "Das darf der Skill:". Darf er Websites abrufen, stehen sie mit Namen da.
+ "Abbrechen" installiert nichts.
+
+TEST 3 - Skill von GitHub
+ "Von GitHub" -> den Link zu einem Ordner mit SKILL.md einfügen, zum Beispiel
+ https://github.com/anthropics/skills/tree/main/skills/pdf -> "Laden".
+ Erwartet: die Seite "Das darf der Skill:" und danach "Installieren".
+
+TEST 4 - Skill im Chat
+ Im Chat etwas fragen, wozu einer deiner Skills passt.
+ Erwartet: Unter der Antwort steht klein "Mit dem Skill <Name>".
+ Direkt wählen geht auch: Nutze den Skill <Name>: <deine Bitte>   oder   /<Name> <deine Bitte>
+ Ein ausgeschalteter Skill (Haken weg) wird nie benutzt.
+
+TEST 5 - Eigenen Skill schreiben und teilen
+ "Neuer Skill": Name (klein, ohne Leerzeichen, z. B. briefe), wofür er da ist, und die Anleitung,
+ z. B. "Schreib Briefe kurz und freundlich und unterschreib mit Muneeb." -> "Speichern".
+ Im Chat: Schreib einen Brief an meine Oma zum Geburtstag.
+ Erwartet: ein Brief mit deiner Unterschrift und darunter "Mit dem Skill briefe".
+ "Teilen" neben dem Skill speichert briefe.zip. Die Datei geht auch in Claude und Codex.
+
+TEST 6 - Skript fragt vorher
+ Nur mit einem Skill, der Skripte hat (unter "Öffnen" steht dann "Skripte: ...").
+ Unter "Öffnen" "Skripte ausführen" anhaken. ORBIT zeigt noch einmal, was der Skill dann darf ->
+ "Erlauben".
+ Im Chat etwas fragen, wofür der Skill sein Skript braucht.
+ Erwartet: ORBIT fragt "Skript ... ausführen?" mit "Ausführen" und "Abbrechen", jedes Mal, nur am PC.
+ Vom Handy oder aus Telegram heißt es: Das geht nur am PC.
+
+TEST 7 - WebUntis einrichten
+ Im Browser bei WebUntis anmelden -> oben rechts dein Profil -> "Freigaben" ->
+ bei "Zugriff über Untis Mobile" auf "Anzeigen". Dort stehen QR-Code, Schule, Benutzer und Schlüssel.
+ In ORBIT: Alt + 0 -> "Skills und Add-ons" -> bei WebUntis "Einrichten".
+ Server, Schule, Benutzer und Schlüssel abtippen (oder den Text aus dem QR-Code einfügen) ->
+ "Verbinden".
+ Erwartet: "Verbunden. Stundenplan von <dein Name>."
+ Ein Elternkonto mit mehreren Kindern: darunter erscheint "Stundenplan von" mit einer Auswahl.
+ Hat deine Schule keinen Schlüssel: oben bei "Einstellungen" auf "Alle" stellen, dann gibt es
+ das Feld "Passwort".
+ Kommt "WebUntis lehnt die Anmeldung ab.": Schlüssel noch einmal abtippen, ohne Leerzeichen.
+ Kommt etwas mit "Uhr": die Uhrzeit des PCs prüfen.
+
+TEST 8 - Stundenplan unter Termine
+ Alt + 2 (Termine).
+ Erwartet: in der Liste die Stunden von heute und morgen, mit Uhrzeit, Ende und Raum.
+ Ausfallende Stunden sind durchgestrichen mit "fällt aus", Vertretungen und Raumwechsel stehen dabei.
+ Einen anderen Tag im Kalender antippen: Dann stehen die Stunden dieses Tages da.
+
+TEST 9 - Stundenplan im Chat
+ Im Chat: Was habe ich morgen?    und    Fällt morgen etwas aus?
+ Erwartet: die Stunden von morgen, und was ausfällt oder sich ändert.
+
+TEST 10 - Hinweis bei Änderungen
+ Das geht nur, wenn die Schule wirklich etwas ändert. ORBIT schaut etwa alle 30 Minuten nach.
+ Erwartet: Fällt heute oder morgen eine Stunde aus oder wechselt der Raum, kommt ein Hinweis,
+ z. B. "Mathematik morgen 08:00 fällt aus". Mit Telegram auch dort, wenn Erinnerungen an sind.
+ Sofort nachschauen: Alt + 0 -> "Skills und Add-ons" -> "Jetzt abrufen".
+
+Was ins Netz geht: Ein Skill erreicht nur die Websites aus seiner Liste, nie Adressen in deinem
+Heimnetz. Schlüssel für Skills und für WebUntis liegen in der Windows-Anmeldeinformationsverwaltung.
+WebUntis spricht nur mit dem Server deiner Schule.
+
+Kürzel: Alt + 1 Chat, 2 Termine, 3 Aufgaben, 4 Notizen, 6 E-Mails, 7 Tools, W Browser,
+8 Gedächtnis, 0 Einstellungen.
+
+Wenn etwas schiefgeht: Foto vom Bildschirm schicken und dazu die letzten Zeilen aus
+<ORBIT-Ordner>\Protokolle\server.log
