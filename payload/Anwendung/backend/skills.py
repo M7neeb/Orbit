@@ -165,3 +165,137 @@ def safe_ref(folder: Path, rel: str) -> Optional[Path]:
     except OSError:
         return None
     return path if _is_text(path) else None
+
+
+def _member_parts(name: str) -> Optional[list[str]]:
+    """The path parts of a zip entry, or None when the entry would land outside the folder."""
+    if "\\" in name or name.startswith("/") or re.match(r"^[A-Za-z]:", name) or "\x00" in name:
+        return None
+    parts = [p for p in name.split("/") if p]
+    if any(p in ("..", ".") for p in parts):
+        return None
+    return parts
+
+
+def unpack_zip(data: bytes, dest: Path, inside: str = "") -> Path:
+    """Unpacks a zip into the empty folder dest and returns the folder of its one skill. Every entry is
+    checked before anything is written."""
+    import io
+    import stat
+    import zipfile
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        infos = archive.infolist()
+    except (zipfile.BadZipFile, ValueError):
+        raise SkillError("Das ist keine ZIP-Datei.") from None
+    files, total = [], 0
+    for info in infos:
+        parts = _member_parts(info.filename)
+        if parts is None:
+            raise SkillError("Die ZIP-Datei enthält Pfade außerhalb ihres Ordners. Die übernimmt ORBIT nicht.")
+        if stat.S_ISLNK(info.external_attr >> 16):
+            raise SkillError("Der Skill enthält Verknüpfungen. Die übernimmt ORBIT nicht.")
+        if info.is_dir():
+            continue
+        files.append((info, parts))
+        total += info.file_size
+        if len(files) > MAX_FILES:
+            raise SkillError(f"Der Skill hat zu viele Dateien (mehr als {MAX_FILES}).")
+        if total > MAX_FOLDER:
+            raise SkillError(f"Der Skill ist zu groß (mehr als {MAX_FOLDER // 1_000_000} MB).")
+    inside_parts = [p for p in inside.split("/") if p]
+    homes = {tuple(parts[:-1]) for _, parts in files if parts[-1] == "SKILL.md"}
+
+    def under(home: tuple) -> bool:
+        # GitHub puts everything in one top folder (owner-repo-sha); "inside" counts from below it.
+        return list(home[1:])[:len(inside_parts)] == inside_parts
+    if inside_parts:
+        homes = {h for h in homes if under(h)}
+    else:
+        homes = {h for h in homes if len(h) <= 1}
+    if not homes:
+        raise SkillError("In der Datei ist kein Skill (keine SKILL.md).")
+    if len(homes) > 1:
+        raise SkillError("In diesem Ordner sind mehrere Skills. Gib den Link zu einem davon an.")
+    home = next(iter(homes))
+    # The sizes in a zip are the packer's word; count what really comes out.
+    data_left = MAX_FOLDER
+    for info, parts in files:
+        if tuple(parts[:len(home)]) != home:
+            continue
+        target = Path(dest).joinpath(*parts[len(home):])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with archive.open(info) as source:
+            with target.open("wb") as out:
+                while chunk := source.read(65536):
+                    data_left -= len(chunk)
+                    if data_left < 0:
+                        raise SkillError(f"Der Skill ist zu groß (mehr als {MAX_FOLDER // 1_000_000} MB).")
+                    out.write(chunk)
+    return Path(dest)
+
+
+def pack_zip(folder: Path, name: str) -> bytes:
+    import io
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(Path(folder).rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                archive.write(path, f"{name}/{path.relative_to(folder).as_posix()}")
+    return out.getvalue()
+
+
+_GITHUB = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
+                     r"(?:/(?:tree|blob)/([^/]+)((?:/[^/]+)*))?/?$")
+
+
+def parse_github(url: str) -> tuple[str, str, Optional[str], str]:
+    """(owner, repo, branch or None, folder) from a GitHub link to a repo or a folder in it."""
+    found = _GITHUB.match((url or "").strip())
+    if not found:
+        raise SkillError("Das ist kein GitHub-Link zu einem Ordner.")
+    owner, repo, ref, path = found.group(1), found.group(2), found.group(3), (found.group(4) or "").strip("/")
+    parts = path.split("/") if path else []
+    if parts and parts[-1] == "SKILL.md":
+        parts = parts[:-1]
+    if any(p in ("..", ".") for p in parts):
+        raise SkillError("Das ist kein GitHub-Link zu einem Ordner.")
+    return owner, repo, ref, "/".join(parts)
+
+
+def find_local(home: Path) -> list[dict]:
+    """Skills of Claude and Codex on this PC, in the folders those apps use."""
+    home = Path(home)
+    places = [(home / ".claude" / "skills", "Claude", 1), (home / ".codex" / "skills", "Codex", 1),
+              (home / ".claude" / "plugins", "Claude", 6)]
+    found, seen = [], set()
+    for base, app, depth in places:
+        if not base.is_dir():
+            continue
+        for md in sorted(base.rglob("SKILL.md")):
+            folder = md.parent
+            rel = folder.relative_to(base).parts
+            if len(rel) > depth or (depth > 1 and (len(rel) < 2 or rel[-2] != "skills")):
+                continue
+            key = str(folder.resolve())
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                skill = read_skill(folder)
+            except (SkillError, OSError):
+                continue
+            found.append({"path": str(folder), "name": skill["name"], "description": skill["description"], "app": app})
+    return found
+
+
+def write_skill(root: Path, name: str, description: str, instructions: str, hosts: list[str]) -> Path:
+    front = {"name": name, "description": description}
+    if hosts:
+        front["metadata"] = {"orbit-hosts": ", ".join(hosts)}
+    folder = Path(root) / name
+    folder.mkdir(parents=True, exist_ok=False)
+    text = "---\n" + yaml.safe_dump(front, allow_unicode=True, sort_keys=False, width=1000) + "---\n" + instructions.strip() + "\n"
+    (folder / "SKILL.md").write_text(text, encoding="utf-8")
+    return folder

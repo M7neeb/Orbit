@@ -106,6 +106,47 @@ def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, str]:
     raise WebError("Die Seite leitet zu oft weiter.")
 
 
+def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_bytes: int, resolve=None) -> tuple[int, str, bytes]:
+    """One request under the same rules as fetch: checked address, checked connection, checked redirects.
+    Only GET follows redirects; a POST that is sent somewhere else is not repeated there."""
+    url = check_url(url, resolve)
+    with httpx.Client(timeout=PAGE_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+        for _ in range(MAX_REDIRECTS + 1):
+            try:
+                with client.stream(method, url, headers=headers or {}, json=json_body) as response:
+                    if not _connected_outside(response, url):
+                        raise WebError(OWN_NETWORK)
+                    if response.is_redirect and response.headers.get("location") and method == "GET":
+                        url = check_url(urljoin(url, response.headers["location"]), resolve)
+                        continue
+                    body = b""
+                    for chunk in response.iter_bytes():
+                        body += chunk
+                        if len(body) > max_bytes:
+                            raise WebError("Die Datei ist zu groß.")
+                    return response.status_code, response.encoding or "utf-8", body
+            except httpx.HTTPError as exc:
+                raise WebError(f"Die Seite lädt nicht ({type(exc).__name__}).") from None
+    raise WebError("Die Seite leitet zu oft weiter.")
+
+
+def request(url: str, method: str = "GET", headers: Optional[dict] = None, json_body=None, max_bytes: int = 200_000,
+            resolve=None) -> tuple[int, str]:
+    """A request a skill may make: any method, own headers, JSON; the answer as text."""
+    method = method.upper()
+    if method not in ("GET", "POST"):
+        raise WebError("Nur GET und POST sind erlaubt.")
+    status, encoding, body = _guarded(method, url, headers, json_body if method == "POST" else None, max_bytes, resolve)
+    return status, body.decode(encoding, "replace")
+
+
+def download(url: str, max_bytes: int) -> bytes:
+    status, _, body = _guarded("GET", url, None, None, max_bytes)
+    if status >= 400:
+        raise WebError(f"Der Download klappt nicht (HTTP {status}).")
+    return body
+
+
 def _web_link(href: Optional[str], base: str) -> Optional[str]:
     if not href:
         return None

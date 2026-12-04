@@ -137,3 +137,63 @@ class Wording(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Requests(unittest.TestCase):
+    """web.request and web.download: the same address guard as pages, but for skills and downloads."""
+
+    def setUp(self):
+        import http.server
+        import json as _json
+        import threading
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _answer(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length).decode() if length else ""
+                seen.append({"method": self.command, "path": self.path, "key": self.headers.get("X-Api-Key"), "body": body})
+                if self.path == "/big":
+                    data = b"x" * 5000
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                else:
+                    data = _json.dumps({"ok": True, "got": body}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = _answer
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        os.environ["ORBIT_WEB_ALLOW_HOSTS"] = f"127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        os.environ.pop("ORBIT_WEB_ALLOW_HOSTS", None)
+
+    def test_request_posts_json_to_allowed_host(self):
+        status, text = web.request(self.base + "/api", "POST", {"X-Api-Key": "geheim"}, {"frage": "x"})
+        self.assertEqual(status, 200)
+        self.assertIn('"ok": true', text)
+        self.assertEqual(self.seen[-1]["method"], "POST")
+        self.assertEqual(self.seen[-1]["key"], "geheim")
+        self.assertIn("frage", self.seen[-1]["body"])
+
+    def test_request_refuses_home_network(self):
+        with self.assertRaises(web.WebError) as caught:
+            web.request("http://192.168.1.10/api", resolve=resolver({"192.168.1.10": "192.168.1.10"}))
+        self.assertEqual(str(caught.exception), web.OWN_NETWORK)
+
+    def test_download_limit(self):
+        self.assertEqual(len(web.download(self.base + "/big", 10_000)), 5000)
+        with self.assertRaises(web.WebError) as caught:
+            web.download(self.base + "/big", 1000)
+        self.assertIn("zu groß", str(caught.exception))

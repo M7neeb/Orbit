@@ -156,3 +156,128 @@ def test_safe_ref(tmp_path):
     for rel in ("../SKILL.md", "SKILL.md", "scripts/fill.py", "/etc/passwd", "references/missing.md", "references/big.md",
                 "assets/logo.png", "references/../SKILL.md", "references\\..\\SKILL.md"):
         assert skills.safe_ref(folder, rel) is None, rel
+
+
+# Zips, GitHub links, skills on this PC ---------------------------------------------------------
+import io  # noqa: E402
+import zipfile  # noqa: E402
+
+
+def zip_of(entries: dict) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, data in entries.items():
+            if isinstance(data, zipfile.ZipInfo):
+                z.writestr(data, b"x")
+            else:
+                z.writestr(name, data)
+    return out.getvalue()
+
+
+SKILL_MD = "---\nname: pdf\ndescription: PDF.\n---\nTu X."
+
+
+@pytest.mark.parametrize("layout", [{"SKILL.md": SKILL_MD, "references/a.md": "A"}, {"pdf/SKILL.md": SKILL_MD, "pdf/references/a.md": "A"}])
+def test_unpack_zip_finds_the_skill(tmp_path, layout):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    folder = skills.unpack_zip(zip_of(layout), dest)
+    assert (folder / "SKILL.md").is_file()
+    assert skills.read_skill(folder)["files"] == ["references/a.md"]
+
+
+def link_entry() -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo("pdf/link")
+    info.external_attr = 0o120777 << 16
+    return info
+
+
+@pytest.mark.parametrize("entries", [
+    {"pdf/SKILL.md": SKILL_MD, "../evil.txt": "x"},
+    {"pdf/SKILL.md": SKILL_MD, "/abs.txt": "x"},
+    {"pdf/SKILL.md": SKILL_MD, "pdf/../../evil.txt": "x"},
+    {"pdf/SKILL.md": SKILL_MD, "C:/evil.txt": "x"},
+    {"pdf/SKILL.md": SKILL_MD, "link": link_entry()},
+    {"pdf/SKILL.md": SKILL_MD, **{f"pdf/assets/{n}.txt": "x" for n in range(skills.MAX_FILES)}},
+    {"other.txt": "kein Skill"},
+])
+def test_unpack_zip_refuses(tmp_path, entries):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    with pytest.raises(skills.SkillError):
+        skills.unpack_zip(zip_of(entries), dest)
+    assert not (tmp_path / "evil.txt").exists()
+    assert list(dest.rglob("*")) == []
+
+
+def test_unpack_zip_too_big(tmp_path, monkeypatch):
+    monkeypatch.setattr(skills, "MAX_FOLDER", 1000)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    with pytest.raises(skills.SkillError, match="zu groß"):
+        skills.unpack_zip(zip_of({"pdf/SKILL.md": SKILL_MD, "pdf/assets/big.bin": b"x" * 2000}), dest)
+
+
+def test_unpack_zip_not_a_zip(tmp_path):
+    with pytest.raises(skills.SkillError, match="keine ZIP"):
+        skills.unpack_zip(b"hallo", tmp_path)
+
+
+def test_github_zip_inside(tmp_path):
+    entries = {"M7-tools-abc/README.md": "x", "M7-tools-abc/skills/pdf/SKILL.md": SKILL_MD,
+               "M7-tools-abc/skills/brief/SKILL.md": SKILL_MD.replace("pdf", "brief")}
+    dest = tmp_path / "a"
+    dest.mkdir()
+    folder = skills.unpack_zip(zip_of(entries), dest, inside="skills/pdf")
+    assert skills.read_skill(folder)["name"] == "pdf"
+    dest = tmp_path / "b"
+    dest.mkdir()
+    with pytest.raises(skills.SkillError, match="mehrere Skills"):
+        skills.unpack_zip(zip_of(entries), dest, inside="skills")
+
+
+def test_pack_then_unpack_roundtrip(tmp_path):
+    folder = make(tmp_path, PDF, files={"references/forms.md": "Formulare", "scripts/fill.py": "print(1)"})
+    data = skills.pack_zip(folder, "pdf")
+    assert all(n.startswith("pdf/") for n in zipfile.ZipFile(io.BytesIO(data)).namelist())
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    back = skills.read_skill(skills.unpack_zip(data, dest))
+    assert back["name"] == "pdf" and back["files"] == ["references/forms.md"] and back["scripts"] == ["scripts/fill.py"]
+
+
+@pytest.mark.parametrize("url, want", [
+    ("https://github.com/anthropics/skills", ("anthropics", "skills", None, "")),
+    ("github.com/anthropics/skills.git", ("anthropics", "skills", None, "")),
+    ("https://github.com/anthropics/skills/tree/main/skills/pdf", ("anthropics", "skills", "main", "skills/pdf")),
+    ("https://github.com/anthropics/skills/blob/main/skills/pdf/SKILL.md", ("anthropics", "skills", "main", "skills/pdf")),
+])
+def test_parse_github(url, want):
+    assert skills.parse_github(url) == want
+
+
+@pytest.mark.parametrize("url", ["https://gitlab.com/a/b", "https://github.com/a", "https://github.com/a/b/tree/main/../x", "nix"])
+def test_parse_github_refuses(url):
+    with pytest.raises(skills.SkillError, match="kein GitHub-Link"):
+        skills.parse_github(url)
+
+
+def test_find_local(tmp_path):
+    home = tmp_path / "home"
+    make(home / ".claude" / "skills", "name: brief\ndescription: Briefe.", name="brief")
+    make(home / ".codex" / "skills", "name: tabelle\ndescription: Tabellen.", name="tabelle")
+    make(home / ".claude" / "plugins" / "cache" / "x" / "skills", PDF, name="pdf")
+    make(home / ".claude" / "skills", "kaputt: ja", name="kaputt")
+    found = skills.find_local(home)
+    assert sorted((f["name"], f["app"]) for f in found) == [("brief", "Claude"), ("pdf", "Claude"), ("tabelle", "Codex")]
+    assert all(Path(f["path"]).is_dir() for f in found)
+    assert skills.find_local(tmp_path / "nobody") == []
+
+
+def test_write_skill_reads_back(tmp_path):
+    folder = skills.write_skill(tmp_path, "gruss", "Schreibt Grüße.", "Sei herzlich.\n\nKurz.", ["example.org"])
+    found = skills.read_skill(folder)
+    assert (found["name"], found["description"], found["instructions"]) == ("gruss", "Schreibt Grüße.", "Sei herzlich.\n\nKurz.")
+    assert found["perms"]["hosts"] == ["example.org"]
+    plain = skills.read_skill(skills.write_skill(tmp_path, "plain", "Ohne: Doppelpunkt # und so", "x", []))
+    assert plain["description"] == "Ohne: Doppelpunkt # und so" and "metadata" not in (tmp_path / "plain" / "SKILL.md").read_text(encoding="utf-8")
