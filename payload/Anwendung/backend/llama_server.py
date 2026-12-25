@@ -1,0 +1,319 @@
+"""Starts and stops llama.cpp's server for ORBIT and finds the settings that run a model fastest on this PC."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+import httpx
+
+from . import engine
+
+WINDOWS = sys.platform == "win32"
+PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
+SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
+# A 20 GB model comes from disk on the first start.
+LOAD_TIMEOUT_S = 600
+OLLAMA_MODEL_LAYER = "application/vnd.ollama.image.model"
+
+
+@dataclass(frozen=True)
+class Model:
+    path: str
+    name: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Setup:
+    id: str
+    options: tuple[str, ...] = ()
+
+
+@dataclass
+class Result:
+    setup: str
+    read_per_s: Optional[float] = None
+    write_per_s: Optional[float] = None
+    # Time for a typical question: 1,000 tokens to read, 200 to write.
+    seconds: Optional[float] = None
+    error: Optional[str] = None
+
+
+def find_program(own_folder: Path, chosen: Optional[str] = None) -> Optional[Path]:
+    """The path set by the user, ORBIT's own copy, then what is installed on the PC."""
+    if chosen and Path(chosen).is_file():
+        return Path(chosen)
+    if own_folder.is_dir():
+        own = next(iter(sorted(own_folder.rglob(PROGRAM), reverse=True)), None)
+        if own:
+            return own
+    found = shutil.which(PROGRAM)
+    if found:
+        return Path(found)
+    # winget puts its links here; a program installed while ORBIT runs is not on ORBIT's PATH yet.
+    link = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / PROGRAM
+    return link if WINDOWS and link.is_file() else None
+
+
+def usual_folders(home: Path) -> list[Path]:
+    return [home / ".lmstudio" / "models", home / ".cache" / "lm-studio" / "models", home / ".cache" / "huggingface" / "hub",
+            home / ".cache" / "llama.cpp", home / "AppData" / "Local" / "llama.cpp"]
+
+
+def find_models(folders: Iterable[Path], ollama_folder: Optional[Path] = None) -> list[Model]:
+    found: dict[str, Model] = {}
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("*.gguf"):
+            if path.name.lower().startswith("mmproj") or not path.is_file():
+                continue
+            shard = SHARD.search(path.name)
+            if shard and int(shard[1]) != 1:
+                continue
+            files = [path]
+            if shard:
+                files = [path.with_name(f"{path.name[:shard.start()]}-{n:05d}-of-{shard[2]}.gguf") for n in range(1, int(shard[2]) + 1)]
+                if not all(f.is_file() for f in files):
+                    continue  # still downloading
+            real = str(path.resolve())
+            name = path.name[:shard.start()] if shard else path.stem
+            found.setdefault(real, Model(str(path), name, sum(f.stat().st_size for f in files)))
+    for model in _ollama_models(ollama_folder) if ollama_folder else []:
+        found.setdefault(str(Path(model.path).resolve()), model)
+    return sorted(found.values(), key=lambda m: m.name.lower())
+
+
+def _ollama_models(folder: Path) -> list[Model]:
+    """Ollama keeps plain model files under a hash; its manifests say which is which."""
+    models = []
+    manifests = folder / "manifests"
+    for path in manifests.rglob("*") if manifests.is_dir() else []:
+        if not path.is_file():
+            continue
+        try:
+            layers = json.loads(path.read_text(encoding="utf-8")).get("layers") or []
+            digest = next(layer["digest"] for layer in layers if layer.get("mediaType") == OLLAMA_MODEL_LAYER)
+        except (OSError, ValueError, StopIteration, KeyError, AttributeError):
+            continue
+        blob = folder / "blobs" / digest.replace(":", "-")
+        if blob.is_file():
+            models.append(Model(str(blob), f"{path.parent.name}:{path.name} (Ollama)", blob.stat().st_size))
+    return models
+
+
+def setups(threads: Optional[int]) -> list[Setup]:
+    """What the speed test tries. llama.cpp fits each of them to the free graphics memory by itself."""
+    cores = max(1, (threads or 2) // 2)
+    most = str(max(1, cores - 1))
+    return [
+        Setup("balanced", ("--threads", most)),
+        Setup("big-batches", ("--threads", most, "--batch-size", "2048", "--ubatch-size", "2048")),
+        Setup("all-cores", ("--threads", str(cores))),
+        Setup("expert-cache", ("--moe-cache-fit",)),
+    ]
+
+
+def arguments(model: str, port: int, context: int, setup: Setup) -> list[str]:
+    return ["--model", model, "--host", "127.0.0.1", "--port", str(port), "--ctx-size", str(context), "--parallel", "1",
+            "--no-webui", "--jinja", *setup.options]
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _end_with_orbit(process: subprocess.Popen):
+    """Windows only: the server ends when ORBIT does, even after a crash. The returned handle must be kept."""
+    if not WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [("Basic", Limits), ("Io", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    limits = ExtendedLimits()
+    limits.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    kernel.AssignProcessToJobObject(job, int(process._handle))
+    return job
+
+
+def _close_job(job) -> None:
+    """Ends everything still running in the job, also what the server itself started."""
+    if job:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle(job)
+
+
+@dataclass
+class Server:
+    """One running llama-server. ORBIT never has two of them."""
+    program: Path
+    log_path: Path
+    context: int = 8192
+    process: Optional[subprocess.Popen] = None
+    model: Optional[str] = None
+    setup: Optional[Setup] = None
+    port: int = 0
+    # What the model really got: llama.cpp lowers the context for a model that cannot use more.
+    loaded_context: int = 0
+    key: str = ""
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _job: object = None
+
+    def alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def connection(self) -> engine.Connection:
+        return engine.Connection("openai", f"http://127.0.0.1:{self.port}", self.key)
+
+    def last_error(self) -> str:
+        try:
+            lines = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-80:]
+        except OSError:
+            return ""
+        # Its log lines look like "0.00.149.241 E llama_model_load: error loading model: ...".
+        bad = [m[1] for line in lines if (m := re.match(r"^[\d.]+ E (.+)", line))] or [line for line in lines if "error" in line.lower()]
+        return (bad[0] if bad else lines[-1] if lines else "").strip()[:300]
+
+    async def start(self, model: str, setup: Setup) -> None:
+        """Returns once the model is loaded. Does nothing when exactly this is already running."""
+        async with self.lock:
+            if self.alive() and (self.model, self.setup) == (model, setup):
+                return
+            await self._stop()
+            if not Path(model).is_file():
+                raise engine.EngineError(f"The model file is gone: {model}", "refused")
+            self.port, self.key = _free_port(), secrets.token_urlsafe(24)
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.log_path.open("wb") as out:
+                try:
+                    self.process = subprocess.Popen(
+                        [str(self.program), *arguments(model, self.port, self.context, setup)], stdout=out, stderr=subprocess.STDOUT,
+                        stdin=subprocess.DEVNULL, env={**os.environ, "LLAMA_API_KEY": self.key},
+                        creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
+                except OSError as exc:
+                    raise engine.EngineError(f"llama.cpp could not be started: {exc}", "refused") from exc
+            self._job = _end_with_orbit(self.process)
+            self.model, self.setup = model, setup
+            try:
+                await self._wait_until_loaded()
+            except BaseException:
+                await self._stop()
+                raise
+
+    async def _wait_until_loaded(self) -> None:
+        end = time.monotonic() + LOAD_TIMEOUT_S
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+            while time.monotonic() < end:
+                if not self.alive():
+                    raise engine.EngineError(self.last_error() or "llama.cpp stopped while loading the model.", "refused")
+                try:
+                    if (await client.get(f"http://127.0.0.1:{self.port}/health")).status_code == 200:
+                        self.loaded_context = await self._real_context(client)
+                        return
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(0.25)
+        raise engine.EngineError("Loading the model took longer than ten minutes.", "timeout")
+
+    async def _real_context(self, client: httpx.AsyncClient) -> int:
+        try:
+            props = (await client.get(f"http://127.0.0.1:{self.port}/props", headers={"Authorization": f"Bearer {self.key}"})).json()
+            return int(props["default_generation_settings"]["n_ctx"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return self.context
+
+    async def stop(self) -> None:
+        async with self.lock:
+            await self._stop()
+
+    async def _stop(self) -> None:
+        process, self.process, self.model, self.setup = self.process, None, None, None
+        job, self._job = self._job, None
+        if process is not None:
+            await asyncio.to_thread(_end, process, job)
+
+    def stop_now(self) -> None:
+        """For the moment ORBIT itself closes."""
+        process, self.process = self.process, None
+        job, self._job = self._job, None
+        if process is not None:
+            _end(process, job)
+
+
+def _end(process: subprocess.Popen, job=None) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(10)
+    _close_job(job)
+
+
+def _question(round_: int) -> str:
+    # The two rounds start differently, so the second cannot reuse what the first one read.
+    lines = [f"{round_ * 1000 + n}. The library on street {n * 7 % 90} opens at {n % 12 + 1} and lends {n * 3} books a week." for n in range(28)]
+    return "\n".join(lines) + "\n\nDescribe in several full sentences what this list is about."
+
+
+async def _measure(server: Server) -> Result:
+    result = Result(server.setup.id)
+    # The first round warms up: it still pulls parts of the model from disk. The second one counts.
+    for round_, tokens in ((1, 16), (2, 64)):
+        async for event in engine.stream(server.connection(), [{"role": "user", "content": _question(round_)}], model="local",
+                                         context=server.loaded_context, max_tokens=tokens, temperature=0.2):
+            if event["type"] == "done":
+                result.read_per_s, result.write_per_s = event["stats"]["read_per_s"], event["stats"]["write_per_s"]
+    if result.read_per_s and result.write_per_s:
+        result.seconds = round(1000 / result.read_per_s + 200 / result.write_per_s, 1)
+    else:
+        result.error = "The model answered without a measurable speed."
+    return result
+
+
+async def speed_test(server: Server, model: str, candidates: list[Setup], on_step: Callable[[Result], None]) -> list[Result]:
+    """Tries every setup and returns the results, fastest first. One that does not load is reported and skipped."""
+    results = []
+    for setup in candidates:
+        try:
+            await server.start(model, setup)
+            result = await _measure(server)
+        except engine.EngineError as exc:
+            result = Result(setup.id, error=str(exc))
+        results.append(result)
+        on_step(result)
+    await server.stop()
+    return sorted(results, key=lambda r: (r.seconds is None, r.seconds or 0))

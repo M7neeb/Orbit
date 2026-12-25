@@ -1,0 +1,163 @@
+"""Finding models and running llama-server. A small Python program stands in for the real one."""
+from __future__ import annotations
+
+import asyncio
+import json
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP))
+from backend import engine, llama_server as ls  # noqa: E402
+
+FAKE = '''
+import json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+args = sys.argv[1:]
+option = lambda name: args[args.index(name) + 1]
+if "broken" in option("--model"):
+    print("0.00.149.241 E llama_model_load: error loading model: unknown model architecture: 'x'", flush=True)
+    print("0.00.150.000 I srv: cleaning up before exit", flush=True)
+    sys.exit(1)
+if "--moe-cache-fit" in args:
+    print("error: invalid argument: --moe-cache-fit", flush=True)
+    sys.exit(1)
+speed = 40.0 if "2048" in args else 10.0
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"default_generation_settings": {"n_ctx": 4096}}' if self.path == "/props" else b"{}")
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        ok = self.headers.get("Authorization") == "Bearer " + os.environ["LLAMA_API_KEY"]
+        self.send_response(200 if ok else 401); self.end_headers()
+        if not ok:
+            return
+        t = {"cache_n": 0, "prompt_n": 700, "prompt_per_second": 200.0, "predicted_n": 64, "predicted_per_second": speed}
+        for c in ({"choices": [{"delta": {"content": "x"}}], "timings": t}, {"choices": [{"delta": {}, "finish_reason": "stop"}]}):
+            self.wfile.write(("data: " + json.dumps(c) + "\\n\\n").encode())
+        self.wfile.write(b"data: [DONE]\\n\\n")
+    def log_message(self, *a): pass
+HTTPServer(("127.0.0.1", int(option("--port"))), H).serve_forever()
+'''
+
+
+def write(path: Path, size: int = 10) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * size)
+    return path
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+
+class FindTest(Folder):
+    def test_split_files_count_once_with_their_full_size(self):
+        for n in (1, 2, 3):
+            write(self.dir / "a" / f"Qwen4-35B-UD-IQ4_XS-0000{n}-of-00003.gguf", 100)
+        write(self.dir / "small.gguf", 7)
+        write(self.dir / "mmproj-F16.gguf")
+        write(self.dir / "half-00001-of-00002.gguf")
+        self.assertEqual([(m.name, m.size) for m in ls.find_models([self.dir, self.dir, self.dir / "missing"])],
+                         [("Qwen4-35B-UD-IQ4_XS", 300), ("small", 7)])
+
+    def test_ollama_models_are_found_by_name(self):
+        write(self.dir / "blobs" / "sha256-abc", 50)
+        manifest = self.dir / "manifests" / "registry.ollama.ai" / "library" / "qwen4" / "35b"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"layers": [{"mediaType": "application/vnd.ollama.image.template", "digest": "sha256:zzz"},
+                                                   {"mediaType": ls.OLLAMA_MODEL_LAYER, "digest": "sha256:abc"}]}))
+        manifest.with_name("broken").write_text("not json")
+        self.assertEqual([(m.name, m.size) for m in ls.find_models([], self.dir)], [("qwen4:35b (Ollama)", 50)])
+
+    def test_program_order(self):
+        chosen, own = write(self.dir / "mine" / "server"), write(self.dir / "own" / "b1" / ls.PROGRAM)
+        self.assertEqual(ls.find_program(self.dir / "own", str(chosen)), chosen)
+        self.assertEqual(ls.find_program(self.dir / "own", str(self.dir / "gone")), own)
+
+    def test_only_this_pc_can_reach_it(self):
+        args = ls.arguments("m.gguf", 5000, 16384, ls.Setup("x", ("--threads", "5")))
+        self.assertEqual(args[args.index("--host") + 1], "127.0.0.1")
+        self.assertIn("--no-webui", args)
+        self.assertNotIn("--api-key", args)
+
+    def test_setups_leave_a_core_free(self):
+        options = {s.id: s.options for s in ls.setups(12)}
+        self.assertEqual(options["balanced"], ("--threads", "5"))
+        self.assertEqual(options["all-cores"], ("--threads", "6"))
+        self.assertEqual({s.id: s.options for s in ls.setups(None)}["balanced"], ("--threads", "1"))
+
+
+class RunTest(Folder):
+    def setUp(self):
+        super().setUp()
+        script = self.dir / "fake.py"
+        script.write_text(FAKE)
+        if ls.WINDOWS:
+            self.program = self.dir / "llama-server.cmd"
+            self.program.write_text(f'@"{sys.executable}" "{script}" %*\n')
+        else:
+            self.program = self.dir / "llama-server"
+            self.program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+            self.program.chmod(self.program.stat().st_mode | stat.S_IEXEC)
+        self.server = ls.Server(self.program, self.dir / "logs" / "llama.log")
+        self.addCleanup(self.server.stop_now)
+
+    def test_start_answer_stop(self):
+        async def go():
+            model = str(write(self.dir / "good.gguf"))
+            await self.server.start(model, ls.Setup("a"))
+            first = self.server.process
+            self.assertEqual((self.server.context, self.server.loaded_context), (8192, 4096))
+            await self.server.start(model, ls.Setup("a"))
+            self.assertIs(self.server.process, first)
+            events = [e async for e in engine.stream(self.server.connection(), [], model="x", context=1, max_tokens=1, temperature=0)]
+            self.assertEqual(events[-1]["type"], "done")
+            await self.server.start(model, ls.Setup("b", ("--threads", "2")))
+            self.assertIsNotNone(first.poll())
+            second = self.server.process
+            await self.server.stop()
+            self.assertIsNotNone(second.poll())
+            self.assertFalse(self.server.alive())
+        asyncio.run(go())
+
+    @unittest.skipUnless(ls.WINDOWS, "Windows only")
+    def test_it_ends_when_orbit_is_gone(self):
+        async def go():
+            await self.server.start(str(write(self.dir / "good.gguf")), ls.Setup("a"))
+            # Windows closes this handle by itself when ORBIT crashes.
+            job, self.server._job = self.server._job, None
+            self.assertTrue(job)
+            ls._close_job(job)
+            self.server.process.wait(10)
+            self.assertFalse(self.server.alive())
+        asyncio.run(go())
+
+    def test_a_model_that_does_not_load_says_why(self):
+        async def go():
+            with self.assertRaises(engine.EngineError) as caught:
+                await self.server.start(str(write(self.dir / "broken.gguf")), ls.Setup("a"))
+            self.assertIn("unknown model architecture", str(caught.exception))
+            self.assertFalse(self.server.alive())
+            with self.assertRaises(engine.EngineError):
+                await self.server.start(str(self.dir / "gone.gguf"), ls.Setup("a"))
+        asyncio.run(go())
+
+    def test_speed_test_puts_the_fastest_first_and_skips_what_fails(self):
+        steps = []
+        results = asyncio.run(ls.speed_test(self.server, str(write(self.dir / "good.gguf")), ls.setups(12), steps.append))
+        self.assertEqual(len(steps), 4)
+        self.assertEqual((results[0].setup, results[0].write_per_s, results[0].seconds), ("big-batches", 40.0, 10.0))
+        self.assertEqual(results[-1].setup, "expert-cache")
+        self.assertIn("invalid argument", results[-1].error)
+        self.assertFalse(self.server.alive())
+
+
+if __name__ == "__main__":
+    unittest.main()
