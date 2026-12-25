@@ -57,7 +57,7 @@ class OrbitStaticTests(unittest.TestCase):
 
     def test_v030_stability_markers(self):
         source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
-        for marker in ("_stream_chat", "num_ctx", "num_predict", "task.cancel()", "/api/ollama/test", "type(exc).__name__", "'restarting'", ".py.defekt"):
+        for marker in ("model_events", "num_ctx", "num_predict", "task.cancel()", "/api/ollama/test", "type(exc).__name__", "'restarting'", ".py.defekt"):
             self.assertIn(marker, source)
         self.assertNotIn("timeout=httpx.Timeout(900.0", source)
 

@@ -289,30 +289,29 @@ def _question(round_: int) -> str:
     return "\n".join(lines) + "\n\nDescribe in several full sentences what this list is about."
 
 
-async def _measure(server: Server) -> Result:
-    result = Result(server.setup.id)
+async def measure(result: Result, connection: engine.Connection, model: str, context: int) -> None:
     # The first round warms up: it still pulls parts of the model from disk. The second one counts.
     for round_, tokens in ((1, 16), (2, 64)):
-        async for event in engine.stream(server.connection(), [{"role": "user", "content": _question(round_)}], model="local",
-                                         context=server.loaded_context, max_tokens=tokens, temperature=0.2):
+        async for event in engine.stream(connection, [{"role": "user", "content": _question(round_)}], model=model,
+                                         context=context, max_tokens=tokens, temperature=0.2):
             if event["type"] == "done":
                 result.read_per_s, result.write_per_s = event["stats"]["read_per_s"], event["stats"]["write_per_s"]
     if result.read_per_s and result.write_per_s:
         result.seconds = round(1000 / result.read_per_s + 200 / result.write_per_s, 1)
     else:
         result.error = "The model answered without a measurable speed."
-    return result
 
 
 async def speed_test(server: Server, model: str, candidates: list[Setup], on_step: Callable[[Result], None]) -> list[Result]:
     """Tries every setup and returns the results, fastest first. One that does not load is reported and skipped."""
     results = []
     for setup in candidates:
+        result = Result(setup.id)
         try:
             await server.start(model, setup)
-            result = await _measure(server)
+            await measure(result, server.connection(), "local", server.loaded_context)
         except engine.EngineError as exc:
-            result = Result(setup.id, error=str(exc))
+            result.error = str(exc)
         results.append(result)
         on_step(result)
     await server.stop()

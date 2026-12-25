@@ -121,8 +121,9 @@ async def stream(conn: Connection, messages: list[dict], *, model: str, context:
         path = "/api/chat"
         payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "5m",
                    "options": {"temperature": temperature, "num_ctx": context, "num_predict": max_tokens}}
-        if think:
-            payload["think"] = True
+        if think is not None:
+            # Always said out loud: Ollama lets a thinking model think unless it is told not to.
+            payload["think"] = think
         if json_mode:
             payload["format"] = "json"
     else:

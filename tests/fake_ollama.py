@@ -125,6 +125,19 @@ async def chat(body: dict):
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
+@app.post("/v1/chat/completions")
+async def openai_chat(body: dict, request: Request):
+    """Any other program with an OpenAI-style address, such as LM Studio."""
+    state["api_calls"].append({"key": request.headers.get("authorization"), "body": body})
+
+    def lines():
+        for piece in ("Other program: ", str(body["messages"][-1]["content"])):
+            yield "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) + "\n\n"
+        yield "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n"
+
+    return StreamingResponse(lines(), media_type="text/event-stream")
+
+
 @app.get("/search")
 async def web_search(q: str):
     """Stands in for DuckDuckGo."""

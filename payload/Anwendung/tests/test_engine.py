@@ -186,7 +186,7 @@ class OllamaTest(unittest.TestCase):
         self.assertEqual((stats["prompt_tokens"], stats["output_tokens"], stats["read_per_s"], stats["write_per_s"]), (200, 40, 100.0, 10.0))
         self.assertEqual(self.asked["path"], "/api/chat")
         self.assertEqual(self.asked["body"]["options"]["num_ctx"], 8192)
-        self.assertNotIn("think", self.asked["body"])
+        self.assertIs(self.asked["body"]["think"], False)
 
     def test_tools_and_thinking(self):
         call = {"message": {"content": "", "thinking": "hm", "tool_calls": [{"function": {"name": "weather", "arguments": {"day": "today"}}}]}, "done": False}
