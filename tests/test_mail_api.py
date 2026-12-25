@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import format_datetime
 
 import fake_mail
 import pytest
@@ -17,7 +19,7 @@ PASSWORD = "abcd-efgh-ijkl-mnop"
 def note(subject, sender="Lisa Berg <lisa@example.org>", text="Hallo Muneeb", message_id=None, **headers) -> bytes:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = sender, "muneeb@icloud.com", subject
-    msg["Date"] = "Fri, 04 Dec 2026 08:15:00 +0000"
+    msg["Date"] = format_datetime(datetime.now(timezone.utc) - timedelta(minutes=5))
     msg["Message-ID"] = message_id or f"<{abs(hash(subject))}@example.org>"
     for key, value in headers.items():
         msg[key.replace("_", "-")] = value
