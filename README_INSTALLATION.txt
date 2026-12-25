@@ -1,4 +1,4 @@
-HINWEIS 0.14.0: ORBIT gibt es jetzt als Windows-Programm. Am einfachsten: ORBIT_0.14.0_x64-setup.exe von der GitHub-Seite (Releases) starten und deinen bisherigen ORBIT-Ordner als Ziel wählen. Chats und Einstellungen bleiben. Ab dann kommen Updates in der App. Details: ERSTE_SCHRITTE_0.14.0.txt.
+HINWEIS 0.14.0: ORBIT gibt es jetzt als Windows-Programm. Am einfachsten: ORBIT_0.14.0_x64-setup.exe von der GitHub-Seite (Releases) starten und deinen bisherigen ORBIT-Ordner als Ziel wählen. Chats und Einstellungen bleiben. Ab dann kommen Updates in der App.
 Ohne Setup geht es weiter wie bisher: UPDATE-ORBIT.bat für ein bestehendes ORBIT, INSTALL-ORBIT.bat für ein neues.
 
 ORBIT – EIN-KLICK-INSTALLATION

@@ -46,8 +46,6 @@ def test_update_script_matches_version():
 
 
 def test_user_docs_name_the_same_version():
-    assert (REPO / f"ERSTE_SCHRITTE_{VERSION}.txt").exists()
-    assert len(list(REPO.glob("ERSTE_SCHRITTE_*.txt"))) == 1
     assert read("payload/README_ORBIT.txt").startswith(f"ORBIT {VERSION}")
     assert f"ORBIT_Selbstentwicklungs_Installer_{VERSION}" in read("README_INSTALLATION.txt")
 
