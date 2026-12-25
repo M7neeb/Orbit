@@ -163,6 +163,7 @@ def init_db() -> None:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         mem.init(con)
         chat_stream.init(con)
+        brain.init(con)
         plan.init(con)
         phone.init(con)
         push.init(con)
@@ -841,6 +842,10 @@ async def idle_scheduler() -> None:
             await scheduler_step()
         except Exception as exc:  # the scheduler must keep running
             log(f"Ruhezeit-Pruefung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        try:
+            await asyncio.to_thread(brain.record_if_new_day)
+        except Exception as exc:
+            log(f"Counting the brain failed: {type(exc).__name__}: {exc}")
         try:
             await models.rest_when_unused()
         except Exception as exc:
@@ -4730,7 +4735,8 @@ async def ollama_test():
     return result
 
 
-from . import chat_stream, models  # noqa: E402  (they use the functions above)
+from . import brain, chat_stream, models  # noqa: E402  (they use the functions above)
 
 app.include_router(models.router)
 app.include_router(chat_stream.router)
+app.include_router(brain.router)
