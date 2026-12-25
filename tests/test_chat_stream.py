@@ -1,0 +1,252 @@
+"""The live chat: progress and speed, stopping, closing the window, crashes, long chats, retry and edit."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from test_memory_api import server, wait
+
+
+@pytest.fixture(autouse=True)
+def clean(orbit):
+    orbit.fake({"reset": True, "loaded": []})
+    yield
+    orbit.fake({"reset": True, "loaded": []})
+
+
+@pytest.fixture
+def data(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    return folder
+
+
+class Watch:
+    """A window that watches an answer: reads line by line, and can be closed."""
+
+    def __init__(self, api, body=None, path="/api/chat/stream"):
+        data = json.dumps(body).encode() if body is not None else None
+        self.response = urllib.request.urlopen(urllib.request.Request(api.url + path, data, {"Content-Type": "application/json"}), timeout=60)
+
+    def until(self, kind):
+        got = []
+        for line in self.response:
+            got.append(json.loads(line))
+            if got[-1]["type"] == kind:
+                break
+        return got
+
+    def rest(self):
+        return [json.loads(line) for line in self.response]
+
+    def close(self):
+        self.response.close()
+
+
+def ask(api, message="Hello", chat="main", **more):
+    return Watch(api, {"message": message, "conversation_id": chat, **more}).rest()
+
+
+def history(api, chat="main"):
+    return api(f"/api/history?conversation_id={chat}")[1]
+
+
+def text(events):
+    return "".join(e["text"] for e in events if e["type"] == "text")
+
+
+def test_progress_text_speed_and_what_is_saved(orbit, data, llama):
+    llama.steer(reading=4)
+    with server(orbit, data) as api:
+        llama.use(api)
+        events = ask(api, "How are you?")
+        kinds = [e["type"] for e in events]
+        assert kinds[0] == "start" and kinds.index("loading") < kinds.index("reading") < kinds.index("text") and kinds[-1] == "end"
+        reading = [e for e in events if e["type"] == "reading"]
+        assert len(reading) == 5 and reading[-1]["done"] == reading[-1]["total"] > 0
+        assert text(events) == "Answer to: How are you?"
+        assert events[-1]["status"] == "done" and events[-1]["stats"]["write_per_s"] == 10.0 and events[-1]["stats"]["model"] == "Qwen4-35B"
+    with server(orbit, data) as api:
+        user, answer = history(api)["messages"]
+        assert (user["content"], answer["content"], answer["status"]) == ("How are you?", "Answer to: How are you?", "done")
+        assert answer["stats"]["write_per_s"] == 10.0 and answer["id"] == events[0]["answer_id"]
+
+
+def test_ollama_never_gets_an_invented_percent(orbit, data):
+    with server(orbit, data) as api:
+        reading = [e for e in ask(api) if e["type"] == "reading"]
+        assert reading == [{"type": "reading", "done": 0, "total": 0}]
+
+
+def test_closing_the_window_does_not_end_the_answer(orbit, data, llama):
+    llama.steer(pieces=["one ", "two ", "three ", "four"], pause=0.3)
+    with server(orbit, data) as api:
+        llama.use(api)
+        first = Watch(api, {"message": "Count"})
+        first.until("text")
+        first.close()
+        assert history(api)["running"] and api("/api/conversations")[1]["conversations"][0]["running"]
+        back = Watch(api, path="/api/chat/stream/main").rest()
+        assert back[0]["type"] == "start" and text(back) == "one two three four" and back[-1]["status"] == "done"
+        assert history(api)["messages"][-1]["content"] == "one two three four" and not history(api)["running"]
+        with pytest.raises(urllib.error.HTTPError):
+            Watch(api, path="/api/chat/stream/main")
+
+
+def test_stop_while_reading_and_while_writing(orbit, data, llama):
+    llama.steer(reading=40, pause=0.5)
+    with server(orbit, data) as api:
+        llama.use(api)
+        window = Watch(api, {"message": "Long question"})
+        window.until("reading")
+        started = time.monotonic()
+        assert api("/api/chat/stop", {"conversation_id": "main"})[1] == {"ok": True, "stopped": True}
+        assert time.monotonic() - started < 2
+        assert window.rest()[-1]["status"] == "stopped"
+
+        llama.steer(pieces=["kept ", "lost ", "lost"], pause=0.7, reading=1)
+        window = Watch(api, {"message": "Again"})
+        window.until("text")
+        with ThreadPoolExecutor(3) as many:  # an impatient finger
+            assert all(r[0] == 200 for r in many.map(lambda _: api("/api/chat/stop", {"conversation_id": "main"}), range(3)))
+        window.rest()
+        last = history(api)["messages"][-1]
+        assert last["status"] == "stopped" and last["content"].startswith("kept") and not last["content"].endswith("lost lost")
+
+        llama.steer()
+        assert ask(api, "Next")[-1]["status"] == "done"
+        assert api("/api/chat/stop", {"conversation_id": "main"})[1]["stopped"] is False
+
+
+def test_stopping_at_once(orbit, data, llama):
+    llama.steer(pause=0.3)
+    with server(orbit, data) as api:
+        llama.use(api)
+        for _ in range(3):
+            window = Watch(api, {"message": "Hi"})
+            assert api("/api/chat/stop", {"conversation_id": "main"})[0] == 200
+            assert window.rest()[-1]["type"] == "end"
+        assert not history(api)["running"]
+
+
+def test_a_crash_of_the_program_keeps_the_text_and_the_next_question_works(orbit, data, llama):
+    llama.steer(pieces=["Half ", "an ", "answer"], die_after=2)
+    with server(orbit, data) as api:
+        llama.use(api)
+        end = ask(api)[-1]
+        assert end["status"] == "failed" and end["error"]
+        last = history(api)["messages"][-1]
+        assert last["content"] == "Half an" and last["status"] == "failed" and last["error"] == end["error"]
+        llama.steer()
+        again = ask(api, retry_of=last["id"])
+        assert again[-1]["status"] == "done"
+        assert [m["content"] for m in history(api)["messages"]] == ["Hello", "Answer to: Hello"]
+
+
+def test_a_long_chat_drops_the_oldest_and_never_the_question(orbit, data, llama):
+    llama.steer(pieces=["ok"], context=60)
+    with server(orbit, data) as api:
+        llama.use(api)
+        base = len(ask(api, "a b c")) and sum(len(m["content"].split()) for m in llama.asked()[-1]["messages"])
+        llama.steer(pieces=["ok"], context=base + 40)
+        for n in range(6):
+            assert ask(api, f"question {n} " + "word " * 15)[-1]["status"] == "done"
+        sent = llama.asked()[-1]["messages"]
+        assert sent[-1]["content"].startswith("question 5") and not any("question 0" in m["content"] for m in sent)
+        assert sent[1]["role"] == "user"
+        end = ask(api, "word " * 200)[-1]
+        assert end["status"] == "failed" and "too long" in end["error"]
+
+
+def test_two_chats_answer_one_after_the_other(orbit, data, llama):
+    llama.steer(pieces=["a", "b"], pause=0.3)
+    with server(orbit, data) as api:
+        llama.use(api)
+        one = Watch(api, {"message": "One", "conversation_id": "one"})
+        one.until("reading")
+        with pytest.raises(urllib.error.HTTPError) as busy:
+            Watch(api, {"message": "Too early", "conversation_id": "one"})
+        assert busy.value.code == 409
+        two = Watch(api, {"message": "Two", "conversation_id": "two"})
+        assert two.until("waiting")[-1]["type"] == "waiting"
+        order, threads = [], []
+        for name, window in (("one", one), ("two", two)):
+            threads.append(threading.Thread(target=lambda n=name, w=window: (w.rest(), order.append(n))))
+            threads[-1].start()
+        [t.join() for t in threads]
+        assert order == ["one", "two"]
+
+
+def test_retry_replaces_only_a_better_answer(orbit, data, llama):
+    llama.steer(pieces=["first"])
+    with server(orbit, data) as api:
+        llama.use(api)
+        old = ask(api)[0]["answer_id"]
+        llama.steer(context=1)
+        failed = ask(api, retry_of=old)[-1]
+        assert failed["status"] == "failed" and failed["kept_old"]
+        assert [m["content"] for m in history(api)["messages"]] == ["Hello", "first"]
+        llama.steer(pieces=["second"])
+        assert ask(api, retry_of=old)[-1]["kept_old"] is False
+        assert [m["content"] for m in history(api)["messages"]] == ["Hello", "second"]
+        assert "first" not in json.dumps(llama.asked()[-1]["messages"])
+        with pytest.raises(urllib.error.HTTPError) as gone:
+            ask(api, retry_of=old)
+        assert gone.value.code == 409
+
+
+def test_edit_cuts_everything_after_the_message(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        ask(api, "one")
+        second = ask(api, "two")[0]["user_id"]
+        ask(api, "three")
+        ask(api, "two, but better", edit_of=second)
+        assert [m["content"] for m in history(api)["messages"]] == ["one", "Answer to: one", "two, but better", "Answer to: two, but better"]
+        with sqlite3.connect(data / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db") as con:
+            assert con.execute("SELECT COUNT(*) FROM messages_fts WHERE content LIKE '%three%'").fetchone()[0] == 0
+
+
+def test_orbit_closed_in_the_middle(orbit, data, llama):
+    llama.steer(pieces=["x"] * 50, pause=0.3)
+    with server(orbit, data) as api:
+        llama.use(api)
+        Watch(api, {"message": "Hello"}).until("text")
+        with sqlite3.connect(data / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db") as con:
+            assert con.execute("SELECT status,forgotten FROM messages WHERE role='assistant'").fetchone() == ("running", 1)
+    llama.steer()
+    with server(orbit, data) as api:
+        last = history(api)["messages"][-1]
+        assert last["status"] in ("failed", "stopped") and not history(api)["running"]
+        assert ask(api, retry_of=last["id"])[-1]["status"] == "done"
+
+
+def test_learning_waits_for_a_quiet_moment_and_survives_a_restart(orbit, data):
+    orbit.fake({"facts": ["Likes tea."]})
+    with server(orbit, data, memory_auto=True, learn_after_s=60) as api:
+        ask(api, "I like tea.")
+        assert api("/api/memory")[1]["memories"] == []
+    config = data / "settings.json"
+    config.write_text(json.dumps({**json.loads(config.read_text(encoding="utf-8")), "learn_after_s": 0.2}), encoding="utf-8")
+    with server(orbit, data) as api:
+        assert wait(lambda: api("/api/memory")[1]["memories"])[0]["text"] == "Likes tea."
+
+
+def test_rename_think_and_delete_while_answering(orbit, data, llama):
+    llama.steer(pieces=["x"] * 20, pause=0.2)
+    with server(orbit, data) as api:
+        llama.use(api)
+        api("/api/engine", {"think": True})
+        window = Watch(api, {"message": "Hello"})
+        window.until("text")
+        assert llama.asked()[-1]["chat_template_kwargs"] == {"enable_thinking": True}
+        assert api("/api/conversations/main", {"title": "  Tea   time "}, "PUT")[1]["title"] == "Tea time"
+        assert api("/api/conversations/nope", {"title": "x"}, "PUT")[0] == 404
+        assert api("/api/conversations/main", method="DELETE")[0] == 200
+        assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False}

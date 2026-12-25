@@ -162,6 +162,7 @@ def init_db() -> None:
             if column not in {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         mem.init(con)
+        chat_stream.init(con)
         plan.init(con)
         phone.init(con)
         push.init(con)
@@ -193,18 +194,19 @@ def init_db() -> None:
             pass
 
 
-def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None, *, forgotten: bool = False) -> None:
+def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None, *, forgotten: bool = False) -> int:
     with db() as con:
         exists = con.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         if not exists:
             title = re.sub(r"\s+", " ", content).strip()[:70] or "Neuer Chat"
             con.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", (conversation_id, title, now_iso(), now_iso()))
-        con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten) VALUES(?,?,?,?,?,?)", (conversation_id, role, content, model, now_iso(), int(forgotten)))
+        message_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten) VALUES(?,?,?,?,?,?)", (conversation_id, role, content, model, now_iso(), int(forgotten))).lastrowid
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now_iso(), conversation_id))
         try:
             con.execute("INSERT INTO messages_fts(conversation_id,role,content,created_at) VALUES(?,?,?,?)", (conversation_id, role, content, now_iso()))
         except sqlite3.OperationalError:
             pass
+    return message_id
 
 
 async def ollama_get(path: str) -> dict:
@@ -383,6 +385,7 @@ async def startup() -> None:
     spawn_background(calendar_loop())
     spawn_background(untis_loop())
     spawn_background(index_memory())
+    chat_stream.learn_soon()
 
 
 @app.on_event("shutdown")
@@ -1220,15 +1223,15 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
 async def history(conversation_id: str = "main", limit: int = 100):
     limit = max(1, min(int(limit), 500))
     with db() as con:
-        rows = con.execute("SELECT role,content,model,created_at FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
-    return {"messages": [dict(r) for r in reversed(rows)]}
+        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
+    return {"messages": [{**dict(r), "stats": json.loads(r["stats"]) if r["stats"] else None} for r in reversed(rows)], "running": conversation_id in chat_stream.RUNS}
 
 
 @app.get("/api/conversations")
 async def conversations():
     with db() as con:
         rows = con.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 100").fetchall()
-    return {"conversations": [dict(r) for r in rows]}
+    return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows]}
 
 
 def memory_public(row) -> dict:
@@ -1344,6 +1347,8 @@ async def memory_setup():
 
 @app.delete("/api/conversations/{conversation_id}")
 async def conversation_delete(conversation_id: str):
+    if conversation_id in chat_stream.RUNS:
+        await chat_stream.chat_stop(chat_stream.StopRequest(conversation_id=conversation_id))
     with db() as con:
         ids = [r["id"] for r in con.execute("SELECT id FROM messages WHERE conversation_id=?", (conversation_id,))]
         if not ids and not con.execute("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)).fetchone():
@@ -4725,6 +4730,7 @@ async def ollama_test():
     return result
 
 
-from . import models  # noqa: E402  (it uses the functions above)
+from . import chat_stream, models  # noqa: E402  (they use the functions above)
 
 app.include_router(models.router)
+app.include_router(chat_stream.router)

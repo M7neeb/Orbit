@@ -2,16 +2,13 @@
 from __future__ import annotations
 
 import json
-import stat
 import sys
 import urllib.request
-from pathlib import Path
 
 import pytest
 from test_memory_api import server, wait
 from test_phone_api import PHONE, ask, pair
 
-HERE = Path(__file__).parent
 SMALL = "testmodell:latest"
 
 
@@ -20,43 +17,6 @@ def clean(orbit):
     orbit.fake({"reset": True, "loaded": []})
     yield
     orbit.fake({"reset": True, "loaded": []})
-
-
-@pytest.fixture
-def llama(tmp_path, monkeypatch):
-    """A stand-in for llama-server, a folder with a model file, and a way to steer both."""
-    class Llama:
-        folder = tmp_path / "llama"
-
-        def steer(self, **state):
-            (self.folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
-
-        def asked(self):
-            path = self.folder / "asked"
-            return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
-
-        def use(self, api):
-            for change in ({"program": str(self.program)}, {"folder": str(self.folder / "models")}, {"connection": "llama", "model": str(self.model)}):
-                status, body = api("/api/engine", change)
-                assert status == 200, body
-            return body
-
-    it = Llama()
-    it.model = it.folder / "models" / "Qwen4-35B.gguf"
-    it.model.parent.mkdir(parents=True)
-    it.model.write_bytes(b"x" * 1000)
-    it.steer()
-    script = HERE / "fake_llama.py"
-    if sys.platform == "win32":
-        it.program = it.folder / "llama-server.cmd"
-        it.program.write_text(f'@"{sys.executable}" "{script}" %*\n')
-    else:
-        it.program = it.folder / "llama-server"
-        it.program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
-        it.program.chmod(it.program.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("ORBIT_FAKE_LLAMA", str(it.folder / "state.json"))
-    monkeypatch.setenv("ORBIT_SECRETS_FILE", str(tmp_path / "secrets.json"))
-    return it
 
 
 @pytest.fixture
