@@ -27,6 +27,10 @@ jobs:
   test:
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [screens, server]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +43,10 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Tests
-        run: python -m pytest tests payload/Anwendung/tests -q
+        shell: bash
+        run: |
+          if [ "${{ matrix.part }}" = screens ]; then python -m pytest tests/*_e2e.py -q
+          else python -m pytest tests payload/Anwendung/tests -q --ignore-glob='*_e2e.py'; fi
       - name: Show detected hardware
         run: python -m pytest tests/test_models.py -q -s -k detect
       - name: Build package
@@ -47,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: orbit-package-and-screenshots
+          name: orbit-package-and-screenshots-${{ matrix.part }}
           path: dist/
 
   desktop:
