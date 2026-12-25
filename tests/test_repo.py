@@ -82,7 +82,7 @@ def test_release_zip_contents(tmp_path):
         assert not any(r.startswith(("tests/", "tools/", "desktop/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
         update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
-        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md|js|webmanifest|png|woff2))'", update_script)
+        listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md|js|webmanifest|png|woff2|css|bin))'", update_script)
         assert len(listed_files) >= 10
         listed_set = {"payload/" + f.replace("\\", "/") for f in listed_files}
         # Every backend module and shipped test must be updated, or an updated install fails to start.

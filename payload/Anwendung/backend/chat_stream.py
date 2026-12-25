@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Optional
 
@@ -21,7 +22,7 @@ MAX_ANSWER_THINKING = 8192
 PING_S = 10
 # Learning from a chat uses the model too, so it waits for a quiet moment.
 LEARN_AFTER_S = 20
-COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"))
+COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("used", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"))
 SYSTEM = (
     "You are ORBIT, the personal assistant of the person you are talking to. You run on their own PC. "
     "Answer in the language they write in, clearly and to the point. Say so when you do not know something. "
@@ -51,6 +52,8 @@ class Run:
     text: str = ""
     thinking: str = ""
     stats: Optional[dict] = None
+    used: list[dict] = field(default_factory=list)
+    since: float = field(default_factory=time.monotonic)
     events: list[dict] = field(default_factory=list)
     changed: asyncio.Condition = field(default_factory=asyncio.Condition)
     over: bool = False
@@ -77,6 +80,8 @@ class Run:
                 fresh, over = self.events[seen:], self.over
             seen += len(fresh)
             for event in fresh or ([] if over else [{"type": "ping"}]):
+                if event["type"] == "start":
+                    event = {**event, "elapsed": round(time.monotonic() - self.since, 1)}
                 yield json.dumps(event, ensure_ascii=False) + "\n"
             if over and seen == len(self.events):
                 return
@@ -105,15 +110,31 @@ async def prepare(run: Run) -> tuple[str, list[dict]]:
         rows = con.execute("SELECT id,role,content FROM messages WHERE conversation_id=? AND forgotten=0 AND id<=? AND id IS NOT ? AND content!='' "
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, run.user_id, run.replaces)).fetchall()
         system = SYSTEM + "\n\n" + orbit.plan_context(con)
-    known = await orbit.recall(run.question, run.conversation_id)
+    used: list[str] = []
+    known = await orbit.recall(run.question, run.conversation_id, used)
+    if used:
+        run.used = named(used)
+        await run.say({"type": "used", "items": run.used})
     history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows) if r["id"] != run.user_id]
     return system + ("\n\n" + known if known else ""), [*history, {"role": "user", "content": run.question}]
+
+
+def named(ids: list[str]) -> list[dict]:
+    with orbit.db() as con:
+        found = []
+        for key in ids:
+            group, _, number = key.partition(":")
+            row = con.execute("SELECT text AS title FROM memories WHERE id=?" if group == "facts" else "SELECT title FROM conversations WHERE id=?", (number,)).fetchone()
+            if row:
+                found.append({"id": key, "title": row["title"]})
+    return found
 
 
 async def answer(run: Run) -> None:
     if orbit.idle_run_active():
         await orbit.pause_dev("paused_user_back", orbit.USER_BACK_SUMMARY)
     await rest_learning()
+    await run.say({"type": "searching"})
     system, history = await prepare(run)
     most = MAX_ANSWER_THINKING if run.think else MAX_ANSWER
     if orbit.MODEL_LOCK.locked():
@@ -185,8 +206,8 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
                 return False
             delete_messages(con, "id=?", (run.replaces,))
         learn = int(status == "done" and bool(orbit.settings.get("memory_auto", True)))
-        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, forgotten=0, learn=? WHERE id=?",
-                    (run.text.strip(), status, error, json.dumps(run.stats) if run.stats else None, run.thinking or None, learn, run.answer_id))
+        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, forgotten=0, learn=? WHERE id=?",
+                    (run.text.strip(), status, error, json.dumps(run.stats) if run.stats else None, run.thinking or None, json.dumps(run.used, ensure_ascii=False) if run.used else None, learn, run.answer_id))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (orbit.now_iso(), run.conversation_id))
         if run.text.strip():
             try:

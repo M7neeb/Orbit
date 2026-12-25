@@ -1,0 +1,240 @@
+import { api, ApiError, lines } from './api';
+
+export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
+export type Used = { id: string; title: string };
+export type Message = { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[] };
+export type Conversation = { id: string; title: string; updated_at: string; running: boolean };
+export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing';
+export type Live = { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean };
+
+type Event =
+  | { type: 'start'; user_id: number; answer_id: number; question: string; replaces: number | null; elapsed: number }
+  | { type: 'searching' | 'waiting' | 'loading' | 'ping' }
+  | { type: 'reading'; done: number; total: number }
+  | { type: 'thinking' | 'text'; text: string }
+  | { type: 'used'; items: Used[] }
+  | { type: 'stats' | 'done'; stats: Stats }
+  | { type: 'end'; status: string; error: string | null; kept_old: boolean };
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const says = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+class Chat {
+  id = $state(newId());
+  messages = $state<Message[]>([]);
+  conversations = $state<Conversation[]>([]);
+  live = $state<Live | null>(null);
+  /** Something went wrong that does not belong to one answer. */
+  problem = $state('');
+  loading = $state(false);
+  model = $state<string | null>(null);
+  think = $state(false);
+  draft = $state('');
+  /** The message that is being changed. */
+  editing = $state<number | null>(null);
+  /** Goes up whenever ORBIT may hold something new. */
+  changed = $state(0);
+  private watcher: AbortController | null = null;
+  private thinkChosen = false;
+
+  get title(): string { return this.conversations.find((c) => c.id === this.id)?.title ?? 'New chat'; }
+  get lastAnswer(): Message | undefined { return this.messages.findLast((m) => m.role === 'assistant'); }
+
+  async refresh(): Promise<void> {
+    try {
+      const found = await api<{ conversations: Conversation[]; model: string | null; think: boolean }>('/api/conversations');
+      this.conversations = found.conversations;
+      this.model = found.model;
+      if (!this.thinkChosen) this.think = found.think;
+    } catch (error) {
+      this.problem = says(error);
+    }
+  }
+
+  setThink(on: boolean): void {
+    this.think = on;
+    this.thinkChosen = true;
+  }
+
+  fresh(): void {
+    this.leave();
+    this.id = newId();
+    this.messages = [];
+  }
+
+  async open(id: string): Promise<void> {
+    this.leave();
+    this.id = id;
+    this.messages = [];
+    this.loading = true;
+    await this.sync(id);
+    if (this.id === id) this.loading = false;
+  }
+
+  /** Looks away; the answer goes on. */
+  private leave(): void {
+    this.watcher?.abort();
+    this.watcher = null;
+    this.live = null;
+    this.editing = null;
+    this.problem = '';
+  }
+
+  private async sync(id: string): Promise<void> {
+    try {
+      const { messages, running } = await api<{ messages: Message[]; running: boolean }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
+      if (this.id !== id) return;
+      this.messages = messages.filter((m) => m.status !== 'running');
+      if (running && !this.watcher) void this.watch(id, null);
+    } catch (error) {
+      if (this.id === id) this.problem = says(error);
+    }
+  }
+
+  async send(): Promise<void> {
+    const text = this.draft.trim();
+    if (!text || this.live) return;
+    const edit = this.editing, before = this.messages;
+    if (edit !== null) this.messages = before.slice(0, before.findIndex((m) => m.id === edit));
+    this.messages = [...this.messages, { id: 0, role: 'user', content: text }];
+    this.draft = '';
+    this.editing = null;
+    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }) });
+    if (refused === null) return;
+    // Nothing was sent: what was typed must not be lost.
+    this.messages = before;
+    if (!this.draft) [this.draft, this.editing] = [text, edit];
+  }
+
+  async retry(id: number): Promise<void> {
+    if (this.live) return;
+    const before = this.messages;
+    this.messages = before.filter((m) => m.id !== id);
+    if ((await this.watch(this.id, { think: this.think, retry_of: id })) !== null) this.messages = before;
+  }
+
+  edit(message: Message): void {
+    if (this.live) return;
+    this.editing = message.id;
+    this.draft = message.content;
+  }
+
+  cancelEdit(): void {
+    this.editing = null;
+    this.draft = '';
+  }
+
+  async stop(): Promise<void> {
+    if (!this.live) return;
+    this.live.stopping = true;
+    try {
+      await api('/api/chat/stop', { conversation_id: this.id });
+    } catch (error) {
+      this.problem = says(error);
+      if (this.live) this.live.stopping = false;
+    }
+  }
+
+  async rename(id: string, title: string): Promise<void> {
+    try {
+      await api(`/api/conversations/${encodeURIComponent(id)}`, { title }, 'PUT');
+    } catch (error) {
+      this.problem = says(error);
+    }
+    await this.refresh();
+  }
+
+  async remove(id: string): Promise<void> {
+    try {
+      await api(`/api/conversations/${encodeURIComponent(id)}`, undefined, 'DELETE');
+      if (id === this.id) this.fresh();
+      this.changed++;
+    } catch (error) {
+      this.problem = says(error);
+    }
+    await this.refresh();
+  }
+
+  /** Follows one answer to its end, also over a broken connection. Returns why ORBIT refused, or null. */
+  private async watch(id: string, ask: object | null): Promise<string | null> {
+    const control = new AbortController();
+    this.watcher = control;
+    this.problem = '';
+    this.live = { phase: 'start', done: 0, total: 0, text: '', thinking: '', stats: null, used: [], since: performance.now(), lost: false, stopping: false };
+    let begun = ask === null, pause = 500;
+    for (;;) {
+      try {
+        const source = begun ? lines<Event>(`/api/chat/stream/${encodeURIComponent(id)}`, undefined, control.signal)
+          : lines<Event>('/api/chat/stream', { conversation_id: id, ...ask }, control.signal);
+        for await (const event of source) {
+          if (control.signal.aborted) return null;
+          begun = true;
+          pause = 500;
+          if (event.type === 'end') return await this.finish(id, control, event);
+          this.take(event);
+        }
+      } catch (error) {
+        if (control.signal.aborted) return null;
+        const status = error instanceof ApiError ? error.status : 0;
+        if (!begun && status) {
+          this.live = null;
+          this.watcher = null;
+          return (this.problem = says(error));
+        }
+        if (begun && status === 404) return await this.finish(id, control, null);
+        if (!begun) {
+          // No connection. It may still have arrived, so look before giving the text back.
+          const text = (ask as { message?: string }).message;
+          const arrived = await api<{ running: boolean; messages: Message[] }>(`/api/history?limit=2&conversation_id=${encodeURIComponent(id)}`)
+            .then((h) => h.running || (text !== undefined && h.messages.at(-2)?.content === text && h.messages.at(-1)?.role === 'assistant'), () => false);
+          if (control.signal.aborted) return null;
+          if (!arrived) {
+            this.live = null;
+            this.watcher = null;
+            return (this.problem = says(error));
+          }
+          begun = true;
+        }
+      }
+      if (this.live) this.live.lost = true;
+      await wait(pause);
+      if (control.signal.aborted) return null;
+      pause = Math.min(8000, pause * 2);
+    }
+  }
+
+  private take(event: Exclude<Event, { type: 'end' }>): void {
+    const live = this.live;
+    if (!live) return;
+    live.lost = false;
+    switch (event.type) {
+      case 'start': {
+        Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], stats: null, done: 0, total: 0, since: performance.now() - event.elapsed * 1000 });
+        const rest = this.messages.filter((m) => m.id !== event.replaces && m.id !== 0 && m.id < event.user_id);
+        this.messages = [...rest, { id: event.user_id, role: 'user', content: event.question }];
+        void this.refresh();
+        break;
+      }
+      case 'searching': case 'waiting': case 'loading': live.phase = event.type; break;
+      case 'reading': Object.assign(live, { phase: 'reading', done: event.done, total: event.total }); break;
+      case 'thinking': live.phase = 'thinking'; live.thinking += event.text; break;
+      case 'text': live.phase = 'writing'; live.text += event.text; break;
+      case 'used': live.used = event.items; break;
+      case 'stats': case 'done': live.stats = event.stats; break;
+    }
+  }
+
+  private async finish(id: string, control: AbortController, end: Extract<Event, { type: 'end' }> | null): Promise<null> {
+    this.watcher = null;
+    await this.sync(id);
+    if (control.signal.aborted || this.id !== id) return null;
+    this.live = null;
+    if (end?.kept_old && end.status === 'failed') this.problem = `The old answer stays. ${end.error ?? ''}`.trim();
+    this.changed++;
+    await this.refresh();
+    return null;
+  }
+}
+
+export const chat = new Chat();

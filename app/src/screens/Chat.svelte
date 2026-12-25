@@ -1,0 +1,125 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { chat, type Conversation } from '../lib/chat.svelte';
+  import { view } from '../lib/view.svelte';
+  import Composer from '../parts/Composer.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Turn from '../parts/Turn.svelte';
+
+  let list = $state(false);
+  let renaming = $state<string | null>(null);
+  let name = $state('');
+  let deleting = $state<string | null>(null);
+  let thread = $state<HTMLElement>();
+  let stick = $state(true);
+
+  $effect(() => {
+    chat.messages; chat.live?.text; chat.live?.thinking;
+    if (stick && thread) void tick().then(() => { if (thread) thread.scrollTop = thread.scrollHeight; });
+  });
+  $effect(() => { chat.id; stick = true; });
+
+  const bottom = () => { if (thread) stick = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 60; };
+  function toEnd() {
+    stick = true;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }
+  async function open(c: Conversation) {
+    list = false;
+    if (c.id === chat.id) return;
+    view.go('chat', c.id);
+    await chat.open(c.id);
+  }
+  function fresh() {
+    list = false;
+    chat.fresh();
+    view.go('chat', null);
+  }
+  function rename(c: Conversation) {
+    renaming = c.id;
+    name = c.title;
+    deleting = null;
+  }
+  async function saved(e: SubmitEvent, c: Conversation) {
+    e.preventDefault();
+    renaming = null;
+    if (name.trim() && name.trim() !== c.title) await chat.rename(c.id, name);
+  }
+  const when = (iso: string) => {
+    const d = new Date(iso), today = new Date();
+    return d.toDateString() === today.toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  };
+  const focus = (input: HTMLInputElement) => untrack(() => { input.focus(); input.select(); });
+</script>
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (renaming) renaming = null; else list = false; } }} />
+
+<section class="chat" aria-label="Chat">
+  <header>
+    <button class="tool" aria-expanded={list} onclick={() => { list = !list; deleting = renaming = null; }}><Icon name={list ? 'close' : 'list'} />Chats</button>
+    <h1 title={chat.title}>{chat.title}</h1>
+    <button class="tool" onclick={fresh}><Icon name="plus" />New</button>
+  </header>
+
+  {#if list}
+    <div class="list">
+      {#if chat.conversations.length}
+        <ul>{#each chat.conversations as c (c.id)}
+          <li class={{ now: c.id === chat.id }}>
+            {#if renaming === c.id}
+              <form onsubmit={(e) => saved(e, c)}><input bind:value={name} {@attach focus} maxlength="120" aria-label="Name of the chat"><button class="link">Save</button></form>
+            {:else if deleting === c.id}
+              <span class="sure">Delete this chat for good?</span>
+              <button class="link bad" onclick={() => { deleting = null; void chat.remove(c.id); }}>Delete</button><button class="link" onclick={() => { deleting = null; }}>Keep</button>
+            {:else}
+              <button class="name" onclick={() => open(c)} aria-current={c.id === chat.id}>{c.title}</button>
+              <small>{c.running ? 'answering' : when(c.updated_at)}</small>
+              <button class="link" aria-label={`Rename ${c.title}`} onclick={() => rename(c)}>Rename</button><button class="link" aria-label={`Delete ${c.title}`} onclick={() => { deleting = c.id; }}>Delete</button>
+            {/if}
+          </li>
+        {/each}</ul>
+      {:else}<p class="quiet">No chats yet.</p>{/if}
+    </div>
+  {:else}
+    <div class="thread" bind:this={thread} onscroll={bottom}>
+      {#each chat.messages as m, i (m.id || 'new')}<Turn message={m} last={i === chat.messages.length - 1} />{/each}
+      {#if chat.live}<Turn live={chat.live} />{/if}
+      {#if !chat.messages.length && !chat.live}
+        <p class="quiet">{chat.loading ? 'Loading' : chat.model ? `You are talking to ${chat.model}, on your own PC.` : 'No model is chosen yet. Pick one in the settings first.'}</p>
+      {/if}
+    </div>
+    {#if !stick}<button class="end" onclick={toEnd}><Icon name="down" />Newest</button>{/if}
+  {/if}
+  <Composer onsend={() => { list = false; stick = true; }} />
+</section>
+
+<style>
+  .chat { position: fixed; z-index: 2; right: 0; top: 0; bottom: 0; width: clamp(420px, 54vw, 780px); padding: calc(20px + var(--safe-top)) 32px 26px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .86) 40px); }
+  .chat > :global(.composer) { grid-row: 3; }
+  header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+  h1 { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .tool { display: flex; align-items: center; gap: 9px; height: 44px; color: var(--mute); font-weight: 500; }
+  .tool:hover, .tool[aria-expanded='true'] { color: var(--ink); }
+  .thread, .list { grid-row: 2; overflow-y: auto; overscroll-behavior: contain; }
+  .thread { display: flex; flex-direction: column; gap: 26px; padding: 8px 12px 8px 0; }
+  .thread > :global(.answer + .mine) { margin-top: 14px; }
+  .thread > .quiet { margin: auto 0; }
+  .end { position: absolute; right: 44px; bottom: 112px; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 14px; background: #000; border: 1px solid var(--edge); font-size: 14px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 16px; min-height: 50px; border-bottom: 1px solid var(--line); }
+  li .name, .sure { flex: 1; text-align: left; min-height: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+  .sure { line-height: 48px; }
+  li .name:hover, .now .name { color: var(--ink); }
+  .now .name { font-weight: 600; }
+  li small { color: var(--mute); font-size: 14px; }
+  li .link { font-size: 14px; min-height: 44px; }
+  li form { flex: 1; display: flex; gap: 16px; }
+  li input { flex: 1; height: 40px; font-size: 16px; border-bottom: 1px solid #fff; outline: 0; }
+  .link.bad { color: var(--bad); }
+  @media (max-width: 760px) {
+    .chat { left: 0; width: auto; padding: calc(4px + var(--safe-top)) 16px 0; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); background: rgba(0, 0, 0, .84); gap: 8px; }
+    :global(.typing) .chat { bottom: calc(var(--keys) + 10px); }
+    .thread { padding-right: 0; }
+    .end { right: 16px; bottom: 74px; }
+  }
+</style>

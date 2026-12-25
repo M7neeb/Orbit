@@ -1,0 +1,43 @@
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+export const OFFLINE = 'ORBIT does not answer. Is the PC on and ORBIT running?';
+
+async function send(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: method ?? (body === undefined ? 'GET' : 'POST'), signal, credentials: 'same-origin', cache: 'no-store',
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError(OFFLINE, 0);
+  }
+  if (response.ok) return response;
+  if (response.status === 401) throw new ApiError('This phone is not connected to ORBIT yet.', 401);
+  const detail = await response.json().then((b) => b?.detail, () => null);
+  throw new ApiError(typeof detail === 'string' ? detail : `ORBIT could not do that (error ${response.status}).`, response.status);
+}
+
+export const api = async <T>(path: string, body?: unknown, method?: string): Promise<T> => (await send(path, body, method)).json();
+
+/** Reads one JSON object per line. The server sends something at least every ten seconds, so silence means the line is dead. */
+export async function* lines<T>(path: string, body: unknown, signal: AbortSignal, silence = 30_000): AsyncGenerator<T> {
+  const response = await send(path, body, undefined, signal);
+  const reader = response.body!.getReader(), decoder = new TextDecoder();
+  let rest = '';
+  try {
+    for (;;) {
+      let timer = 0;
+      const quiet = new Promise<never>((_, fail) => { timer = window.setTimeout(() => fail(new ApiError(OFFLINE, 0)), silence); });
+      const { done, value } = await Promise.race([reader.read(), quiet]).finally(() => clearTimeout(timer));
+      if (done) return;
+      const parts = (rest + decoder.decode(value, { stream: true })).split('\n');
+      rest = parts.pop()!;
+      for (const part of parts) if (part) yield JSON.parse(part) as T;
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}

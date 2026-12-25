@@ -1,0 +1,78 @@
+<script lang="ts">
+  import { brain } from '../lib/brain/brain.svelte';
+  import { lookOf } from '../lib/brain/scene';
+  import { chat, type Live, type Message, type Used } from '../lib/chat.svelte';
+  import Text from './Text.svelte';
+  let { message = null, live = null, last = false, large = false }: { message?: Message | null; live?: Live | null; last?: boolean; large?: boolean } = $props();
+  let copied = $state('');
+
+  const text = $derived(live ? live.text : message?.content ?? '');
+  const thinking = $derived(live ? live.thinking : message?.thinking ?? '');
+  const used = $derived<Used[]>(live ? live.used : message?.used ?? []);
+  const facts = $derived.by(() => {
+    const s = message?.stats;
+    if (!s) return '';
+    return [s.write_per_s && `${s.write_per_s.toFixed(1)} tokens/s`, s.output_tokens && `${s.output_tokens.toLocaleString('en-GB')} tokens`, `${Math.round(s.seconds)} s`, s.model].filter(Boolean).join(', ');
+  });
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = 'Copied';
+    } catch { copied = 'Copying is blocked'; }
+    setTimeout(() => { copied = ''; }, 1500);
+  }
+</script>
+
+{#if message?.role === 'user'}
+  <article class={["mine", { large }]}>
+    <h2 class="sr">You</h2>
+    <p>{message.content}</p>
+    {#if !chat.live && message.id > 0}<button class="link" onclick={() => chat.edit(message)}>Edit</button>{/if}
+  </article>
+{:else}
+  <article class="answer">
+    <h2 class="sr">ORBIT</h2>
+    {#if thinking}
+      <details><summary>Thoughts</summary><Text text={thinking} live={live !== null} /></details>
+    {/if}
+    {#if text}<Text {text} live={live !== null} />{/if}
+    {#if message?.status === 'stopped'}<p class="quiet">You stopped this answer.</p>{/if}
+    {#if message?.status === 'failed'}<p class="bad">{message.error ?? 'This answer failed.'}</p>{/if}
+    {#if message?.stats?.cut_off}<p class="quiet">The answer reached its length limit. Ask ORBIT to continue.</p>{/if}
+    {#if used.length}
+      <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} from memory</summary>
+        <ul>{#each used as u (u.id)}
+          <li><button style:--c={lookOf(u.id.split(':')[0]).css} onclick={() => { brain.picked = u.id; brain.scene?.pick(u.id); }}><i></i>{u.title}</button></li>
+        {/each}</ul>
+      </details>
+    {/if}
+    {#if message}
+      <div class="row">
+        {#if text}<button class="link" onclick={copy}>{copied || 'Copy'}</button>{/if}
+        {#if last && !chat.live}<button class="link" onclick={() => chat.retry(message.id)}>Try again</button>{/if}
+        {#if facts}<small>{facts}</small>{/if}
+      </div>
+    {/if}
+  </article>
+{/if}
+
+<style>
+  .mine { display: flex; align-items: baseline; gap: 14px; }
+  .mine p { font-size: 18px; line-height: 1.4; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; }
+  .mine.large p { font-size: 22px; font-weight: 500; line-height: 1.3; max-height: 8em; overflow: auto; }
+  .mine button { flex: none; font-size: 14px; opacity: 0; transition: opacity .15s; }
+  .mine:hover button, .mine button:focus-visible { opacity: 1; }
+  .answer { display: grid; gap: 12px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; font-size: 14px; }
+  small { color: var(--mute); font-size: 14px; }
+  details { font-size: 14px; color: var(--mute); }
+  summary { cursor: pointer; min-height: 28px; width: fit-content; }
+  summary:hover { color: var(--ink); }
+  details :global(.text) { font-size: 14px; color: var(--soft); padding: 6px 0 4px; }
+  ul { list-style: none; margin: 0; padding: 4px 0 0; }
+  li button { display: flex; gap: 10px; align-items: baseline; text-align: left; min-height: 32px; color: var(--soft); }
+  li button:hover { color: var(--ink); }
+  li i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  @media (pointer: coarse) { .mine button { opacity: 1; } .link { min-height: 44px; } li button { min-height: 44px; align-items: center; } summary { min-height: 40px; align-content: center; } }
+</style>

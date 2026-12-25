@@ -436,7 +436,7 @@ async def home():
 
 # Phones -------------------------------------------------------------------------------------------
 # What a phone may load before it is paired: the page itself and what the pairing screen needs.
-OPEN_PATHS = {"/", "/manifest.webmanifest", "/sw.js", "/api/phone/me", "/api/phone/pair"}
+OPEN_PATHS = {"/", "/next", "/manifest.webmanifest", "/sw.js", "/api/phone/me", "/api/phone/pair"}
 
 
 @app.middleware("http")
@@ -531,6 +531,12 @@ async def phone_active(body: PhoneActive, request: Request):
     if request.state.device is not None:
         PHONE_FRONT[request.state.device["id"]] = (body.visible, time.monotonic())
     return {"ok": True}
+
+
+@app.get("/next")
+async def next_page():
+    """The new screens, until every one of them is ready to replace the page above."""
+    return FileResponse(FRONTEND / "next" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/manifest.webmanifest")
@@ -935,8 +941,8 @@ def scored_messages(con, query: str, vector: Optional[list[float]], *, exclude: 
     return [(mem.word_score(query, r["content"]), r) for r in rows]
 
 
-async def recall(message: str, conversation_id: str) -> str:
-    """What ORBIT knows that fits this message, as text for the system prompt."""
+async def recall(message: str, conversation_id: str, used: Optional[list[str]] = None) -> str:
+    """What ORBIT knows that fits this message, as text for the system prompt. used collects which facts and chats it took."""
     vector = await embed_one(message)
     with db() as con:
         facts = scored_memories(con, message, vector)
@@ -946,6 +952,8 @@ async def recall(message: str, conversation_id: str) -> str:
         if vector is not None:
             old = sorted((m for m in scored_messages(con, message, vector, exclude=conversation_id) if m[0] >= mem.MESSAGE_MATCH),
                          key=lambda m: m[0], reverse=True)[:3]
+    if used is not None:
+        used += dict.fromkeys([f"facts:{r['id']}" for _, r in facts] + [f"chats:{r['conversation_id']}" for _, r in old])
     parts = []
     if facts:
         parts.append("Was du über den Nutzer weißt (aus früheren Gesprächen, nutze es nur, wenn es passt):\n"
@@ -1228,15 +1236,15 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
 async def history(conversation_id: str = "main", limit: int = 100):
     limit = max(1, min(int(limit), 500))
     with db() as con:
-        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
-    return {"messages": [{**dict(r), "stats": json.loads(r["stats"]) if r["stats"] else None} for r in reversed(rows)], "running": conversation_id in chat_stream.RUNS}
+        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
+    return {"messages": [{**dict(r), "stats": json.loads(r["stats"]) if r["stats"] else None, "used": json.loads(r["used"]) if r["used"] else []} for r in reversed(rows)], "running": conversation_id in chat_stream.RUNS}
 
 
 @app.get("/api/conversations")
 async def conversations():
     with db() as con:
         rows = con.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 100").fetchall()
-    return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows]}
+    return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows], "model": models.name_of_choice(), "think": bool(settings.get("think"))}
 
 
 def memory_public(row) -> dict:
