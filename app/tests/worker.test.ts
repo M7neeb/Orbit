@@ -6,14 +6,16 @@ const code = readFileSync(new URL('../../payload/Anwendung/frontend/sw.js', impo
 const at = (path: string) => new URL(path, 'https://orbit.test').href;
 const mark = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 10);
 
-let shelf: Map<string, string>, server: { page: string; script: string; styles: string; status: number }, slow: number[], keep: () => Promise<void>;
+let shelf: Map<string, string>, server: { page: string; script: string; styles: string; status: number }, slow: number[], keep: () => Promise<void>, on: Record<string, (e: object) => void>;
 const page = (v: string) => `<script src="/static/next/app.js?v=${mark('script ' + v)}"></script><link href="/static/next/index.css?v=${mark('styles ' + v)}">`;
 const release = (v: string) => { server = { page: page(v), script: 'script ' + v, styles: 'styles ' + v, status: 200 }; };
 
 beforeEach(() => {
   shelf = new Map([[at('/manifest.webmanifest'), '{}']]);
   slow = [];
+  on = {};
   const cache = {
+    addAll: async () => {},
     match: async (path: string) => (shelf.has(at(path)) ? new Response(shelf.get(at(path))) : undefined),
     put: async (path: string, r: Response) => void shelf.set(at(path), await r.text()),
     keys: async () => [...shelf.keys()].map((url) => ({ url })),
@@ -24,7 +26,7 @@ beforeEach(() => {
     await new Promise((done) => setTimeout(done, slow.shift() ?? 0));
     return new Response(path === '/' ? html : path.includes('app.js') ? server.script : styles, { status: path === '/' ? status : 200 });
   };
-  keep = new Function('caches', 'fetch', 'crypto', 'self', code + '\nreturn keep;')({ open: async () => cache }, fetch, webcrypto, { addEventListener() {} });
+  keep = new Function('caches', 'fetch', 'crypto', 'self', code + '\nreturn keep;')({ open: async () => cache }, fetch, webcrypto, { addEventListener: (name: string, does: (e: object) => void) => { on[name] = does; }, skipWaiting() {} });
 });
 
 const whole = (v: string) => {
@@ -59,4 +61,14 @@ it.each([
   await expect(keep()).rejects.toThrow();
   whole('1');
   release('2'); await keep(); whole('2');
+});
+
+it('installs even if the first try fails', async () => {
+  release('1');
+  server.status = 500;
+  setTimeout(() => release('1'), 200);
+  let done: Promise<void> | undefined;
+  on.install({ waitUntil: (work: Promise<void>) => { done = work; } });
+  await done;
+  whole('1');
 });
