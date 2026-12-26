@@ -252,6 +252,16 @@ class BrainsTest(unittest.TestCase):
         self.scan()
         self.assertEqual(self.titles("walrus"), ["a"])
 
+    def test_says_that_it_reads_while_the_folder_is_still_listed(self):
+        self.note("a.md", "walrus")
+        seen, listed = [], brains.files_of
+        with mock.patch.object(brains, "files_of", side_effect=lambda *a: (seen.append(dict(brains.BUSY)), listed(*a))[1]):
+            self.scan()
+        self.assertEqual((seen, brains.BUSY), ([{1: {"done": 0, "total": 0}}], {}))
+        with mock.patch.object(brains, "files_of", side_effect=OSError), self.assertRaises(OSError):
+            self.scan()
+        self.assertEqual(brains.BUSY, {}, "after an error nothing is being read")
+
     def test_index_is_not_the_database(self):
         self.note("a.md", "walrus")
         self.scan()

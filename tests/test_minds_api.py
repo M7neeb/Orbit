@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 
 from talk import say
 from test_app_e2e import open_page, playwright, scene, size  # noqa: F401
@@ -16,6 +17,14 @@ def make(api, name):
     status, found = api("/api/minds", {"name": name})
     assert status == 200, found
     return found["minds"][-1]["id"]
+
+
+def settled(api):
+    """Adding a folder answers after 3 seconds. On a busy PC the files are still being read then."""
+    end = time.monotonic() + 60
+    while any(b["reading"] or not b["files"] for b in api("/api/brains")[1]["brains"]):
+        assert time.monotonic() < end, "the folders were never read"
+        time.sleep(0.2)
 
 
 def database(data):  # noqa: F811
@@ -54,6 +63,7 @@ def test_a_brain_holds_repos_and_notes(orbit, data, vault, repo, tmp_path):  # n
         assert picture(api)[1][f"m{work}"]["totals"]["notes"] == 0, "an empty brain is drawn too"
         for folder in (repo, other, vault):
             assert api("/api/brains", {"path": str(folder), "mind": work})[0] == 200
+        settled(api)
         found, bodies = picture(api)
         assert list(bodies) == ["own", f"m{work}"] and bodies[f"m{work}"]["totals"]["notes"] == 12
         names = [g["name"] for g in found["groups"] if g["body"] == f"m{work}" and g["count"]]

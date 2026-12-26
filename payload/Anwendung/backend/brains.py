@@ -239,8 +239,11 @@ def scan(brain: dict) -> None:
         if not folder.is_dir():
             # The drive may only be unplugged, so what is known stays.
             return
-        con = index()
+        # Listing a large folder takes a while too, and the screen only looks again while something is being read.
+        BUSY[number] = {"done": 0, "total": 0}
+        con = None
         try:
+            con = index()
             known = {r["path"]: (r["mtime"], r["size"]) for r in con.execute("SELECT path,mtime,size FROM files WHERE brain=?", (number,))}
             there = dict(files_of(folder, brain["kind"]))
             for path in known.keys() - there.keys():
@@ -278,7 +281,8 @@ def scan(brain: dict) -> None:
             con.commit()
             LOOKED[number] = time.monotonic()
         finally:
-            con.close()
+            if con:
+                con.close()
             BUSY.pop(number, None)
 
 

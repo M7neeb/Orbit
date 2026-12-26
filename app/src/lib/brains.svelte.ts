@@ -32,7 +32,7 @@ class Brains extends Setting<Known> {
 }
 export const brains = new Brains();
 export const KINDS: Record<Kind, string> = { vault: 'Obsidian vault', folder: 'Folder with notes', repo: 'Repo' };
-export const count = (b: Folder) => (b.reading ? `reading ${b.reading.done} of ${b.reading.total} files` : `${b.files.toLocaleString('en-GB')} ${b.files === 1 ? 'file' : 'files'}`);
+export const count = (b: Folder) => (b.reading ? (!b.reading.total ? 'reading' : `reading ${b.reading.done} of ${b.reading.total} files`) : `${b.files.toLocaleString('en-GB')} ${b.files === 1 ? 'file' : 'files'}`);
 
 /** "your memory, Mind and game" */
 export function named(sees: Sees, all: Folder[], minds: Mind[]): string {
