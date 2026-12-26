@@ -1,7 +1,7 @@
 <script lang="ts">
   import { brain } from '../lib/brain/brain.svelte';
   import { colorOf } from '../lib/brain/looks';
-  import type { ShapeName } from '../lib/brain/shapes';
+  import { SHAPES } from '../lib/brain/shapes';
   import { brains } from '../lib/brains.svelte';
   import { chat } from '../lib/chat.svelte';
   import { placeOf, view } from '../lib/view.svelte';
@@ -15,7 +15,7 @@
   import Turn from '../parts/Turn.svelte';
   let { answer = $bindable(false) }: { answer: boolean } = $props();
 
-  const shapes: [ShapeName, string][] = [['brain', 'Brain'], ['planet', 'Planet'], ['galaxy', 'Galaxy'], ['hole', 'Black hole']];
+  let choosing = $state(false);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const n = (x: number, one: string, many = one + 's') => `${x.toLocaleString('en-GB')} ${x === 1 ? one : many}`;
   const day = (iso: string, options: Intl.DateTimeFormatOptions) => new Date(iso + 'T12:00').toLocaleDateString('en-GB', options);
@@ -65,8 +65,11 @@
   <button class="link" aria-pressed={brain.making} onclick={() => { answer = false; brain.go(null); brain.making = true; }}><Icon name="plus" />New brain</button>
 </nav>
 {#if body}
-  <div class="shapes" role="group" aria-label="Shape">
-    {#each shapes as [id, name] (id)}<button class="link" aria-pressed={body.shape === id} onclick={() => brain.look(body.id, { shape: id })}>{name}</button>{/each}
+  <div class="shapes" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) choosing = false; }} onkeydown={(e) => { if (e.key === 'Escape' && choosing) { e.stopPropagation(); choosing = false; } }} role="presentation">
+    <button class="link now" aria-label={`Shape: ${SHAPES.find(([id]) => id === body.shape)?.[1]}`} aria-expanded={choosing} onclick={() => { choosing = !choosing; }}>{SHAPES.find(([id]) => id === body.shape)?.[1]}<Icon name="down" /></button>
+    {#if choosing}<div class="list" role="group" aria-label="Shape">
+      {#each SHAPES as [id, name] (id)}<button class="link" aria-pressed={body.shape === id} onclick={() => { void brain.look(body.id, { shape: id }); }}>{name}</button>{/each}
+    </div>{/if}
   </div>
 {/if}
 {#if brain.away && !brain.making}<button class="link whole" onclick={() => { brain.picked = null; brain.scene?.reset(); }}>Show all of it</button>{/if}
@@ -121,7 +124,11 @@
 
 <style>
   .shapes, .brains, .whole, .panel, .time, .ask, .empty, .trouble { position: fixed; z-index: 2; }
-  .shapes { right: 28px; top: calc(20px + var(--safe-top)); display: flex; gap: 4px; }
+  .shapes { right: 28px; top: calc(20px + var(--safe-top)); z-index: 4; }
+  .shapes .now { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--ink); }
+  .shapes .now :global(svg) { width: 14px; height: 14px; }
+  .shapes .list { position: absolute; right: 0; top: 100%; display: grid; min-width: 172px; padding: 6px 0; background: #000; border: 1px solid var(--edge); }
+  .shapes .list button { text-align: left; }
   .shapes button, .brains button { height: 40px; padding: 0 12px; flex: none; }
   .brains { left: 252px; right: 420px; top: calc(20px + var(--safe-top)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
   .brains button { display: flex; align-items: center; gap: 8px; }
@@ -171,8 +178,8 @@
     .brains button { height: 44px; padding: 0 10px; font-size: 14px; }
     .whole { left: auto; right: 16px; top: calc(94px + var(--safe-top)); min-height: 44px; font-size: 14px; }
     .panel.brain-open { width: auto; }
-    .shapes { right: 6px; top: calc(8px + var(--safe-top)); gap: 0; }
-    .shapes button { padding: 0 8px; font-size: 14px; height: 44px; }
+    .shapes { right: 6px; top: calc(4px + var(--safe-top)); }
+    .shapes button { height: 44px; }
     .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 84px + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
     .panel:has(~ .ask :global(.line)) { bottom: calc(var(--bar) + var(--safe-bottom) + 132px + var(--keys)); }
     .panel:has(~ .ask :global(.meter)) { bottom: calc(var(--bar) + var(--safe-bottom) + 140px + var(--keys)); }
@@ -184,5 +191,4 @@
     .time p { display: none; }
     .empty { top: 30vh; transform: translate(-50%, -50%); }
   }
-  @media (max-width: 380px) { .shapes { right: 4px; } .shapes button { padding: 0 6px; font-size: 13px; } }
 </style>

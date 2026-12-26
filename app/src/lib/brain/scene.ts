@@ -2,9 +2,13 @@
 import { folds, localDay, size, Timeline, volume, type BrainData, type Moment } from './growth';
 import { Layout, type Dot } from './layout';
 import { colorOf, regionLooks, type Look } from './looks';
-import { FRAGMENT, MAX_BODIES, MAX_GROUPS, SPARK_FRAGMENT, SPARK_VERTEX, VERTEX } from './shader';
-import type { ShapeName } from './shapes';
+import { Matter, MATTER_FRAGMENT, MATTER_VERTEX, type Seen } from './atoms';
+import { Glow } from './glow';
+import { FRAGMENT, MAX_BODIES, MAX_GROUPS, SPARK_FRAGMENT, SPARK_VERTEX, VERTEX, WIRE_FRAGMENT, WIRE_VERTEX } from './shader';
+import { BALL, type ShapeName } from './shapes';
 import { among, arrange, placeAt, REACH, type Space } from './space';
+import { COVER, surface, SURFACE_VERTEX, type SurfaceName } from './surface';
+import { outline, patches, upright } from './world';
 
 export type Report = { age: number; day: string; playing: boolean; now: Moment };
 export type Frame = {
@@ -23,7 +27,16 @@ export type Options = { onReport: (r: Report) => void; onPick: (id: string | nul
 
 const MIST = 7, FOCAL = 2, TAU = Math.PI * 2;
 const FONT = '"Geist Variable", "Segoe UI", system-ui, sans-serif';
-const TURN: Record<ShapeName, [number, number]> = { brain: [-0.2, 0.1], planet: [0, 0.16], galaxy: [0, 0.75], hole: [0, 0.28] };
+const TURN: Record<ShapeName, [number, number]> = { brain: [-0.2, 0.1], planet: [0, 0.2], ringed: [0.3, 0.3], star: [0, 0.1], galaxy: [0, 0.75], hole: [0, 0.17], dna: [0, 0.12], tree: [0.2, 0.12] };
+/** How far away the camera stands, compared with the brain. */
+const VIEW: Record<ShapeName, number> = { brain: 1, planet: 1.04, ringed: 1.24, star: 1.2, galaxy: 1.2, hole: 1.24, dna: 1.25, tree: 1.2 };
+/** On these every note lies on the ground, so close by the camera flies over it like over the earth. */
+const GROUND: ShapeName[] = ['planet', 'star'];
+/** This many notes at most are drawn as whole atoms at once. */
+const ATOMS = 26;
+/** So many links are drawn at most, and each bow has so many pieces. */
+const WIRES = 3600, PIECES = 18;
+type Skin = { key: string; texture: WebGLTexture | null };
 
 const hash = (text: string) => {
   let h = 2166136261;
@@ -39,6 +52,8 @@ type Ball = {
   dots: number[]; groups: number[];
   wantSize: number; grow: number; wantFolds: number; ripe: number; solid: number; act: number;
   at: [number, number, number]; depth: number;
+  /** How far it has turned around itself. */
+  spin: number; skin: Skin | null; earlier: Skin | null;
 };
 type Spark = { link: number; at: number; speed: number; back: boolean };
 const SPARKS = 70, STARS = 700, NAMED = 14;
@@ -68,11 +83,27 @@ export class Scene {
   private inBall = new Int32Array(0);
   private kept = new Map<string, Layout>();
   private looks: Look[] = [];
-  private space: Space = { spots: [], ring: 0, reach: 1 };
+  private space: Space = { spots: [], reach: 1 };
   /** The brain that is open, or null for all of them. */
   private open: string | null = null;
+  /** The time of the planets. It stands still while one is pointed at. */
   private turned = 0;
-  private swing = 0;
+  private program3: WebGLProgram | null = null;
+  private uniforms3: Record<string, WebGLUniformLocation | null> = {};
+  private readonly painters = new Map<string, { program: WebGLProgram; where: Record<string, WebGLUniformLocation | null>; corner: number } | null>();
+  private square: WebGLBuffer | null = null;
+  private matter: WebGLBuffer | null = null;
+  private nothing: WebGLTexture | null = null;
+  private glow: Glow | null = null;
+  private program4: WebGLProgram | null = null;
+  private uniforms4: Record<string, WebGLUniformLocation | null> = {};
+  private wirePlaces: [number, number, number] = [0, 0, 0];
+  private wire: { form: WebGLBuffer | null; info: WebGLBuffer | null; ends: [number, number][]; count: number } = { form: null, info: null, ends: [], count: 0 };
+  private atomFar = 0;
+  private atoms: Seen[] = [];
+  private readonly stuff = new Matter();
+  private slip = [0, 0, 0];
+  private fired = 0;
   private alone = 1;
   private anchor = [0, 0, 0];
   private overBall = -1;
@@ -110,6 +141,7 @@ export class Scene {
   private searchNow = 0;
   private working = false;
   private low = false;
+  private slow = false;
   private hover = -1;
   private picked = -1;
   private width = 0;
@@ -134,6 +166,7 @@ export class Scene {
   constructor(private readonly canvas: HTMLCanvasElement, private readonly over: HTMLCanvasElement, private readonly cortex: Int16Array, private readonly options: Options) {
     this.gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'low-power' });
     this.draw = over.getContext('2d')!;
+    this.slow = this.gl !== null && this.weak(this.gl);
     this.program();
     this.listen();
     this.resize();
@@ -141,6 +174,12 @@ export class Scene {
   }
 
   get supported(): boolean { return this.gl !== null; }
+
+  /** Without a graphics card the processor would have to draw all of it. Then the lights are enough. */
+  private weak(gl: WebGLRenderingContext): boolean {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return /swiftshader|llvmpipe|software|basic render/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''));
+  }
 
   destroy(): void {
     cancelAnimationFrame(this.request);
@@ -189,6 +228,7 @@ export class Scene {
         this.born = this.history;
         this.arriving = 0;
         this.fill('born', this.born);
+        this.wireLight();
       }
       this.clock = this.age * 0.9;
     } else if (this.arriving <= 0) this.clock = this.born === this.history ? 0.95 : 1.2;
@@ -223,7 +263,7 @@ export class Scene {
   }
 
   /** Flies into a brain, or back out to all of them. */
-  enter(id: string | null): void {
+  enter(id: string | null, dist = 0): void {
     if (id === this.open) return;
     this.open = id;
     this.picked = this.hover = this.overBall = -1;
@@ -232,17 +272,25 @@ export class Scene {
     [this.to.yaw, this.to.pitch] = this.facing();
     this.home();
     this.touched = this.time;
-    const f = this.focus;
+    const f = this.focus, aim = this.ball?.at ?? [0, 0, 0];
+    // The new middle moves on while the camera is still on its way there.
+    this.slip = this.anchor.map((v, k) => v - aim[k]);
     if (f >= 0) this.ripple = [...this.balls[f].at, 0];
     if (this.data) this.setAge(this.age);
+    if (dist) this.to.dist = Math.min(dist, this.base() * 1.6);
   }
 
   /** The number of the brain the camera is at. With only one there is nothing to choose. */
   private get focus(): number { return this.balls.length === 1 ? 0 : this.open === null ? -1 : this.balls.findIndex((b) => b.id === this.open); }
   private get ball(): Ball | null { return this.balls[this.focus] ?? null; }
-  private facing(): [number, number] { return this.ball ? TURN[this.ball.shape] : [0, 0.6]; }
+  private facing(): [number, number] { return this.ball ? TURN[this.ball.shape] : [0, 0.44]; }
   /** How big a brain is drawn. Among others every shape takes the same room. */
-  private drawn(b: Ball): number { return this.focus >= 0 ? b.wantSize : (among(b.wantSize) * 1.1) / REACH[b.shape]; }
+  private drawn(b: Ball): number {
+    const spot = this.space.spots[this.balls.indexOf(b)];
+    return this.balls.length === 1 || !spot ? b.wantSize : (spot.radius * Math.min(1, among(b.wantSize) / among(size(volume(this.data!.bodies.find((o) => o.id === b.id)?.totals ?? { notes: 0, links: 0, parts: 0 })))) * 1.08) / REACH[b.shape];
+  }
+  /** 0 while only the open brain is in the picture, 1 once its neighbours are. */
+  private get wide_(): number { return this.balls.length < 2 ? 0 : this.focus < 0 ? 1 : Math.max(0, Math.min(1, (this.cam.dist / this.base() - 1.12) / 0.5)); }
 
   /** These notes light up and everything else steps back. Null ends it. */
   find(ids: string[] | null): void {
@@ -259,6 +307,7 @@ export class Scene {
     this.hot.fill(0);
     for (const i of lit) this.hot[i] = 1;
     this.fill('hot', this.hot);
+    this.wireLight();
   }
 
   setFrame(frame: Frame): void {
@@ -298,7 +347,7 @@ export class Scene {
     this.picked = i;
     this.light();
     if (i < 0) { this.home(); return; }
-    this.fly(this.at(i), this.nearFrom() * 0.6);
+    this.fly(this.at(i), GROUND.includes(this.ball?.shape ?? 'brain') ? this.atomSize() * 9 : this.nearFrom() * 0.4);
     this.ripple = [...this.at(i), 0];
   }
 
@@ -308,6 +357,8 @@ export class Scene {
     return { age: this.age, dots: this.dots, notes: this.notes, links: this.shownLinks(), grow: b?.grow ?? 0, shape: b?.shape ?? 'brain', morph: b?.morph ?? 1, zoomed: this.zoomed(this.cam.dist), used: this.used.length, playing: this.playing,
       bodies: this.balls.length, open: this.ball?.id ?? null, lit: this.wantSeek ? this.hot.reduce((sum, v) => sum + v, 0) : 0 };
   }
+  /** For tests: the surfaces that this graphics card cannot draw. */
+  broken(): string[] { return this.gl ? ([...Object.keys(REACH), 'sky', 'none'] as SurfaceName[]).filter((kind) => this.painter(kind) === null) : []; }
   /** For tests: where a brain is in the window. */
   whereBody(id: string): [number, number] | null {
     const b = this.balls.find((o) => o.id === id), s = b ? this.project(b.at) : null;
@@ -347,6 +398,23 @@ export class Scene {
         moments.push(p.at);
       }
     }
+    // Dust fills the shape out, so that a brain is a brain with few notes too. Worlds with a ground do not need it.
+    const each = data.bodies.map(() => 0);
+    for (const n of data.nodes) each[Math.max(0, data.bodies.findIndex((b) => b.id === data.groups[groups.get(n.group) ?? 0].body))]++;
+    const free = Math.max(0, (small ? 14_000 : 34_000) / (this.low ? 5 : 1) - dots.length) / Math.max(1, data.bodies.length);
+    data.bodies.forEach((b, n) => {
+      if (['planet', 'star', 'ringed', 'dna'].includes(b.shape) || !each[n]) return;
+      const own = data.groups.map((_, i) => i).filter((i) => data.groups[i].body === b.id), parts = line.data.nodes.filter((o) => data.groups[groups.get(o.group) ?? 0].body === b.id), want = Math.min(free, (b.shape === 'tree' ? 26_000 : b.shape === 'brain' ? 13_000 : 9_000) * Math.min(1, 0.25 + size(volume(b.totals))));
+      for (const g of own) {
+        const inGroup = parts.filter((o) => o.group === data.groups[g].id), start = data.nodes.reduce((low, o, i) => (o.group === data.groups[g].id ? Math.min(low, line.born[i]) : low), 1);
+        for (let k = 0; k < Math.floor((want * inGroup.length) / each[n]); k++) {
+          dots.push({ key: `${data.groups[g].id}^${k}`, group: g });
+          kind.push(-1);
+          roots.push(dots.length - 1);
+          moments.push(Math.min(0.99, start + hash(`${k}^`) * 0.3 * (1 - start)));
+        }
+      }
+    });
     // Soft mist in the colour of each region; it comes with the region's first note.
     const solid = dots.length;
     const members: number[][] = data.groups.map(() => []);
@@ -410,27 +478,47 @@ export class Scene {
         layouts.set(key, layout);
         return layout;
       };
+      this.atomsIn.set(b.id, Math.max(1, notes));
       const layout = place(b.shape), changed = was && was.shape !== b.shape && !this.still;
       return {
         id: b.id, name: b.name, look: colorOf(b.color), shape: b.shape, layout, from: changed ? place(was.shape) : null, morph: changed ? 0 : 1, dots: dots[n], groups,
         wantSize: was?.wantSize ?? 0.1, grow: was?.grow ?? 0.02, wantFolds: was?.wantFolds ?? 0, ripe: was?.ripe ?? 0, solid: was?.solid ?? (b.shape === 'brain' ? 1 : 0), act: was?.act ?? 0,
-        at: was?.at ?? [0, 0, 0], depth: 0,
+        at: was?.at ?? [0, 0, 0], depth: 0, spin: was?.spin ?? 0, skin: was && !changed ? was.skin : null, earlier: changed ? was.skin : null,
       };
     });
     this.kept = layouts;
     this.space = arrange(bodies.map((b) => size(volume(b.totals))));
-    this.balls.forEach((b, i) => { b.at = placeAt(this.space.spots[i], this.turned); });
+    this.balls.forEach((b, i) => { b.at = placeAt(this.space.spots, i, this.turned); });
+    for (const b of this.balls) this.dress(b);
     const links = this.timeline!.links.length;
     this.sparks = this.still || this.low ? [] : Array.from({ length: Math.min(SPARKS, links) }, () => ({ link: Math.floor(Math.random() * links), at: Math.random(), speed: 0.12 + Math.random() * 0.3, back: Math.random() < 0.5 }));
   }
 
+  /** The map of colours and heights a surface is drawn from. */
+  private dress(b: Ball): void {
+    const gl = this.gl;
+    if (!gl || this.lost || ['galaxy', 'hole', 'tree'].includes(b.shape)) return;
+    const colors = b.groups.map((g) => this.looks[g].rgb as number[]), notes = b.dots.filter((i) => i < this.notes);
+    const own = notes.map((i) => b.groups.indexOf(this.dotList[i].group)), key = JSON.stringify([b.shape, colors, b.shape === 'planet' ? b.layout.world?.continents : own.length]);
+    if (b.skin?.key === key) return;
+    const some = colors.length ? colors : [[1, 1, 1]], high = b.shape === 'planet' ? 128 : 64;
+    const map = b.shape === 'planet' ? b.layout.world!.map(colors) : b.shape === 'dna' ? upright(b.layout.points, own, some, 1.6) : patches(b.layout.points, own, some);
+    if (b.shape === 'brain') outline(map, this.cortex);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, b.shape === 'dna' ? 1 : high * 2, high, 0, gl.RGBA, gl.UNSIGNED_BYTE, map);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (b.skin) gl.deleteTexture(b.skin.texture);
+    b.skin = { key, texture };
+  }
+
   private kinds: number[] = [];
 
-  private program(): void {
-    const gl = this.gl;
-    if (!gl) return;
-    const make = (...sources: [string, string]) => {
-      const program = gl.createProgram();
+  private make(...sources: [string, string]): WebGLProgram {
+      const gl = this.gl!, program = gl.createProgram();
       sources.forEach((source, i) => {
         const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)!;
         gl.shaderSource(shader, source);
@@ -441,21 +529,56 @@ export class Scene {
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(program) ?? 'program');
       return program;
-    };
-    const program = this.program1 = make(VERTEX, FRAGMENT), second = this.program2 = make(SPARK_VERTEX, SPARK_FRAGMENT);
+  }
+
+  /** The program for one kind of surface. It is only made when somebody chooses that shape. */
+  private painter(kind: SurfaceName) {
+    const plain = this.low || this.width < 760, key = `${kind} ${plain}`, known = this.painters.get(key);
+    if (known !== undefined) return known;
+    let made = null;
+    try {
+      const gl = this.gl!, program = this.make(SURFACE_VERTEX, surface(kind, plain));
+      made = { program, corner: gl.getAttribLocation(program, 'corner'), where: Object.fromEntries(['rect', 'lens', 'off', 'eye', 'turnBack', 'sun', 'own', 'time', 'there', 'size', 'close', 'crown', 'dive', 'pixel', 'folds', 'map'].map((n) => [n, gl.getUniformLocation(program, n)])) };
+    } catch (error) {
+      // An old graphics card shows the dots without the ground.
+      console.info('No surface for', kind, error);
+    }
+    this.painters.set(key, made);
+    return made;
+  }
+
+  private program(): void {
+    const gl = this.gl;
+    if (!gl) return;
+    const program = this.program1 = this.make(VERTEX, FRAGMENT), second = this.program2 = this.make(SPARK_VERTEX, SPARK_FRAGMENT), third = this.program3 = this.make(MATTER_VERTEX, MATTER_FRAGMENT);
+    this.uniforms3 = Object.fromEntries(['off', 'focal', 'aspect', 'high', 'time', 'line', 'p', 'light'].map((n) => [n, gl.getUniformLocation(third, n)]));
+    this.matterPlaces = [gl.getAttribLocation(third, 'p'), gl.getAttribLocation(third, 'light')];
+    this.matter = gl.createBuffer();
+    const fourth = this.program4 = this.make(WIRE_VERTEX, WIRE_FRAGMENT);
+    this.uniforms4 = Object.fromEntries(['dist', 'time', 'clock', 'seek', 'close', 'strong', 'open_', 'target', 'home', 'state', 'ball', 'spin', 'rot', 'off', 'focal', 'aspect', 'px'].map((n) => [n, gl.getUniformLocation(fourth, n)]));
+    this.wirePlaces = [gl.getAttribLocation(fourth, 'p'), gl.getAttribLocation(fourth, 'look'), gl.getAttribLocation(fourth, 'info')];
+    this.wire = { form: gl.createBuffer(), info: gl.createBuffer(), ends: [], count: 0 };
+    this.painters.clear();
+    this.square = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.square);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    try { this.glow = new Glow(gl, (...s) => this.make(...s), this.square); } catch (error) { this.glow = null; console.info('No glow', error); }
+    this.nothing = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.nothing);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
     this.uniforms2 = Object.fromEntries(['star', 'dist', 'px', 'time', 'target', 'rot', 'off', 'focal', 'aspect'].map((n) => [n, gl.getUniformLocation(second, n)]));
     this.stars = gl.createBuffer();
     this.sparkBuffer = gl.createBuffer();
     const sky = new Float32Array(STARS * 7);
     for (let i = 0; i < STARS; i++) {
-      const r = (n: number) => hash(`star ${i} ${n}`), up = r(1) * 2 - 1, a = r(2) * TAU, flat = Math.sqrt(1 - up * up), light = 0.1 + r(3) ** 4 * 0.42;
-      sky.set([flat * Math.cos(a), up, flat * Math.sin(a), 1.4 + r(4) ** 6 * 2.6, light * 0.92, light * 0.97, light], i * 7);
+      const r = (n: number) => hash(`star ${i} ${n}`), up = r(1) * 2 - 1, a = r(2) * TAU, flat = Math.sqrt(1 - up * up), light = 0.08 + r(3) ** 6 * 0.5;
+      sky.set([flat * Math.cos(a), up, flat * Math.sin(a), 1.2 + r(4) ** 9 * 2.2, light * 0.92, light * 0.97, light], i * 7);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stars);
     gl.bufferData(gl.ARRAY_BUFFER, sky, gl.STATIC_DRAW);
     gl.useProgram(program);
     this.uniforms = {};
-    for (const name of ['time', 'focal', 'aspect', 'dist', 'sweep', 'px', 'line', 'reveal', 'clock', 'calm', 'searching', 'rot', 'off', 'target', 'on', 'home', 'state', 'alone', 'seek', 'close', 'poke', 'mouse', 'ripple']) {
+    for (const name of ['time', 'focal', 'aspect', 'dist', 'sweep', 'px', 'line', 'reveal', 'clock', 'calm', 'searching', 'rot', 'off', 'target', 'on', 'home', 'state', 'alone', 'seek', 'close', 'poke', 'mouse', 'ripple', 'unit', 'atom', 'ball', 'spin']) {
       this.uniforms[name] = gl.getUniformLocation(program, name);
     }
     this.buffers = {};
@@ -466,12 +589,14 @@ export class Scene {
     this.sparkPlaces = [gl.getAttribLocation(second, 'p'), gl.getAttribLocation(second, 'light')];
     this.lines = gl.createBuffer();
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    // Light adds up (alpha 0), solid things cover what is behind them (alpha 1).
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 1);
   }
 
   private places: Record<string, [number, number]> = {};
   private sparkPlaces: [number, number] = [0, 0];
+  private matterPlaces: [number, number] = [0, 0];
 
   private fill(name: string, data: Float32Array): void {
     if (!this.gl || this.lost) return;
@@ -496,6 +621,7 @@ export class Scene {
         }
       });
     }
+    this.span();
     this.fill('a', a); this.fill('b', b); this.fill('sm', sm); this.fill('root', root);
     if (!kinds) return;
     // Few dots are drawn stronger, so a young brain is small but not faint.
@@ -510,7 +636,7 @@ export class Scene {
       });
       // A note with many links is a bigger dot.
       const weight = Math.min(1, (this.links.get(i)?.length ?? 0) / 12), kind = this.kinds[i];
-      look.set([kind === 2 ? 900 + r * 350 : kind ? 24 + Math.max(r2 ** 5 * 0.4, weight) * 46 : (8 + r * 6) * strong, kind, r, d.group], i * 4);
+      look.set([kind === 2 ? 900 + r * 350 : kind < 0 ? 6.5 + r * 3.5 : kind ? 24 + Math.max(r2 ** 5 * 0.4, weight) * 46 : (8 + r * 6) * strong, kind, r, d.group], i * 4);
     });
     this.fill('col', color);
     this.fill('tint', tint);
@@ -520,6 +646,54 @@ export class Scene {
     this.fill('born', this.born);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.lines);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(this.timeline!.links.flatMap((l) => [l.a, l.b])), gl.STATIC_DRAW);
+  }
+
+  /** Spans the links from note to note, in a bow over the ground of their world. */
+  private span(): void {
+    const gl = this.gl, links = this.timeline!.links;
+    if (!gl || this.slow) return;
+    const inside = links.filter((l) => this.ballOf[l.a] === this.ballOf[l.b]), step = Math.max(1, inside.length / (this.low || this.width < 760 ? WIRES / 3 : WIRES));
+    const some = inside.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)), out = new Float32Array(some.length * PIECES * 2 * 8), at = [[0, 0, 0], [0, 0, 0]];
+    let n = 0;
+    for (const { a, b } of some) {
+      const ball = this.balls[this.ballOf[a]], points = ball.layout.points, young = ball.shape === 'brain' ? 1 - ball.wantFolds : 0, high = ball.shape === 'brain' ? 0.1 : 0, round = ['planet', 'star', 'ringed', 'brain'].includes(ball.shape);
+      [a, b].forEach((i, k) => { const r = this.inBall[i] * 6; for (let c = 0; c < 3; c++) at[k][c] = points[r + c] * (1 - young) + points[r + 3 + c] * young - (c === 1 ? high : 0); });
+      const [p, q] = at, far = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), rp = Math.hypot(...p), rq = Math.hypot(...q), rgb = this.looks[this.dotList[a].group].rgb, other = this.looks[this.dotList[b].group].rgb, start = hash(`${a}-${b}`), turn = Math.max(0.001, Math.min(3.05, Math.acos(Math.max(-1, Math.min(1, (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / (rp * rq || 1))))));
+      const place = (t: number) => {
+        // Evenly around the ball, also for two notes that lie on opposite sides.
+        const one = round ? Math.sin((1 - t) * turn) / Math.sin(turn) / rp : 1 - t, two = round ? Math.sin(t * turn) / Math.sin(turn) / rq : t;
+        const v = p.map((c, k) => c * one + q[k] * two), l = Math.hypot(...v) || 1, bow = Math.sin(t * Math.PI);
+        // Over a ball the way goes around it, through the open it only bends a little outwards.
+        const r = round ? rp + (rq - rp) * t + bow * (0.012 + 0.09 * far) : l + bow * far * 0.07;
+        return v.map((c, k) => (c / l) * r + (k === 1 ? high : 0));
+      };
+      let was = place(0);
+      for (let k = 1; k <= PIECES; k++) {
+        const next = place(k / PIECES);
+        [[was, (k - 1) / PIECES], [next, k / PIECES]].forEach(([v, t]) => {
+          const s = t as number;
+          out.set([...(v as number[]), s, rgb[0] + (other[0] - rgb[0]) * s, rgb[1] + (other[1] - rgb[1]) * s, rgb[2] + (other[2] - rgb[2]) * s, start], n);
+          n += 8;
+        });
+        was = next;
+      }
+    }
+    this.wire.ends = some.map(({ a, b }) => [a, b]);
+    this.wire.count = some.length * PIECES * 2;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.wire.form);
+    gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
+    this.wireLight();
+  }
+  private wireLight(): void {
+    const gl = this.gl, { ends, info } = this.wire;
+    if (!gl || this.lost || !ends.length) return;
+    const out = new Float32Array(ends.length * PIECES * 2 * 3), at = this.picked >= 0 ? this.picked : -1;
+    ends.forEach(([a, b], i) => {
+      const lit = at >= 0 ? (a === at || b === at ? 1 : 0) : this.hot[a] && this.hot[b] ? 1 : 0, born = Math.max(this.born[a], this.born[b]), ball = this.ballOf[a];
+      for (let k = 0; k < PIECES * 2; k++) out.set([ball, born, lit], (i * PIECES * 2 + k) * 3);
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, info);
+    gl.bufferData(gl.ARRAY_BUFFER, out, gl.DYNAMIC_DRAW);
   }
 
   private shownLinks(): number {
@@ -537,11 +711,29 @@ export class Scene {
 
   private base(): number {
     const b = this.ball, f = this.frameAt;
-    if (b) return f.far * (b.shape === 'brain' ? 1 : 1.2) * (0.5 + 0.5 * Math.min(1.4, b.wantSize));
-    // All of them have to fit into the part of the window that is free.
-    const wide = Math.max(0.3, (f.right - f.left) / this.width || 1), tall = Math.max(0.36, (f.bottom - f.top) / this.height || 1), middle = Math.max(1, ...this.space.spots.map((s) => (s.ring ? 0 : s.radius)));
-    return Math.max(((this.space.reach + 0.15) * FOCAL) / (this.width / this.height) / wide, (Math.max(middle, this.space.reach * 0.55) * 1.2 * FOCAL) / tall, 3) * 1.12;
+    if (b) return f.far * VIEW[b.shape] * (this.balls.length === 1 ? 0.5 + 0.5 * Math.min(1.4, b.wantSize) : this.drawn(b));
+    return this.whole();
   }
+  /** From here everything is in the picture. */
+  private whole(): number {
+    const f = this.frameAt, key = [f.left, f.right, f.top, f.bottom, f.x, f.y, this.width, this.height, this.space.reach].join();
+    if (this.fits.key === key) return this.fits.dist;
+    const reach = this.space.reach, tilt = 0.44, wide = this.width / this.height, bottom = (f.bottom || this.height) - 34, top = f.top + 6;
+    let dist = 1.5;
+    // Further away until the largest orbit with everything on it lies in the free part of the window.
+    for (let n = 0; n < 200; n++, dist *= 1.03) {
+      let inside = dist > reach * Math.cos(tilt) + 0.3;
+      for (let k = 0; k < 24 && inside; k++) {
+        const a = (k / 24) * TAU, x = Math.cos(a) * reach, z = Math.sin(a) * reach, d = dist - z * Math.cos(tilt), X = (1 + (x * FOCAL) / wide / d + f.x) * this.width / 2, Y = (1 + (z * Math.sin(tilt) * FOCAL) / d - f.y) * this.height / 2;
+        inside = X > f.left - 10 && X < (f.right || this.width) + 10 && Y > top && Y < bottom;
+      }
+      if (inside) break;
+    }
+    this.fits = { key, dist };
+    return dist;
+  }
+  private aim = { ball: -1, until: 0 };
+  private fits = { key: '', dist: 3 };
   private nearFrom(): number { return this.base() * 0.66; }
   private zoomed(dist: number): boolean { return dist < this.nearFrom(); }
   private home(): void { Object.assign(this.to, { x: 0, y: 0, z: 0, dist: this.base() }); }
@@ -549,6 +741,7 @@ export class Scene {
     const from = this.ball?.at ?? [0, 0, 0];
     Object.assign(this.to, { x: p[0] - from[0], y: p[1] - from[1], z: p[2] - from[2], dist });
     this.touched = this.time;
+    this.ground();
   }
 
   /** From a step on the screen, in units at the distance of the target, to one in space. The third is towards the viewer. */
@@ -559,10 +752,38 @@ export class Scene {
   private shift(x: number, y: number, q = 0): void {
     const step = this.along(x, y, q), far = Math.hypot(this.to.x + step[0], this.to.y + step[1], this.to.z + step[2]);
     // The picture cannot be lost: it ends a little outside of the brain.
-    const b = this.ball, most = (b ? b.wantSize * REACH[b.shape] : this.space.reach) * 1.15 + 0.1, k = Math.min(1, most / far);
+    const b = this.ball, most = (b ? this.drawn(b) * REACH[b.shape] : this.space.reach) * 1.2, k = Math.min(1, most / far);
     [this.to.x, this.to.y, this.to.z] = [(this.to.x + step[0]) * k, (this.to.y + step[1]) * k, (this.to.z + step[2]) * k];
     this.touched = this.time;
+    this.ground();
   }
+  /** Over a planet the camera looks down at the ground below it, a little ahead, so that the horizon comes into view. */
+  private ground(): void {
+    const b = this.ball, { to } = this;
+    if (!b || !GROUND.includes(b.shape) || b.morph < 1 || !this.zoomed(to.dist)) return;
+    const r = this.drawn(b) * 1.006, far = Math.hypot(to.x, to.y, to.z), front = this.along(0, 0, 1);
+    let n = [to.x, to.y, to.z];
+    // The first time the target leaves the middle for the ground, so the way to it gets shorter by as much.
+    if (far < r * 0.6) {
+      n = front.map((v, k) => v * r + n[k]);
+      to.dist = Math.max(this.nearest_(), to.dist - r);
+    }
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    [to.x, to.y, to.z] = n.map((v) => (v / l) * r);
+    const yaw = Math.atan2(-n[0], n[2]), lean = 0.62 * Math.max(0, 1 - to.dist / (r * 1.1));
+    to.yaw += Math.atan2(Math.sin(yaw - to.yaw), Math.cos(yaw - to.yaw));
+    to.pitch = Math.asin(Math.max(-0.99, Math.min(0.99, n[1] / l))) - lean;
+  }
+  /** Half the width of an atom. With many notes they are smaller, so they do not run into each other. */
+  private atomSize(): number {
+    const b = this.ball;
+    if (!b) return 0;
+    const own = this.atomsIn.get(b.id) ?? 1;
+    return b.grow * Math.min(0.06, 0.75 / Math.sqrt(own));
+  }
+  private atomsIn = new Map<string, number>();
+  /** As close as one can get: then a single proton fills a good part of the window. */
+  private nearest_(): number { return Math.max(this.atomSize() * 0.34, 1e-4); }
   /** Moves the picture by pixels. */
   private slide(dx: number, dy: number): void {
     const unit = (2 * this.cam.dist) / FOCAL / this.height;
@@ -575,23 +796,38 @@ export class Scene {
   private zoomAt(k: number, x: number, y: number): void {
     const before = this.to.dist, open = this.open, ax = (x / this.width) * 2 - 1 - this.off.x, ay = 1 - (y / this.height) * 2 - this.off.y;
     // The way goes to the notes that lie under the pointer, not into the empty middle behind them.
-    const under = k < 1 ? this.hover >= 0 ? this.hover : this.nearest(x, y, 150) : -1, s = under >= 0 ? this.project(this.at(under)) : null;
+    const under = k < 1 ? this.hover >= 0 ? this.hover : this.nearest(x, y, this.zoomed(before) ? 70 : 150) : -1, s = under >= 0 ? this.project(this.at(under)) : null;
     this.zoom(k);
     const gone = (before - this.to.dist) / FOCAL;
-    if (this.open === open && gone > 0) this.shift(ax * (this.width / this.height) * gone, ay * gone, s ? s[3] * Math.min(1, (1 - k) * 1.2) : 0);
+    if (this.open === open && gone > 0 && under >= 0 && this.zoomed(this.to.dist)) {
+      // Close by the way leads straight to the note, so it ends in its atom and not beside it.
+      const b = this.ball!, p = this.at(under), go = Math.min(1, (1 - k) * 1.5);
+      [this.to.x, this.to.y, this.to.z] = [this.to.x, this.to.y, this.to.z].map((v, n) => v + (p[n] - b.at[n] - v) * go);
+      this.ground();
+    } else if (this.open === open && gone > 0) this.shift(ax * (this.width / this.height) * gone, ay * gone, s ? s[3] * Math.min(1, (1 - k) * 1.2) : 0);
   }
 
   private zoom(k: number): void {
     const want = this.to.dist * k, many = this.balls.length > 1;
     // In far enough opens the brain under the pointer, out far enough leaves it again.
-    if (many && this.focus < 0 && k < 1 && want < this.base() * 0.72 && this.overBall >= 0) return this.through(this.balls[this.overBall].id);
-    if (many && this.focus >= 0 && k > 1 && want > this.base() * 1.7) return this.through(null);
-    this.to.dist = Math.max(this.base() * 0.075, Math.min(this.base() * 2.2, want));
+    // The brain one flies to moves to the middle and away from the pointer, but it stays the aim.
+    if (this.overBall >= 0) this.aim = { ball: this.overBall, until: this.started + 1.5 };
+    const aim = this.started < this.aim.until ? this.aim.ball : -1;
+    if (many && this.focus < 0 && k < 1 && this.balls[aim]) {
+      this.aim.until = this.started + 1.5;
+      const b = this.balls[aim], go = Math.min(1, (1 - k) * 1.6);
+      [this.to.x, this.to.y, this.to.z] = [this.to.x, this.to.y, this.to.z].map((v, n) => v + (b.at[n] - v) * go);
+      if (want < this.frameAt.far * VIEW[b.shape] * this.drawn(b) * 2.4) return this.through(b.id, want);
+    }
+    // On the way out the moon comes into view, then the other planets, and at last everything.
+    if (many && this.focus >= 0 && k > 1 && want > Math.max(this.base() * 1.7, this.whole() * 0.72)) return this.through(null);
+    this.to.dist = Math.max(this.focus < 0 ? this.base() * 0.2 : this.nearest_(), Math.min(this.focus < 0 ? this.base() * 1.15 : Math.max(this.base() * 2.2, this.whole()), want));
     if (k > 1 && this.to.dist > this.base() * 0.8) { this.to.x *= 0.6; this.to.y *= 0.6; this.to.z *= 0.6; }
     this.touched = this.time;
+    this.ground();
   }
-  private through(id: string | null): void {
-    this.enter(id);
+  private through(id: string | null, dist = 0): void {
+    this.enter(id, dist);
     this.options.onPick(null);
     this.options.onEnter(id);
   }
@@ -599,11 +835,31 @@ export class Scene {
   /** Where a point of a brain is in space. */
   private place(b: Ball, p: ArrayLike<number>, at = 0): number[] {
     const young = b.shape === 'brain' ? 1 - b.ripe : 0;
-    return [0, 1, 2].map((k) => (p[at + k] * (1 - young) + p[at + 3 + k] * young) * b.grow + b.at[k]);
+    const [x, y, z] = [0, 1, 2].map((k) => (p[at + k] * (1 - young) + p[at + 3 + k] * young) * b.grow), c = Math.cos(b.spin), s = Math.sin(b.spin);
+    return [x * c + z * s + b.at[0], y + b.at[1], z * c - x * s + b.at[2]];
   }
   private at(i: number): number[] {
     const b = this.balls[this.ballOf[i]];
     return this.place(b, b.layout.points, this.inBall[i] * 6);
+  }
+
+  /** Whether the ground of its own world hides a place. */
+  private behind(p: number[], b: Ball): boolean {
+    const r = this.solid(b);
+    if (!r) return false;
+    const eye = this.eye(), to = p.map((v, k) => v - eye[k]), far = Math.hypot(to[0], to[1], to[2]), s = b.at.map((v, k) => v - eye[k]);
+    const along = (s[0] * to[0] + s[1] * to[1] + s[2] * to[2]) / far, gap = s[0] ** 2 + s[1] ** 2 + s[2] ** 2 - along * along;
+    return along > 0 && gap < r * r * 0.97 && along - Math.sqrt(r * r * 0.97 - gap) < far - r * 0.03;
+  }
+  private solid(b: Ball): number { return !this.slow && b.morph > 0.7 ? (BALL[b.shape] ?? 0) * b.grow : 0; }
+  private eye(): number[] {
+    const back = this.along(0, 0, this.cam.dist), c = this.cam, o = this.anchor;
+    return [o[0] + c.x + back[0], o[1] + c.y + back[1], o[2] + c.z + back[2]];
+  }
+  /** The same place seen from the camera. */
+  private seen(p: number[]): [number, number, number] {
+    const c = this.cam, o = this.anchor, x = p[0] - o[0] - c.x, y = p[1] - o[1] - c.y, z = p[2] - o[2] - c.z, Z = -x * Math.sin(c.yaw) + z * Math.cos(c.yaw);
+    return [x * Math.cos(c.yaw) + z * Math.sin(c.yaw), y * Math.cos(c.pitch) - Z * Math.sin(c.pitch), y * Math.sin(c.pitch) + Z * Math.cos(c.pitch) - c.dist];
   }
 
   /** Window position, distance and depth of a point. */
@@ -611,30 +867,32 @@ export class Scene {
     const c = this.cam, o = this.anchor, x = p[0] - o[0] - c.x, y = p[1] - o[1] - c.y, z = p[2] - o[2] - c.z;
     const X = x * Math.cos(c.yaw) + z * Math.sin(c.yaw), Z = -x * Math.sin(c.yaw) + z * Math.cos(c.yaw);
     const Y = y * Math.cos(c.pitch) - Z * Math.sin(c.pitch), Q = y * Math.sin(c.pitch) + Z * Math.cos(c.pitch), d = c.dist - Q;
-    if (d < 0.1) return null;
+    if (d < c.dist * 0.05) return null;
     return [(1 + (X * FOCAL) / (this.width / this.height) / d + this.off.x) * this.width / 2, (1 - (Y * FOCAL) / d - this.off.y) * this.height / 2, d, Q];
   }
 
   private nearest(x: number, y: number, reach: number): number {
     let best = reach, found = -1;
-    const f = this.focus;
+    const f = this.focus, atom = this.atomSize();
     if (f < 0) return -1;
     for (let i = 0; i < this.notes; i++) {
       if (this.ballOf[i] !== f || !this.on[this.dotList[i].group] || this.timeline!.born[i] > this.age) continue;
-      const s = this.project(this.at(i));
+      const at = this.at(i), s = this.project(at);
       // From afar the back of the brain is dark. Close by everything around the place one looks at is lit.
       if (!s || (this.zoomed(this.cam.dist) ? s[3] < -0.7 * this.cam.dist : s[3] - this.balls[f].depth < -0.35 * this.balls[f].grow)) continue;
-      const d = Math.hypot(s[0] - x, s[1] - y);
-      if (d < best) [best, found] = [d, i];
+      // An atom that fills the window can be tapped anywhere.
+      const d = Math.hypot(s[0] - x, s[1] - y) - Math.max(0, ((atom * FOCAL * this.height) / 2 / s[2]) * 0.8 - 12);
+      if (d < best && !this.behind(at, this.balls[f])) [best, found] = [d, i];
     }
     return found;
   }
 
   /** The brain under the pointer while all of them are shown, the nearest one first. */
   private ballAt(x: number, y: number, more = 0): number {
-    if (this.focus >= 0) return -1;
+    if (this.wide_ < 0.5) return -1;
     let best = -1, front = Infinity;
     this.balls.forEach((b, i) => {
+      if (i === this.focus) return;
       const s = this.project(b.at);
       if (s && s[2] < front && Math.hypot(s[0] - x, s[1] - y) < Math.max(26, this.wide(b, s[2])) + more) [best, front] = [i, s[2]];
     });
@@ -729,6 +987,7 @@ export class Scene {
       this.lost = false;
       this.program();
       this.resize();
+      for (const b of this.balls) { b.skin = b.earlier = null; this.dress(b); }
       if (this.data) this.upload(this.kinds);
     });
     const resize = () => this.resize();
@@ -750,6 +1009,7 @@ export class Scene {
       c.height = Math.round(this.height * this.ratio);
     }
     this.gl?.viewport(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.lost && !this.low && !this.slow) this.glow?.resize(this.canvas.width, this.canvas.height);
   }
 
   // Every frame -----------------------------------------------------------------------------------
@@ -776,11 +1036,7 @@ export class Scene {
       } else to.yaw += dt * 0.1;
     }
     // They stand still under the pointer, or nobody could hit them.
-    // A swing instead of a full round, so none of them ever hides another one.
-    if (many && !this.still && this.overBall < 0) {
-      this.swing += dt;
-      this.turned = Math.sin(this.swing * 0.13) * 0.3;
-    }
+    if (!this.still && this.overBall < 0) this.turned += dt;
     for (const k of Object.keys(cam) as (keyof typeof cam)[]) cam[k] += (to[k] - cam[k]) * e;
     off.x += (this.frameAt.x - off.x) * e;
     off.y += (this.frameAt.y - off.y) * e;
@@ -791,15 +1047,23 @@ export class Scene {
     }
     this.balls.forEach((b, i) => {
       const quick = this.playing ? 1 : e;
-      b.at = placeAt(this.space.spots[i], this.turned);
+      b.at = placeAt(this.space.spots, i, this.turned);
+      if (b !== open && this.overBall !== i && !this.still) b.spin += dt * 0.11;
       b.morph = Math.min(1, b.morph + dt / 2.1);
       b.grow += (this.drawn(b) - b.grow) * quick;
       b.ripe += (b.wantFolds - b.ripe) * quick;
       b.solid += ((b.shape === 'brain' ? 1 : 0) - b.solid) * e;
-      b.act += ((many ? (this.overBall < 0 || this.overBall === i ? 1 : 0.55) : b === open ? 1 : 0.1) - b.act) * e;
+      b.act += ((many ? (this.overBall < 0 || this.overBall === i ? 1 : 0.6) : b === open ? 1 : this.wide_) - b.act) * e;
     });
     const aim = open?.at ?? [0, 0, 0];
-    this.anchor = this.anchor.map((v, k) => v + (aim[k] - v) * e);
+    this.slip = this.slip.map((v) => v * (1 - e));
+    this.anchor = aim.map((v, k) => v + this.slip[k]);
+    // Now and then a thought starts somewhere and runs through the brain.
+    if (!this.still && open?.shape === 'brain' && !this.working && this.time > this.fired) {
+      this.fired = this.time + 2.2 + Math.random() * 3;
+      const own = open.dots[Math.floor(Math.random() * Math.max(1, open.dots.length))];
+      if (own !== undefined && own < this.notes && this.picked < 0) this.ripple = [...this.at(own), 0];
+    }
     this.alone += ((many ? 0 : 1) - this.alone) * e;
     this.seek += (this.wantSeek - this.seek) * Math.min(1, e * 2);
     this.poke += (this.wantPoke - this.poke) * e;
@@ -821,6 +1085,8 @@ export class Scene {
   private paint(): void {
     const gl = this.gl, u = this.uniforms;
     if (!gl || this.lost) return;
+    const glow = this.low || this.slow ? null : this.glow;
+    if (glow) glow.begin(); else gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const px = (this.height * this.ratio) / 900, aspect = this.width / this.height, c = this.cam, o = this.anchor, reveal = this.still ? 1 : Math.min(1, this.started / 1.2);
     const camera = (where: Record<string, WebGLUniformLocation | null>) => {
@@ -843,8 +1109,11 @@ export class Scene {
     const sparks = this.sparkle();
     use(this.program2, this.sparkPlaces.map((p) => [p, 0]));
     camera(this.uniforms2);
-    if (!this.low) points(this.stars, 1, STARS);
-    if (!this.dots) return;
+    if (!this.low) { if (!this.slow) this.sky(reveal); use(this.program2, this.sparkPlaces.map((p) => [p, 0])); camera(this.uniforms2); points(this.stars, 1, STARS); }
+    if (!this.dots) { glow?.end(this.time, 0.7); return; }
+    if (!this.slow) this.surfaces(reveal);
+    use(this.program2, this.sparkPlaces.map((p) => [p, 0]));
+    camera(this.uniforms2);
     if (sparks.length) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, sparks, gl.DYNAMIC_DRAW);
@@ -861,20 +1130,162 @@ export class Scene {
     set('clock', this.clock); set('calm', this.calm); set('alone', this.alone); set('seek', this.seek); set('close', this.close); set('poke', this.poke);
     gl.uniform2f(u.mouse, ...this.mouse);
     gl.uniform4f(u.ripple, ...(this.ripple as [number, number, number, number]));
-    gl.uniform1fv(u.on, this.onNow);
-    const home = new Float32Array(MAX_BODIES * 4), state = new Float32Array(MAX_BODIES * 4);
+    gl.uniform4fv(u.on, this.onNow);
+    this.findAtoms();
+    set('unit', this.balls.length > 1 ? 1 : 0); set('atom', this.atomFar);
+    const home = new Float32Array(MAX_BODIES * 4), state = new Float32Array(MAX_BODIES * 4), solid = new Float32Array(MAX_BODIES * 4), spin = new Float32Array(MAX_BODIES);
     this.balls.forEach((b, i) => {
+      solid.set([...this.seen(b.at), this.solid(b)], i * 4);
+      spin[i] = b.spin;
       home.set([...b.at, b.grow], i * 4);
       state.set([b.ripe, b.solid, b.morph, b.act], i * 4);
     });
     gl.uniform4fv(u.home, home);
+    gl.uniform4fv(u.ball, solid);
+    gl.uniform4fv(u.spin, spin);
     gl.uniform4fv(u.state, state);
-    set('line', 1);
-    const links = this.shownLinks();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.lines);
-    if (links) gl.drawElements(gl.LINES, links * 2, gl.UNSIGNED_SHORT, 0);
+    if (this.slow) {
+      set('line', 1);
+      const links = this.shownLinks();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.lines);
+      if (links) gl.drawElements(gl.LINES, links * 2, gl.UNSIGNED_SHORT, 0);
+    }
     set('line', 0);
     gl.drawArrays(gl.POINTS, 0, this.dots);
+    if (this.wire.count) {
+      const w = this.uniforms4;
+      use(this.program4, this.wirePlaces.map((p) => [p, 0]));
+      camera(w);
+      gl.uniform4fv(w.home, home); gl.uniform4fv(w.state, state); gl.uniform4fv(w.ball, solid); gl.uniform4fv(w.spin, spin);
+      gl.uniform4fv(w.open_, Float32Array.from({ length: MAX_BODIES }, (_, i) => (['planet', 'star', 'ringed', 'brain'].includes(this.balls[i]?.shape) ? 1 : 0)));
+      gl.uniform1f(w.clock, this.clock); gl.uniform1f(w.seek, this.seek); gl.uniform1f(w.close, this.close);
+      // With thousands of links each one is fainter, or they would run together into one light.
+      gl.uniform1f(w.strong, reveal * Math.min(1.3, Math.max(0.3, (700 / this.wire.ends.length) ** 0.6)));
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wire.form);
+      gl.vertexAttribPointer(this.wirePlaces[0], 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(this.wirePlaces[1], 4, gl.FLOAT, false, 32, 16);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wire.info);
+      gl.vertexAttribPointer(this.wirePlaces[2], 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.LINES, 0, this.wire.count);
+    }
+    this.drawAtoms(use, px);
+    glow?.end(this.time, 0.55 - 0.34 * this.close);
+  }
+
+  private sky(reveal: number): void {
+    const gl = this.gl!, painter = this.painter('sky');
+    if (!painter) return;
+    const u = painter.where;
+    for (let n = 0; n < 10; n++) gl.disableVertexAttribArray(n);
+    gl.useProgram(painter.program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.square);
+    gl.enableVertexAttribArray(painter.corner);
+    gl.vertexAttribPointer(painter.corner, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform4f(u.rect, -1, -1, 1, 1);
+    gl.uniform2f(u.lens, this.width / this.height / FOCAL, 1 / FOCAL);
+    gl.uniform2f(u.off, 0, 0);
+    gl.uniformMatrix3fv(u.turnBack, false, [...this.along(1, 0, 0), ...this.along(0, 1, 0), ...this.along(0, 0, 1)]);
+    gl.uniform3f(u.eye, 0, 0, 0);
+    gl.uniform1f(u.there, reveal * (1 - 0.6 * this.close)); gl.uniform1f(u.crown, 0); gl.uniform1f(u.dive, 0); gl.uniform1f(u.time, this.time);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(painter.corner);
+  }
+
+  /** The ground, the gas and the light of each world, the furthest first. */
+  private surfaces(reveal: number): void {
+    const gl = this.gl!, aspect = this.width / this.height, c = this.cam, eye = this.eye();
+    const suns = this.balls.filter((_, i) => this.space.spots[i]?.role === 'sun'), lamp = this.along(-0.7, 0.42, 0.58);
+    const order = this.balls.map((b, i) => ({ b, i, s: this.seen(b.at) })).sort((x, y) => x.s[2] - y.s[2]);
+    for (let n = 0; n < 10; n++) gl.disableVertexAttribArray(n);
+    for (const { b, i, s } of order) {
+      const crown = this.space.spots[i]?.role === 'sun' && b.shape !== 'star' ? b.grow * (BALL[b.shape] ?? 0.95) : 0;
+      // While it changes its shape the old ground goes first, then the new one comes.
+      const early = b.from !== null && b.morph < 0.45, shape = early ? b.from!.shape : b.shape, there = (early ? 1 - b.morph / 0.45 : b.from ? Math.max(0, (b.morph - 0.55) / 0.45) : 1) * reveal * (this.focus < 0 || i === this.focus ? 0.35 + 0.65 * b.act : this.wide_ * b.act);
+      if (there < 0.01) continue;
+      const r = Math.max(COVER[shape] * b.grow, crown * 3.7), d = -s[2];
+      if (d < -r) continue;
+      let rect = [-1, -1, 1, 1];
+      if (d > r * 1.05) {
+        const half = (r * FOCAL) / Math.sqrt(d * d - r * r), x = (s[0] * FOCAL) / aspect / d + this.off.x, y = (s[1] * FOCAL) / d + this.off.y, w = (half * 1.12) / aspect, h = half * 1.12;
+        rect = [Math.max(-1, x - w), Math.max(-1, y - h), Math.min(1, x + w), Math.min(1, y + h)];
+        if (rect[0] >= rect[2] || rect[1] >= rect[3]) continue;
+      }
+      const painter = this.painter(shape);
+      if (!painter) continue;
+      const u = painter.where, cs = Math.cos(b.spin), sn = Math.sin(b.spin), back = (v: number[]) => [v[0] * cs - v[2] * sn, v[1], v[0] * sn + v[2] * cs];
+      const sun = suns.length && suns[0] !== b ? suns[0].at.map((v, k) => v - b.at[k]) : lamp, far = Math.hypot(...sun), light = sun.map((v, k) => (v / far) * (suns.length ? 0.8 : 1) + (suns.length ? lamp[k] * 0.45 : 0)), bright = Math.hypot(...light);
+      gl.useProgram(painter.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.square);
+      gl.enableVertexAttribArray(painter.corner);
+      gl.vertexAttribPointer(painter.corner, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform4f(u.rect, rect[0], rect[1], rect[2], rect[3]);
+      gl.uniform2f(u.lens, aspect / FOCAL, 1 / FOCAL);
+      gl.uniform2f(u.off, this.off.x, this.off.y);
+      gl.uniformMatrix3fv(u.turnBack, false, [...back(this.along(1, 0, 0)), ...back(this.along(0, 1, 0)), ...back(this.along(0, 0, 1))]);
+      gl.uniform3fv(u.eye, back(eye.map((v, k) => v - b.at[k])));
+      gl.uniform3fv(u.sun, back(light.map((v) => v / bright)));
+      gl.uniform3fv(u.own, b.look.rgb);
+      gl.uniform1f(u.time, this.time); gl.uniform1f(u.there, there); gl.uniform1f(u.size, b.grow); gl.uniform1f(u.crown, crown);
+      gl.uniform1f(u.folds, 0.15 + 0.85 * b.ripe);
+      gl.uniform1f(u.pixel, 2 / FOCAL / this.canvas.height);
+      const deep = Math.max(0, Math.min(1, 1.5 - c.dist / Math.max(1e-4, this.atomSize() * 7)));
+      gl.uniform1f(u.dive, i === this.focus ? deep * deep * (3 - 2 * deep) : 0);
+      gl.uniform1f(u.close, i === this.focus ? Math.max(0, Math.min(1, 1.25 - c.dist / Math.max(0.01, b.grow))) : 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, (early ? b.earlier : b.skin)?.texture ?? this.nothing);
+      gl.uniform1i(u.map, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disableVertexAttribArray(painter.corner);
+    }
+  }
+
+  /** The notes right in front of the camera. */
+  private findAtoms(): void {
+    this.atoms = [];
+    this.atomFar = 0;
+    const b = this.ball, size = this.atomSize();
+    if (!b || this.close < 0.02 || b.morph < 1 || this.age < 1) return;
+    const pixels = (FOCAL * this.height) / 2, most = Math.min((size * pixels) / 30, this.cam.dist * 3), wide = this.width / this.height, near: Seen[] = [];
+    for (const i of b.dots) {
+      if (i >= this.notes) break;
+      if (!this.on[this.dotList[i].group] || this.born[i] > this.clock) continue;
+      const at = this.at(i), [x, y, z] = this.seen(at), far = -z;
+      if (far < this.cam.dist * 0.05 || far > most || Math.abs(x) - size * 2 > (far * wide * 1.4) / FOCAL || Math.abs(y) - size * 2 > (far * 1.5) / FOCAL || this.behind(at, b)) continue;
+      const parts = this.data!.nodes[i].parts.reduce((sum, p) => sum + p[1], 0), links = this.links.get(i)?.length ?? 0;
+      near.push({ i, x, y, z, far, size: size * (0.75 + 0.5 * Math.min(1, links / 14)), parts, links, rgb: this.looks[this.dotList[i].group].rgb, seed: hash(this.dotList[i].key), light: 1 });
+    }
+    near.sort((x, y) => x.far - y.far);
+    const count = this.low ? 8 : this.width < 760 ? 14 : ATOMS;
+    this.atomFar = (near.length > count ? near[count].far : most) * Math.min(1, this.close * 1.6);
+    for (const a of near.slice(0, count)) {
+      const t = Math.max(0, Math.min(1, (a.far / this.atomFar - 0.62) / 0.38));
+      a.light = (1 - t * t * (3 - 2 * t)) * Math.min(1, a.far / this.cam.dist / 0.25) * (this.seek > 0.05 && !this.hot[a.i] ? 1 - 0.8 * this.seek : 1);
+      if (a.light > 0.01) this.atoms.unshift(a);
+    }
+  }
+
+  private drawAtoms(use: (program: WebGLProgram | null, places: [number, number][]) => void, px: number): void {
+    if (!this.atoms.length) return;
+    const gl = this.gl!, u = this.uniforms3, c = this.cam, matter = this.stuff;
+    matter.clear();
+    const turn = (x: number, y: number, z: number) => {
+      const X = x * Math.cos(c.yaw) + z * Math.sin(c.yaw), Z = -x * Math.sin(c.yaw) + z * Math.cos(c.yaw);
+      return [X, y * Math.cos(c.pitch) - Z * Math.sin(c.pitch), y * Math.sin(c.pitch) + Z * Math.cos(c.pitch)];
+    };
+    for (const a of this.atoms) matter.add(a, this.time, (FOCAL * this.height) / 2, turn);
+    use(this.program3, this.matterPlaces.map((p) => [p, 0]));
+    gl.uniform2f(u.off, this.off.x, this.off.y);
+    gl.uniform1f(u.focal, FOCAL); gl.uniform1f(u.aspect, this.width / this.height); gl.uniform1f(u.time, this.time);
+    gl.uniform1f(u.high, (this.height * this.ratio) / 2);
+    gl.lineWidth(Math.max(1, px));
+    for (const [list, how] of [[matter.lines, gl.LINES], [matter.solid, gl.POINTS], [matter.light, gl.POINTS]] as const) {
+      gl.uniform1f(u.line, how === gl.LINES ? 1 : 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.matter);
+      gl.bufferData(gl.ARRAY_BUFFER, list.data.subarray(0, list.length), gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(this.matterPlaces[0], 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(this.matterPlaces[1], 4, gl.FLOAT, false, 32, 16);
+      gl.drawArrays(how, 0, list.length / 8);
+    }
   }
 
   /** Thoughts on their way: small lights that run along the links. */
@@ -890,10 +1301,17 @@ export class Scene {
       const ball = this.balls[this.ballOf[a]];
       if (!this.on[this.dotList[a].group] || !this.on[this.dotList[b].group] || ball.act < 0.3) continue;
       const from = this.at(s.back ? b : a), to = this.at(s.back ? a : b), rgb = this.looks[this.dotList[a].group].rgb, light = Math.sin(s.at * Math.PI) * 0.8 * ball.act * (near.length ? 1 : 1 - this.seek * 0.85);
-      // A short tail behind each of them.
-      for (let k = 0; k < 4; k++) {
-        const t = Math.max(0, s.at - k * 0.018), l = light * (1 - k * 0.26);
-        out.push(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t, k ? 9 - k : 15, (rgb[0] * 0.6 + 0.4) * l, (rgb[1] * 0.6 + 0.4) * l, (rgb[2] * 0.6 + 0.4) * l);
+      // A short tail behind each of them. On a planet they fly from town to town in a bow, and the tail is longer.
+      const round = GROUND.includes(ball.shape) && this.ballOf[a] === this.ballOf[b], tail = round ? 16 : 4, big = this.balls.length > 1 ? ball.grow : 1, f = from.map((v, k) => v - ball.at[k]), g = to.map((v, k) => v - ball.at[k]);
+      const apart = round ? Math.hypot(...f.map((v, k) => v - g[k])) / Math.max(0.01, ball.grow) : 0;
+      for (let k = 0; k < tail; k++) {
+        const t = Math.max(0, s.at - k * (round ? 0.012 : 0.018)), l = light * (1 - k / (tail + 0.1)) * (round ? 0.8 : 1), p = f.map((v, n) => v + (g[n] - v) * t);
+        if (round) {
+          const flat = Math.hypot(...p) || 1, up = (ball.grow * (1.01 + 0.16 * apart * Math.sin(t * Math.PI))) / flat;
+          for (let n = 0; n < 3; n++) p[n] *= up;
+          if (k === 0 && this.behind(p.map((v, n) => v + ball.at[n]), ball)) break;
+        }
+        out.push(p[0] + ball.at[0], p[1] + ball.at[1], p[2] + ball.at[2], (k ? (round ? 7 : 9 - k) : 15) * big, (rgb[0] * 0.6 + 0.4) * l, (rgb[1] * 0.6 + 0.4) * l, (rgb[2] * 0.6 + 0.4) * l);
       }
     }
     return Float32Array.from(out);
@@ -931,14 +1349,16 @@ export class Scene {
 
   /** The ring the brains go around on, and what they are called. */
   private system(inside: (x: number, y: number) => boolean): void {
-    const d = this.draw, there = 1 - this.alone, area = this.frameAt;
+    const d = this.draw, there = this.wide_, area = this.frameAt, { spots } = this.space;
     if (there < 0.02) return;
-    for (const [k, ring] of this.space.ring ? [[1, this.space.ring]] : []) {
+    for (const { parent, ring, lean } of spots) {
+      if (parent < 0) continue;
+      const o = this.balls[parent].at;
       let last: [number, number, number, number] | null = null;
       for (let i = 0; i <= 120; i++) {
-        const a = (i / 120) * TAU, s = this.project([Math.cos(a) * ring, 0, Math.sin(a) * ring]);
+        const a = (i / 120) * TAU, s = this.project([o[0] + Math.cos(a) * ring, o[1] + Math.sin(a) * ring * lean, o[2] + Math.sin(a) * ring]);
         if (s && last) {
-          d.globalAlpha = there * k * (0.1 + 0.2 * Math.max(0, Math.min(1, (s[3] / ring + 1) / 2)));
+          d.globalAlpha = there * 0.2;
           d.strokeStyle = '#cfd8e6';
           d.beginPath(); d.moveTo(last[0], last[1]); d.lineTo(s[0], s[1]); d.stroke();
         }
@@ -948,10 +1368,11 @@ export class Scene {
     if (area.quiet) return;
     const taken: [number, number][] = [], data = this.data!;
     this.balls.map((b, i) => ({ b, i, s: this.project(b.at) })).sort((x, y) => (x.s?.[2] ?? 0) - (y.s?.[2] ?? 0)).forEach(({ b, i, s }) => {
-      if (!s) return;
+      if (!s || i === this.focus) return;
       const count = b.groups.reduce((sum, g) => sum + (this.now.per[g] ?? data.groups[g].count), 0), x = s[0];
-      let y = Math.min(area.bottom - 26, s[1] + this.wide(b, s[2]) * 0.72 + 30);
-      while (taken.some(([a, c]) => Math.abs(a - x) < 110 && Math.abs(c - y) < 44)) y += 22;
+      // Below it, or above it when another name is already there.
+      const free = (at: number) => !taken.some(([a, c]) => Math.abs(a - x) < 100 && Math.abs(c - at) < 40), half = this.wide(b, s[2]), below = Math.min(area.bottom - 26, s[1] + half * 0.72 + 30);
+      let y = [below, s[1] - half * 0.8 - 26, below + 24, below + 46].find(free) ?? below + 68;
       if (!inside(x, y)) return;
       taken.push([x, y]);
       d.globalAlpha = there * (this.overBall < 0 || this.overBall === i ? 1 : 0.5) * (1 - 0.5 * this.searchNow);
@@ -977,7 +1398,7 @@ export class Scene {
     if (this.picked >= 0) this.ties(settled, small, inside);
     else if (close && open) this.noteNames(settled, midX, midY, small, inside);
     else if (open) {
-      const points = open.layout.hubs.map((hub, n) => ({ g: open.groups[n], s: hub && this.now.per[open.groups[n]] ? this.project(this.place(open, hub)) : null }));
+      const points = open.layout.hubs.map((hub, n) => ({ g: open.groups[n], s: hub && this.now.per[open.groups[n]] && !this.behind(this.place(open, hub), open) ? this.project(this.place(open, hub)) : null }));
       for (const side of [-1, 1]) {
         let last = -99;
         points.filter((o) => o.s && (o.s[0] >= midX ? 1 : -1) === side).sort((a, b) => a.s![1] - b.s![1]).forEach(({ g, s }) => {
@@ -993,17 +1414,15 @@ export class Scene {
             const room = d.measureText(group.name).width + 8;
             const end = side > 0 ? Math.min(x + reach, area.right - room) : Math.max(x - reach, area.left + room);
             const w = this.tag(end + side * 4, ly, group.name, small ? '' : this.now.per[g].toLocaleString('en-GB'), color, alpha, side);
-            d.strokeStyle = 'rgba(255,255,255,.75)';
+            d.strokeStyle = 'rgba(255,255,255,.34)';
             d.beginPath();
-            d.moveTo(x + side * 8, y + (ly - y) * 0.25);
+            d.moveTo(x + side * 4, y + (ly - y) * 0.1);
             d.lineTo(x + (end - x) * 0.6, ly);
             d.lineTo(end + side * (w + 4), ly);
             d.stroke();
           }
-          d.strokeStyle = color; d.fillStyle = '#000'; d.lineWidth = 2;
-          d.beginPath(); d.arc(x, y, small ? 5 : 7, 0, TAU); d.fill(); d.stroke();
-          d.lineWidth = 1; d.fillStyle = color;
-          d.beginPath(); d.arc(x, y, 2.4, 0, TAU); d.fill();
+          d.fillStyle = '#fff';
+          d.beginPath(); d.arc(x, y, 2.2, 0, TAU); d.fill();
         });
       }
     }
@@ -1012,14 +1431,16 @@ export class Scene {
     if (at >= 0 && at < this.notes) {
       const s = this.project(this.at(at)), node = data.nodes[at];
       if (s) {
-        d.globalAlpha = 1; d.strokeStyle = '#fff';
-        d.beginPath(); d.arc(s[0], s[1], 9, 0, TAU); d.stroke();
+        const wide = Math.max(9, Math.min(this.height * 0.3, (this.atomSize() * 1.1 * FOCAL * this.height) / 2 / s[2])), out = wide * 0.707;
+        d.globalAlpha = wide > 40 ? 0.35 : 1; d.strokeStyle = '#fff';
+        d.beginPath(); d.arc(s[0], s[1], wide, 0, TAU); d.stroke();
         const side = s[0] > this.width - 260 ? -1 : 1;
-        d.beginPath(); d.moveTo(s[0] + side * 7, s[1] - 7); d.lineTo(s[0] + side * 24, s[1] - 24); d.stroke();
+        d.globalAlpha = 1;
+        d.beginPath(); d.moveTo(s[0] + side * out, s[1] - out); d.lineTo(s[0] + side * (out + 17), s[1] - out - 17); d.stroke();
         const group = data.groups[this.dotList[at].group];
         const links = this.links.get(at)?.length ?? 0;
         d.strokeStyle = '#fff';
-        this.tag(s[0] + side * 28, s[1] - 24, node.title, links ? `${group.name}, ${links} ${links === 1 ? 'link' : 'links'}` : group.name, mixed(this.looks[this.dotList[at].group].rgb), 1, side);
+        this.tag(s[0] + side * (out + 21), s[1] - out - 17, node.title, links ? `${group.name}, ${links} ${links === 1 ? 'link' : 'links'}` : group.name, mixed(this.looks[this.dotList[at].group].rgb), 1, side);
       }
     }
     d.globalAlpha = 1;
@@ -1050,24 +1471,26 @@ export class Scene {
   }
 
   private noteNames(settled: number, midX: number, midY: number, small: boolean, inside: (x: number, y: number) => boolean): void {
-    const near: [number, number, [number, number, number, number]][] = [];
+    const near: [number, number, [number, number, number, number]][] = [], atom = this.atomSize(), own = this.ball!;
     for (let i = 0; i < this.notes; i++) {
       if (this.ballOf[i] !== this.focus || !this.on[this.dotList[i].group] || this.timeline!.born[i] > this.age || i === this.hover || this.flare > 0.1 && this.used.includes(i) || this.wantSeek && this.found && !this.hot[i]) continue;
-      const s = this.project(this.at(i));
-      if (s && inside(s[0], s[1]) && inside(s[0] + this.length(i), s[1]) && Math.abs(s[2] - this.cam.dist) < this.cam.dist * 0.5) {
+      const at = this.at(i), s = this.project(at);
+      if (s && inside(s[0], s[1]) && inside(s[0] + this.length(i), s[1]) && Math.abs(s[2] - this.cam.dist) < this.cam.dist * 0.5 && !this.behind(at, own)) {
         near.push([Math.abs(s[2] - this.cam.dist) * 300 + Math.hypot(s[0] - midX, s[1] - midY) * 0.5 - Math.min(160, (this.links.get(i)?.length ?? 0) * 8), i, s]);
       }
     }
     near.sort((a, b) => a[0] - b[0]);
     const taken = (this.flare > 0.1 ? this.used : []).map((i) => this.project(this.at(i))).filter((s) => s !== null), had = taken.length, d = this.draw;
     for (const [, i, s] of near.slice(0, 60)) {
-      if (taken.length - had > (small ? 7 : 15)) break;
-      if (taken.some((b) => Math.abs(b[0] - s[0]) < 190 && Math.abs(b[1] - s[1]) < 26)) continue;
+      if (taken.length - had > (small ? 5 : 9)) break;
+      if (taken.some((b) => Math.abs(b[0] - s[0]) < 230 && Math.abs(b[1] - s[1]) < 46)) continue;
       taken.push(s);
       const alpha = 0.9 * settled * Math.min(1, ((this.nearFrom() - this.cam.dist) / this.base()) * 8);
       d.globalAlpha = Math.max(0, alpha); d.strokeStyle = 'rgba(255,255,255,.4)';
-      d.beginPath(); d.moveTo(s[0] + 4, s[1] - 4); d.lineTo(s[0] + 14, s[1] - 13); d.stroke();
-      this.tag(s[0] + 16, s[1] - 6, this.data!.nodes[i].title, '', '#fff', Math.max(0, alpha), 1);
+      const wide = Math.min(170, (atom * 0.8 * FOCAL * this.height) / 2 / s[2]), x = s[0] + wide * 0.7, y = s[1] - wide * 0.7;
+      d.beginPath(); d.moveTo(x + 4, y - 4); d.lineTo(x + 14, y - 13); d.stroke();
+      const parts = this.data!.nodes[i].parts.reduce((sum, p) => sum + p[1], 0), links = this.links.get(i)?.length ?? 0;
+      this.tag(x + 16, y - 6, this.data!.nodes[i].title, wide > 60 ? `${parts} ${parts === 1 ? 'paragraph' : 'paragraphs'}, ${links} ${links === 1 ? 'link' : 'links'}` : '', mixed(this.looks[this.dotList[i].group].rgb), Math.max(0, alpha), 1);
     }
   }
 

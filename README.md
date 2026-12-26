@@ -8,7 +8,7 @@ in the language you write in.
 ## What works today
 
 - **The brain:** your chats, notes, facts, tasks and appointments as points of light in a brain you can
-  turn. Ask it something and the parts it used light up
+  turn, or on a planet, a star, a galaxy and more. Ask it something and the parts it used light up
 - **Chat** with a local model that uses tools by itself: it searches the web, reads notes and mail, adds
   tasks and appointments, and works on the PC. Type `/` for commands: `/compact` sums up a long chat,
   `/brains` chooses what this chat may read, `/model` changes the model and its context

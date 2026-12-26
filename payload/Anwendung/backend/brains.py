@@ -48,7 +48,9 @@ LIKELY = 0.5
 ALIKE = 0.6
 MAX_VECTORS = 20_000
 COLORS = ("green", "cyan", "amber", "pink", "coral", "blue", "lime", "sand")
-SHAPES = ("brain", "planet", "galaxy", "hole")
+SHAPES = ("brain", "planet", "ringed", "star", "galaxy", "hole", "dna", "tree")
+# What new brains look like at first, one after the other, so a sky of them has variety.
+FIRST_SHAPES = ("planet", "ringed", "galaxy", "tree", "dna", "hole", "brain", "star")
 MAX_MINDS = 15
 # What is read out of the files. A higher number reads the code again after an update.
 READS = 2
@@ -86,7 +88,8 @@ def new_mind(con: sqlite3.Connection, name: str, auto: int = 1, offline: int = 1
     taken = [r[0] for r in con.execute("SELECT color FROM minds")]
     # The next colour that the fewest brains have.
     color = color or min(COLORS, key=taken.count)
-    return con.execute("INSERT INTO minds(name,color,auto,offline,created_at) VALUES(?,?,?,?,?)", (name, color, auto, offline, orbit.now_iso())).lastrowid
+    used = [r[0] for r in con.execute("SELECT shape FROM minds")]
+    return con.execute("INSERT INTO minds(name,color,shape,auto,offline,created_at) VALUES(?,?,?,?,?,?)", (name, color, min(FIRST_SHAPES, key=used.count), auto, offline, orbit.now_iso())).lastrowid
 
 
 def index() -> sqlite3.Connection:

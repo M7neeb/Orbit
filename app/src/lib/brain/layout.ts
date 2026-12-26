@@ -1,5 +1,6 @@
 /** Gives every dot its place: each group its own region, sized by its content, and linked notes close together. */
 import { pointMaker, random, type Random, type ShapeName } from './shapes';
+import { World } from './world';
 
 export type Dot = { key: string; group: number };
 type Links = Map<number, number[]>;
@@ -11,6 +12,8 @@ export class Layout {
   points = new Float32Array(0);
   /** The middle of each group's region, or null while it is empty. */
   hubs: (number[] | null)[] = [];
+  /** The land of a planet. */
+  world: World | null = null;
   private places = new Map<string, number[]>();
   private readonly rnd: Random = random(7);
   private readonly make: () => number[];
@@ -28,12 +31,30 @@ export class Layout {
   /** notes: how many of the first dots are notes. links: neighbours by dot number. */
   place(dots: Dot[], groups: number, notes: number, links: Links): void {
     const known = dots.filter((d) => this.places.has(d.key)).length;
-    if (known < dots.length * 0.5) this.arrange(dots, groups, notes, links);
+    if (this.shape === 'planet') this.settle(dots, groups, notes, links, known < dots.length * 0.5);
+    else if (known < dots.length * 0.5) this.arrange(dots, groups, notes, links);
     else this.extend(dots, links);
     this.points = new Float32Array(dots.length * 6);
     dots.forEach((d, i) => this.points.set(this.places.get(d.key)!, i * 6));
     this.places = new Map(dots.map((d) => [d.key, this.places.get(d.key)!]));
     this.hubs = this.middles(dots, groups);
+  }
+
+  /** On a planet every folder has its own land, and the paragraphs stand around their note like the lights of a town. */
+  private settle(dots: Dot[], groups: number, notes: number, links: Links, anew: boolean): void {
+    const count = Array.from({ length: groups }, () => 0), members = count.map((): number[] => []);
+    dots.slice(0, notes).forEach((d, i) => { count[d.group]++; members[d.group].push(i); });
+    if (anew) { this.places.clear(); this.world = new World(count); } else this.world!.grow(count);
+    const world = this.world!, six = (p: number[], high: number) => [p[0] * high, p[1] * high, p[2] * high, p[0] * high, p[1] * high, p[2] * high];
+    const found = dots.slice(0, notes).map((d) => this.places.get(d.key) ?? six(world.somewhere(d.group, this.rnd), 1.006));
+    if (anew) this.pull(found, dots, members, new Map(count.map((_, g) => [g, g])), notes, links);
+    const at = new Map(dots.slice(0, notes).map((d, i) => [d.key, found[i]]));
+    dots.forEach((d, i) => {
+      if (i < notes) { this.places.set(d.key, found[i]); return; }
+      if (this.places.has(d.key)) return;
+      const note = at.get(d.key.slice(0, d.key.lastIndexOf('/')))?.slice(0, 3);
+      this.places.set(d.key, six(world.somewhere(d.group, this.rnd, note), 1.002));
+    });
   }
 
   /** New things join what is there; nothing that has a place moves. */

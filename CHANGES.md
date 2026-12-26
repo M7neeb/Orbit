@@ -15,6 +15,8 @@
 - Work on the PC goes further: files and folders, commands and other programs, with undo.
 - Several brains: make as many as you like, put notes, projects and repos into each, and choose for every chat which ones ORBIT may read. Each brain has its own colour and shape, and its folders are its regions.
 - ORBIT can change the files in a brain, if you switch it on there: it corrects, adds to and tidies your notes, and each change can be undone.
+- Every brain is a world of its own: a brain, a planet with a continent for each folder, a ringed planet, a star, a galaxy, a black hole, a strand of DNA or a tree. With several of them the smaller ones become moons and planets, and the largest becomes the sun.
+- Up close every note is an atom: a proton or neutron for each paragraph and an electron for each link.
 - The brain can be explored: zoom goes to where you point, dragging moves you along, and a tap on a note shows how it begins and what it is linked with. Searching in a brain lights up what was found.
 - Commands in the chat: type / to see them. /compact sums up a long chat, /brains and /model change what this chat uses.
 - Besides Ollama, ORBIT runs models with llama.cpp and finds the fastest setup for your PC. The model loads while you type your first question.

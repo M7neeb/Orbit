@@ -276,10 +276,12 @@ def test_the_brain_follows_the_content(orbit, data, llama):
         slider.fill("1000")
         page.locator(".time b", has_text="Today").wait_for()
 
-        for shape in ("Planet", "Galaxy", "Black hole", "Brain"):
+        page.get_by_role("button", name="Shape: Brain").click()
+        for shape in ("Planet", "Ringed planet", "Star", "Galaxy", "Black hole", "DNA", "Tree", "Brain"):
             page.get_by_role("group", name="Shape").get_by_role("button", name=shape, exact=True).click()
             page.wait_for_function("orbitScene.state().morph === 1")
             page.wait_for_timeout(200)
+        assert page.evaluate("orbitScene.broken()") == [], "every world has a ground"
 
         ask(page, "Hello")
         page.wait_for_function("orbitScene.state().notes === 8")
