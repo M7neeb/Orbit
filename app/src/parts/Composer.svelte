@@ -9,6 +9,7 @@
   import Sees from './Sees.svelte';
   let { onsend }: { onsend: () => void } = $props();
   let box: HTMLTextAreaElement;
+  const narrow = matchMedia('(max-width: 760px)').matches;
   const touch = matchMedia('(pointer: coarse)').matches;
 
   let skills = $state.raw<Command[]>([]);
@@ -107,7 +108,7 @@
   {/if}
   {#if !open.length}<Sees />{/if}
   <form onsubmit={(e) => { e.preventDefault(); send(); }}>
-    <textarea bind:this={box} bind:value={chat.draft} onkeydown={key} rows="1" placeholder="Ask ORBIT, or / for commands" aria-label="Your message"
+    <textarea bind:this={box} bind:value={chat.draft} onkeydown={key} rows="1" placeholder={narrow ? 'Ask ORBIT' : 'Ask ORBIT, or / for commands'} aria-label="Your message"
       aria-autocomplete="list" aria-controls={open.length ? 'commands' : undefined} aria-activedescendant={open.length ? `command-${at}` : undefined}></textarea>
     <button type="button" class="think" aria-pressed={chat.think} title="Let the model think first. Slower, better for hard questions." onclick={() => chat.setThink(!chat.think)}>Think</button>
     {#if chat.live}

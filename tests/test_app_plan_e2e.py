@@ -104,6 +104,10 @@ def test_calendar(orbit, tmp_path, size):  # noqa: F811
         entry = page.get_by_role("button", name="Change Dentist")
         assert "09:30" in entry.inner_text()
         no_overflow(page)
+        if size[0] > 760:
+            month = page.get_by_role("grid", name="Days").bounding_box()
+            assert size[1] - 60 < month["y"] + month["height"] <= size[1], "the weeks fill the window"
+            assert page.get_by_role("gridcell", selected=True).get_by_text("Dentist").is_visible()
 
         entry.click()
         page.get_by_label("Place").fill("Cologne")

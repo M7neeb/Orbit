@@ -188,15 +188,26 @@
   i { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
   i.todo { background: none; border: 1.5px solid var(--soft); }
   .week button .names { display: none; }
-  @container (min-width: 700px) {
-    .week button { min-height: 104px; }
+  .week:last-child { border-bottom: 1px solid var(--line); }
+  /* The weeks share the height of the window. */
+  @media (min-width: 1181px) {
+    .two { min-height: 100%; align-items: stretch; }
+    .month { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100dvh - 118px); min-height: 460px; }
+    .week:not(.names) { flex: 1; min-height: 0; }
+    .day { align-content: start; }
+  }
+  @container (min-width: 500px) {
+    .week button { min-height: 78px; }
     .week button .names { display: grid; gap: 2px; width: 100%; font-size: 13px; line-height: 1.35; }
     .dots i:not(.todo) { display: none; }
     .dots { position: absolute; }
     .week button { position: relative; }
-    .dots { right: 10px; top: 19px; }
+    .dots { left: 36px; top: 19px; }
   }
   em { font-style: normal; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (min-width: 1181px) and (min-height: 760px) {
+    .week button em { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  }
   em::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
   em.off, .off b { text-decoration: line-through; color: var(--mute); }
   .week small { color: var(--mute); font-size: 13px; }

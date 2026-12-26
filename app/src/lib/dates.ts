@@ -35,6 +35,15 @@ export function inMonth(day: string, month: string): string {
   return [month + day.slice(7), last].sort()[0];
 }
 
+/** Where something from that day stands in a list with the newest first. */
+export function since(day: string, today: string): string {
+  const n = between(day, today);
+  if (n <= 0) return 'Today';
+  if (n === 1) return 'Yesterday';
+  if (n < 7) return 'Last 7 days';
+  return at(day).toLocaleDateString('en-GB', { month: 'long', ...(day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) });
+}
+
 export const GROUPS = ['Late', 'Today', 'Tomorrow', 'Next 7 days', 'Later', 'No date'] as const;
 export function groupOf(day: string | null, today: string): (typeof GROUPS)[number] {
   if (!day) return 'No date';

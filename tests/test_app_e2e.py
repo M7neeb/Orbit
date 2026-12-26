@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from talk import say
@@ -198,6 +199,39 @@ def test_edit_rename_and_delete(orbit, data, llama):
         page.get_by_text("No chats yet.").wait_for()
         assert api("/api/conversations")[1]["conversations"] == []
         assert errors == []
+
+
+def test_the_list_of_chats(orbit, data, size):
+    with server(orbit, data) as api, playwright.sync_playwright() as pw:
+        con = sqlite3.connect(next(data.rglob("orbit.db")))
+        now = datetime.now(timezone.utc)
+        for key, title, days in (("a", "Maths exam", 0), ("b", "Trip to Munich", 1), ("c", "Maths homework", 400)):
+            stamp = (now - timedelta(days=days)).isoformat()
+            con.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", (key, title, stamp, stamp))
+        con.commit()
+        con.close()
+        phone = size[0] < 760
+        page, errors = open_page(pw, api.url, size, path="/#/chat", **({"has_touch": True, "is_mobile": True} if phone else {}))
+        page.locator(".tool", has_text="Chats").click()
+        heads = page.locator(".list h2")
+        page.get_by_text("Trip to Munich").wait_for()
+        assert heads.all_inner_texts()[:2] == ["Today", "Yesterday"] and heads.count() == 3
+        page.get_by_label("Search chats").fill("maths")
+        page.get_by_text("Trip to Munich").wait_for(state="hidden")
+        assert page.locator(".list li").count() == 2
+        page.get_by_label("Search chats").fill("maths zebra")
+        page.get_by_text("No chat has these words.").wait_for()
+        page.get_by_label("Search chats").fill("")
+        rename = page.get_by_role("button", name="Rename Trip to Munich")
+        if phone:
+            assert not rename.is_visible(), "the name has the whole line"
+            page.get_by_role("button", name="More for Trip to Munich").click()
+        rename.click()
+        page.get_by_label("Name of the chat").fill("Trip to Hamburg")
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Trip to Hamburg", exact=True).wait_for()
+        no_overflow(page)
+        assert not errors
 
 
 def test_what_was_typed_is_never_lost(orbit, data, llama):

@@ -1,10 +1,15 @@
 import { expect, it } from 'vitest';
-import { add, addMonths, groupOf, inMonth, say, weeks } from '../src/lib/dates';
+import { add, addMonths, groupOf, inMonth, say, since, weeks } from '../src/lib/dates';
 
 it('names days the way people do', () => {
   const today = '2026-12-26';
   expect(['2026-12-26', '2026-12-27', '2026-12-25', '2026-12-31', '2026-12-20', '2027-01-04'].map((d) => say(d, today)))
     .toEqual(['Today', 'Tomorrow', 'Yesterday', 'Thursday', 'Sun 20 Dec', 'Mon 4 Jan 2027']);
+});
+
+it('puts older things under their month', () => {
+  expect(['2026-12-27', '2026-12-26', '2026-12-25', '2026-12-20', '2026-12-19', '2026-11-30', '2025-12-26'].map((d) => since(d, '2026-12-26')))
+    .toEqual(['Today', 'Today', 'Yesterday', 'Last 7 days', 'December', 'November', 'December 2025']);
 });
 
 it('lays out whole weeks from Monday, also over a year and a clock change', () => {

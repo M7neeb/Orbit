@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { chat, type Conversation } from '../lib/chat.svelte';
+  import { iso, since } from '../lib/dates';
   import { view } from '../lib/view.svelte';
   import Composer from '../parts/Composer.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -10,6 +11,20 @@
   let renaming = $state<string | null>(null);
   let name = $state('');
   let deleting = $state<string | null>(null);
+  /** On a touch screen: the chat whose buttons are shown. */
+  let acting = $state<string | null>(null);
+  let search = $state('');
+  const words = $derived(search.toLowerCase().split(/\s+/).filter(Boolean));
+  const groups = $derived.by(() => {
+    const today = iso(new Date()), out: { name: string; chats: Conversation[] }[] = [];
+    for (const c of chat.conversations) {
+      if (!words.every((w) => c.title.toLowerCase().includes(w))) continue;
+      const name = since(iso(new Date(c.updated_at)), today);
+      if (out.at(-1)?.name === name) out.at(-1)!.chats.push(c);
+      else out.push({ name, chats: [c] });
+    }
+    return out;
+  });
   let thread = $state<HTMLElement>();
   let stick = $state(true);
 
@@ -36,7 +51,7 @@
   function rename(c: Conversation) {
     renaming = c.id;
     name = c.title;
-    deleting = null;
+    deleting = acting = null;
   }
   async function saved(e: SubmitEvent, c: Conversation) {
     e.preventDefault();
@@ -54,7 +69,7 @@
 
 <section class="chat" aria-label="Chat">
   <header>
-    <button class="tool" aria-expanded={list} onclick={() => { list = !list; deleting = renaming = null; }}><Icon name={list ? 'close' : 'list'} />Chats</button>
+    <button class="tool" aria-expanded={list} onclick={() => { list = !list; deleting = renaming = acting = null; search = ''; }}><Icon name={list ? 'close' : 'list'} />Chats</button>
     <h1 title={chat.title}>{chat.title}</h1>
     <button class="tool" onclick={fresh}><Icon name="plus" />New</button>
   </header>
@@ -62,8 +77,11 @@
   {#if list}
     <div class="list">
       {#if chat.conversations.length}
-        <ul>{#each chat.conversations as c (c.id)}
-          <li class={{ now: c.id === chat.id }}>
+        <input class="in" type="search" bind:value={search} placeholder="Search chats" aria-label="Search chats">
+        {#each groups as g (g.name)}
+        <h2>{g.name}</h2>
+        <ul>{#each g.chats as c (c.id)}
+          <li class={{ now: c.id === chat.id, acting: acting === c.id }}>
             {#if renaming === c.id}
               <form onsubmit={(e) => saved(e, c)}><input bind:value={name} {@attach focus} maxlength="120" aria-label="Name of the chat"><button class="link">Save</button></form>
             {:else if deleting === c.id}
@@ -72,10 +90,13 @@
             {:else}
               <button class="name" onclick={() => open(c)} aria-current={c.id === chat.id}>{c.title}</button>
               <small>{c.running ? 'answering' : when(c.updated_at)}</small>
-              <button class="link" aria-label={`Rename ${c.title}`} onclick={() => rename(c)}>Rename</button><button class="link" aria-label={`Delete ${c.title}`} onclick={() => { deleting = c.id; }}>Delete</button>
+              <span class="acts"><button class="link" aria-label={`Rename ${c.title}`} onclick={() => rename(c)}>Rename</button><button class="link" aria-label={`Delete ${c.title}`} onclick={() => { deleting = c.id; acting = null; }}>Delete</button></span>
+              <button class="link dots" aria-label={`More for ${c.title}`} aria-expanded={acting === c.id} onclick={() => { acting = acting === c.id ? null : c.id; }}><Icon name="more" /></button>
             {/if}
           </li>
         {/each}</ul>
+        {:else}<p class="quiet none">No chat has these words.</p>
+        {/each}
       {:else}<p class="quiet">No chats yet.</p>{/if}
     </div>
   {:else}
@@ -103,8 +124,25 @@
   .thread > :global(.answer + .mine) { margin-top: 14px; }
   .thread > .quiet { margin: auto 0; }
   .end { position: absolute; right: 44px; bottom: 112px; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 14px; background: #000; border: 1px solid var(--edge); font-size: 14px; }
+  .list { padding-right: 12px; }
+  h2 { font-size: 14px; font-weight: 500; color: var(--mute); margin: 24px 0 4px; }
+  .none { margin-top: 20px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 16px; min-height: 50px; border-bottom: 1px solid var(--line); }
+  li { position: relative; display: flex; align-items: center; gap: 16px; min-height: 48px; border-top: 1px solid var(--line); }
+  li:last-child { border-bottom: 1px solid var(--line); }
+  .acts { display: flex; gap: 16px; }
+  @media (hover: hover) and (pointer: fine) {
+    .dots { display: none; }
+    /* They lie over the time, so a row does not move under the mouse. */
+    .acts { position: absolute; right: 0; top: 1px; bottom: 1px; align-items: center; padding-left: 20px; background: #000; opacity: 0; }
+    li:hover .acts, .acts:focus-within { opacity: 1; }
+  }
+  @media not ((hover: hover) and (pointer: fine)) {
+    .acts { display: none; }
+    .acting .acts { display: flex; }
+    .acting small { display: none; }
+    .dots { display: grid; place-items: center; width: 44px; margin: 0 -12px 0 -14px; }
+  }
   li .name, .sure { flex: 1; text-align: left; min-height: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
   .sure { line-height: 48px; }
   li .name:hover, .now .name { color: var(--ink); }
@@ -117,7 +155,7 @@
   @media (max-width: 760px) {
     .chat { left: 0; width: auto; padding: calc(4px + var(--safe-top)) 16px 0; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); background: rgba(0, 0, 0, .84); gap: 8px; }
     :global(.typing) .chat { bottom: calc(var(--keys) + 10px); }
-    .thread { padding-right: 0; }
+    .thread, .list { padding-right: 0; }
     .end { right: 16px; bottom: 74px; }
   }
 </style>
