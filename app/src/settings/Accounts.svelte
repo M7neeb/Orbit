@@ -12,7 +12,7 @@
   const cals = new Setting<Calendars>('/api/calendars');
   const KINDS: [string, string][] = [['icloud', 'iCloud'], ['gmail', 'Gmail'], ['other', 'Another provider']];
   const SOURCES = { icloud: 'iCloud', google: 'Google', untis: 'WebUntis' };
-  const blank = () => ({ kind: 'icloud', address: '', name: '', password: '', apple_id: '', imap_host: '', smtp_host: '', smtp_port: '' });
+  const blank = () => ({ kind: 'icloud', address: '', name: '', password: '', apple_id: '', imap_host: '', imap_port: '', smtp_host: '', smtp_port: '' });
   let form = $state(blank());
   let adding = $state(false);
   let google = $state({ name: '', url: '' });
@@ -31,7 +31,7 @@
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const f = form, other = f.kind === 'other';
-    const body = { kind: f.kind, address: f.address.trim(), name: f.name.trim(), password: f.password.trim(), ...(f.kind === 'icloud' && f.apple_id.trim() && { apple_id: f.apple_id.trim() }), ...(other && { imap_host: f.imap_host.trim(), imap_port: 993, smtp_host: f.smtp_host.trim(), ...(f.smtp_port && { smtp_port: +f.smtp_port }) }) };
+    const body = { kind: f.kind, address: f.address.trim(), name: f.name.trim(), password: f.password.trim(), ...(f.kind === 'icloud' && f.apple_id.trim() && { apple_id: f.apple_id.trim() }), ...(other && { imap_host: f.imap_host.trim(), imap_port: +f.imap_port || 993, smtp_host: f.smtp_host.trim(), ...(f.smtp_port && { smtp_port: +f.smtp_port }) }) };
     if (!(await mail.change('/api/mail/accounts', body, { note: 'Connected. The first mails arrive in a moment.' }))) return;
     [form, adding] = [blank(), false];
     // Its calendars are found a little later.
@@ -63,7 +63,7 @@
       <label>Your name, as others see it<input class="in" bind:value={form.name} maxlength="100" autocomplete="off"></label>
       {#if form.kind === 'icloud'}<label>Apple Account, if it has a different address<input class="in" type="email" bind:value={form.apple_id} autocomplete="off"></label>{/if}
       {#if form.kind === 'other'}
-        <div class="pair"><label>IMAP server<input class="in" bind:value={form.imap_host} required autocomplete="off" spellcheck="false"></label><label>SMTP server<input class="in" bind:value={form.smtp_host} required autocomplete="off" spellcheck="false"></label><label>SMTP port<input class="in" type="number" min="1" max="65535" bind:value={form.smtp_port} placeholder="465"></label></div>
+        <div class="pair"><label>IMAP server<input class="in" bind:value={form.imap_host} required autocomplete="off" spellcheck="false"></label><label>IMAP port<input class="in" type="number" min="1" max="65535" bind:value={form.imap_port} placeholder="993"></label><label>SMTP server<input class="in" bind:value={form.smtp_host} required autocomplete="off" spellcheck="false"></label><label>SMTP port<input class="in" type="number" min="1" max="65535" bind:value={form.smtp_port} placeholder="465"></label></div>
       {/if}
       <label>App password<input class="in" type="password" bind:value={form.password} required minlength="4" autocomplete="off"></label>
       <p class="quiet">{#if form.kind === 'icloud'}Make one at <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a>, under Sign-In and Security.{:else if form.kind === 'gmail'}Make one at <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">myaccount.google.com/apppasswords</a>. Google asks for two-step sign-in first.{:else}Use an app password if your provider has them.{/if} Windows keeps it encrypted.</p>

@@ -3,6 +3,7 @@
   import { brain } from './lib/brain/brain.svelte';
   import { news } from './lib/news.svelte';
   import { importOld } from './lib/old';
+  import { sky } from './lib/weather.svelte';
   import { lookOf, type Frame } from './lib/brain/scene';
   import { device } from './lib/device.svelte';
   import { chat } from './lib/chat.svelte';
@@ -82,6 +83,7 @@
     if (panel === 'kalender') view.go('calendar', null, true);
     if (reminder) news.remind(reminder[1] as 'task' | 'event', +reminder[2]);
     void importOld().then(() => plan.load());
+    sky.start();
     const quiet = news.start();
     void chat.refresh();
     if (view.start) void chat.open(view.start);

@@ -18,13 +18,13 @@
   let openProject = $state<number | null>(null);
   let pform = $state({ name: '', description: '', due: '' });
 
-  // The address holds the project that is shown, the task that is open, or both: "p3", "12", "p3.12".
+  // The address holds the project that is shown, the task that is open, or both: "p3", "12", "p3.12". p0 stands for no project.
   const place = $derived(view.item?.match(/^(?:p(\d+))?\.?(\d+)?$/));
   const filter = $derived(place?.[1] ? +place[1] : null);
   const editing = $derived(place?.[2] ? +place[2] : null);
-  const show = (project: number | null, task: number | null) => view.go('tasks', [project && `p${project}`, task].filter(Boolean).join('.') || null, true);
+  const show = (project: number | null, task: number | null) => view.go('tasks', [project !== null && `p${project}`, task].filter(Boolean).join('.') || null, true);
   const close = () => show(filter, null);
-  const shown = $derived((plan.data?.tasks ?? []).filter((t) => filter === null || t.project_id === filter));
+  const shown = $derived((plan.data?.tasks ?? []).filter((t) => filter === null || (t.project_id ?? 0) === filter));
   const open = $derived(shown.filter((t) => !t.done_at));
   const done = $derived(shown.filter((t) => t.done_at).sort((a, b) => b.done_at!.localeCompare(a.done_at!)));
   const groups = $derived(GROUPS.map((name) => ({ name, tasks: open.filter((t) => groupOf(t.due_date, plan.today) === name) })).filter((g) => g.tasks.length));
@@ -47,7 +47,7 @@
     if (!quick.trim() || busy) return;
     busy = true;
     const text = quick;
-    const made = await plan.change<Task>('POST', 'quick', { kind: 'task', text, project_id: filter });
+    const made = await plan.change<Task>('POST', 'quick', { kind: 'task', text, project_id: filter || null });
     busy = false;
     if (!made) return;
     if (quick === text) quick = '';
@@ -136,7 +136,7 @@
         <form class="quick" onsubmit={add}><input class="in" bind:value={quick} maxlength="300" placeholder="Call mum tomorrow at 5pm" aria-label="New task" autocomplete="off"><button class="b" disabled={busy || !quick.trim()}>Add</button></form>
         {#if plan.projects.length}
           <select class="in" aria-label="Project" value={filter === null ? '' : String(filter)} onchange={(e) => pick(e.currentTarget.value)}>
-            <option value="">All projects</option>{#each plan.projects.filter((p) => !p.archived_at || p.id === filter) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            <option value="">All projects</option><option value="0">Without a project</option>{#each plan.projects.filter((p) => !p.archived_at || p.id === filter) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
         {/if}
       </div>
@@ -158,14 +158,14 @@
               {:else}
                 <div class={['line', { done: t.done_at }]}>
                   <button class="tick" role="checkbox" aria-checked={!!t.done_at} aria-label={t.title} onclick={() => tick(t, !t.done_at)}><span>{#if t.done_at}<Icon name="done" />{/if}</span></button>
-                  <button class="name" onclick={() => show(filter, t.id)}><b><span class="sr">Change </span>{t.title}</b>{#if (t.due_date && !['Today', 'Tomorrow'].includes(g.name)) || t.due_time || (t.project_id && filter === null)}<small>{[t.due_date && !['Today', 'Tomorrow'].includes(g.name) ? say(t.due_date, plan.today) : '', t.due_time, filter === null ? plan.project(t.project_id)?.name : ''].filter(Boolean).join(', ')}</small>{/if}</button>
+                  <button class="name" onclick={() => show(filter, t.id)}><b><span class="sr">Change </span>{t.title}</b>{#if (t.due_date && !['Today', 'Tomorrow'].includes(g.name)) || t.due_time || (t.project_id && filter === null) || (t.remind_at && !t.done_at)}<small>{[t.due_date && !['Today', 'Tomorrow'].includes(g.name) ? say(t.due_date, plan.today) : '', t.due_time, filter === null ? plan.project(t.project_id)?.name : '', t.remind_at && !t.done_at ? `reminder ${say(t.remind_at.slice(0, 10), plan.today).toLowerCase()}, ${t.remind_at.slice(11, 16)}` : ''].filter(Boolean).join(', ')}</small>{/if}</button>
                 </div>
               {/if}
             </li>
           {/each}
         </ul>
       {/each}
-      {#if plan.data && part === 'open' && !open.length}<p class="quiet">{done.length ? 'All done.' : filter === null ? 'Nothing to do yet. Write a task above; ORBIT understands the date and time in it.' : 'No tasks in this project yet.'}</p>{/if}
+      {#if plan.data && part === 'open' && !open.length}<p class="quiet">{done.length ? 'All done.' : filter === null ? 'Nothing to do yet. Write a task above; ORBIT understands the date and time in it.' : filter ? 'No tasks in this project yet.' : 'Every task has a project.'}</p>{/if}
       {#if plan.data && part === 'done' && !done.length}<p class="quiet">Tasks you tick off stay here for 30 days.</p>{/if}
     {/if}
   </div>

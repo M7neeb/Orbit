@@ -1,4 +1,4 @@
-"""Calendar, tasks and notes on the new screens: add, change, finish, delete, come back, and nothing is lost."""
+"""Calendar, tasks and notes: add, change, finish, delete, come back, and nothing is lost."""
 from __future__ import annotations
 
 import datetime as dt
@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 from test_memory_api import server, wait
-from test_next_e2e import clean, nav, no_overflow, open_page, size  # noqa: F401
+from test_app_e2e import clean, nav, no_overflow, open_page, size  # noqa: F401
 
 playwright = pytest.importorskip("playwright.sync_api")
 TODAY = dt.date.today()
@@ -202,7 +202,7 @@ def test_the_page_follows_other_devices(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         note = api("/api/plan/notes", {"title": "Plan", "body": "one"})[1]["id"]
         page, errors = open_page(pw, api.url)
-        page.goto(f"{api.url}/next#/notes/{note}")
+        page.goto(f"{api.url}/#/notes/{note}")
         box = page.get_by_label("Note", exact=True)
         page.wait_for_function("document.querySelector('textarea')?.value === 'one'")
         api(f"/api/plan/notes/{note}", {"body": "two"}, method="PUT")
@@ -266,7 +266,7 @@ def test_typing_while_the_note_before_is_saved(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         one, two = (api("/api/plan/notes", {"title": t, "body": t})[1]["id"] for t in ("One", "Two"))
         page, errors = open_page(pw, api.url)
-        page.goto(f"{api.url}/next#/notes/{one}")
+        page.goto(f"{api.url}/#/notes/{one}")
         box = page.get_by_label("Note", exact=True)
         page.wait_for_function("document.querySelector('textarea')?.value === 'One'")
         page.evaluate("""() => { const real = fetch; window.fetch = async (path, o) => {
@@ -295,7 +295,7 @@ def test_the_same_note_changed_on_two_devices(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         note = api("/api/plan/notes", {"title": "Plan", "body": "old"})[1]["id"]
         page, errors = open_page(pw, api.url)
-        page.goto(f"{api.url}/next#/notes/{note}")
+        page.goto(f"{api.url}/#/notes/{note}")
         page.wait_for_function("document.querySelector('textarea')?.value === 'old'")
         api(f"/api/plan/notes/{note}", {"body": "from the phone"}, method="PUT")
         page.get_by_label("Note", exact=True).fill("from the PC")
@@ -309,7 +309,7 @@ def test_text_survives_a_reload_and_a_failed_delete(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         note = api("/api/plan/notes", {"title": "Plan", "body": "old"})[1]["id"]
         page, errors = open_page(pw, api.url)
-        page.goto(f"{api.url}/next#/notes/{note}")
+        page.goto(f"{api.url}/#/notes/{note}")
         page.wait_for_function("document.querySelector('textarea')?.value === 'old'")
         page.route("**/api/plan/notes/*", lambda r: r.abort())
         page.get_by_label("Note", exact=True).fill("new")
@@ -376,7 +376,7 @@ def test_a_changed_field_elsewhere_is_taken_over(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         note = api("/api/plan/notes", {"title": "Old", "body": "old"})[1]["id"]
         page, errors = open_page(pw, api.url)
-        page.goto(f"{api.url}/next#/notes/{note}")
+        page.goto(f"{api.url}/#/notes/{note}")
         page.wait_for_function("document.querySelector('textarea')?.value === 'old'")
         api(f"/api/plan/notes/{note}", {"title": "New", "body": "from the phone"}, method="PUT")
         page.get_by_label("Title").fill("New")
@@ -395,4 +395,33 @@ def test_an_open_task_keeps_its_text_when_another_is_ticked(orbit, tmp_path):
         page.get_by_role("checkbox", name="Second").click()
         page.get_by_text("Done: Second").wait_for()
         assert page.get_by_label("Task", exact=True).input_value() == "First, but longer"
+        assert not errors, errors
+
+
+def test_what_belongs_nowhere_and_what_comes_later(orbit, tmp_path):
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        project = api("/api/plan/projects", {"name": "Maths"})[1]["id"]
+        api("/api/plan/tasks", {"title": "In a project", "project_id": project})
+        loose = api("/api/plan/tasks", {"title": "On its own"})[1]["id"]
+        for n in range(1, 8):
+            api("/api/plan/events", {"title": f"Meeting {n}", "date": day(n), "place": "Cologne"})
+        with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
+            con.execute("UPDATE plan_tasks SET remind_at=? WHERE id=?", (day(1) + "T17:30:00", loose))
+        con.close()
+        page, errors = open_page(pw, api.url, path="/#/tasks")
+        page.get_by_label("Project", exact=True).select_option("0")
+        page.get_by_role("button", name="Change In a project").wait_for(state="detached")
+        page.reload()
+        entry = page.get_by_role("button", name="Change On its own")
+        assert "reminder tomorrow, 17:30" in entry.inner_text()
+        assert page.get_by_role("button", name="Change In a project").count() == 0
+        quick(page, "New task", "Also on its own")
+        page.get_by_role("button", name="Change Also on its own").wait_for()
+        assert next(t for t in plan(api, "tasks") if t["title"] == "Also on its own")["project_id"] is None
+
+        nav(page, "Calendar")
+        page.get_by_role("button", name="Meeting 5").wait_for()
+        assert page.get_by_role("button", name="Meeting 6").count() == 0
+        page.get_by_role("button", name="Show more").click()
+        page.get_by_role("button", name="Meeting 7").wait_for()
         assert not errors, errors

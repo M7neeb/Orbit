@@ -2,7 +2,7 @@ import { api } from './api';
 import { add, iso } from './dates';
 
 export type Project = { id: number; name: string; description: string; due_date: string | null; archived_at: string | null; open_tasks: number; notes: number };
-export type Task = { id: number; title: string; project_id: number | null; due_date: string | null; due_time: string | null; done_at: string | null };
+export type Task = { id: number; title: string; project_id: number | null; due_date: string | null; due_time: string | null; remind_at: string | null; done_at: string | null };
 export type Appointment = {
   id: number; title: string; date: string; time: string | null; end_time: string | null; place: string; remind_before: number | null;
   calendar: string | null; calendar_name: string | null; color: string | null; editable: boolean; recurring: number; status: string | null; info: string | null;

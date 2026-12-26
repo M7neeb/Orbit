@@ -73,7 +73,7 @@ class Reader {
     if (this.page) this.remember(this.page);
   }
 
-  private remember(page: Page): void {
+  remember(page: { title: string; url: string }): void {
     this.recent = [{ title: page.title, url: page.url, at: new Date().toISOString() }, ...this.recent.filter((r) => r.url !== page.url)].slice(0, 20);
     try {
       localStorage.setItem(KEY, JSON.stringify(this.recent));

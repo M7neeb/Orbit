@@ -1,16 +1,16 @@
-"""PC, Memory, Skills, Timetable, Phone and Self-development on the new screens."""
+"""PC, Memory, Skills, Timetable, Phone and Self-development."""
 from __future__ import annotations
 
 import json
 import sqlite3
 
 import pytest
+from mail_world import TS
 from test_memory_api import server, wait
-from test_next_e2e import nav, no_overflow, open_page, size  # noqa: F401
-from test_next_settings_e2e import section
+from test_app_e2e import nav, no_overflow, open_page, size  # noqa: F401
+from test_app_settings_e2e import section
 from test_pc_api import APPS, FILES
 from test_phone_api import pair
-from test_phone_e2e import TS
 from test_skills_api import BRIEFE, install_zip, put_skill, skill_md
 from test_skills_e2e import world  # noqa: F401
 from test_untis_api import QR
@@ -29,7 +29,7 @@ def phone_page(pw, api):
     page = context.new_page()
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(f"http://pc.localhost:{port}/next")
+    page.goto(f"http://pc.localhost:{port}/")
     page.wait_for_function("window.orbitScene")
     return page, errors
 
@@ -95,10 +95,10 @@ def test_memory(orbit, tmp_path, size):  # noqa: F811
         no_overflow(page)
 
         number = api("/api/memory", {"text": "Plays chess"})[1]["id"]
-        page.goto(api.url + f"/next#/memory/{number}")
+        page.goto(api.url + f"/#/memory/{number}")
         page.reload()
         page.locator("li.here", has_text="Plays chess").wait_for()
-        page.goto(api.url + "/next#/memory/99999")
+        page.goto(api.url + "/#/memory/99999")
         page.reload()
         page.wait_for_function("location.hash === '#/memory'")
         assert not errors, errors
@@ -225,7 +225,7 @@ def test_phone_setup_at_the_pc(orbit, tmp_path, monkeypatch, size):  # noqa: F81
 def test_phone_setup_says_what_tailscale_needs(orbit, tmp_path, monkeypatch, problem, says):
     monkeypatch.setenv("ORBIT_TAILSCALE_FAKE", json.dumps({**TS, "problem": problem, "enable_url": "https://login.tailscale.com/f/serve"}))
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        page, errors = open_page(pw, api.url, path="/next#/settings/phone")
+        page, errors = open_page(pw, api.url, path="/#/settings/phone")
         # Only the answer to "Add a phone" knows about the address; looking again finds nothing wrong.
         page.route("**/api/phone", lambda r: r.fulfill(json={"devices": [], "pairing": {"code": "123456", "expires_at": "2099-01-01 10:00:00"}, "tailscale": {**TS, "problem": None if problem == "https_off" else problem}}))
         page.get_by_role("button", name="Add a phone").or_(page.get_by_role("button", name="New code")).click()
@@ -260,7 +260,7 @@ def test_self_development(orbit, tmp_path, size):  # noqa: F811
         with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
             con.execute("INSERT INTO dev_runs(id,status,started_at,cycles_completed,summary) VALUES('r1','paused_user_back','2026-12-26T09:00:00+00:00',2,'You are back.')")
             con.execute("INSERT INTO dev_cycles(run_id,cycle_no,status,started_at,finished_at,summary) VALUES('r1',1,'accepted',datetime('now'),datetime('now'),'A clearer error text')")
-        page, errors = open_page(pw, api.url, size, path="/next#/settings/development")
+        page, errors = open_page(pw, api.url, size, path="/#/settings/development")
         page.get_by_role("heading", name="Paused, because you came back").wait_for()
         page.get_by_text("Steps of this run").click()
         page.get_by_text("Step 1, kept").wait_for()

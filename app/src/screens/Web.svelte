@@ -87,8 +87,8 @@
         <p class="now"><b>{sky.data.now.temp} °C</b> {sky.data.now.text}<small>{sky.data.place ? `in ${sky.data.place}` : 'where you are'}</small></p>
         <ul class="days">{#each sky.data.days.slice(0, 5) as d (d.date)}<li><b>{say(d.date, plan.today)}</b><span>{d.text}</span><span>{d.min} to {d.max} °C</span><small>Rain {d.rain}%</small></li>{/each}</ul>
       {:else if sky.placeless}
-        <p class="quiet">{sky.denied || !canLocate() ? 'This device does not share its place. You can set a city in the settings on the PC.' : 'For the weather ORBIT needs to know roughly where you are. The place is rounded to about a kilometre.'}</p>
-        {#if canLocate() && !sky.denied}<button class="b" disabled={sky.looking} onclick={() => sky.locate()}>{sky.looking ? 'Looking' : 'Use my place'}</button>{/if}
+        <p class="quiet">{!canLocate() ? 'This device does not share its place. You can set a city in the settings on the PC.' : sky.denied ? 'This device does not share its place. Allow it in the browser and try again, or set a city in the settings on the PC.' : 'For the weather ORBIT needs to know roughly where you are. The place is rounded to about a kilometre.'}</p>
+        {#if canLocate()}<button class="b" disabled={sky.looking} onclick={() => sky.locate()}>{sky.looking ? 'Looking' : sky.denied ? 'Try again' : 'Use my place'}</button>{/if}
       {:else if !sky.problem}<p class="quiet" role="status">Looking up the weather</p>
       {/if}
       {#if sky.problem}<p class="bad">{sky.problem} <button class="link" onclick={() => sky.load()}>Try again</button></p>{/if}

@@ -34,8 +34,10 @@
   const due = $derived(byDay((plan.data?.tasks ?? []).filter((t) => t.due_date && !t.done_at), (t) => t.due_date!));
   const events = $derived(by.get(day) ?? []);
   const tasks = $derived(due.get(day) ?? []);
-  // A timetable would fill the list with lessons.
-  const next = $derived((plan.data?.events ?? []).filter((e) => e.date > day && e.date >= plan.today && e.calendar !== 'untis' && e.status !== 'cancelled').slice(0, 5));
+  // A timetable would fill the short list with lessons.
+  let all = $state(false);
+  const ahead = $derived((plan.data?.events ?? []).filter((e) => e.date > day && e.date >= plan.today && e.status !== 'cancelled'));
+  const next = $derived(all ? ahead.slice(0, 40) : ahead.filter((e) => e.calendar !== 'untis').slice(0, 5));
 
   // Months before the last 30 days are only fetched when he goes there.
   $effect(() => { const first = rows[0][0]; untrack(() => plan.reach(first)); });
@@ -153,9 +155,10 @@
         <h3>Due</h3>
         <ul>{#each tasks as t (t.id)}<li><button class="entry" onclick={() => view.go('tasks', String(t.id))}><time>{t.due_time ?? ''}</time><span><b>{t.title}</b></span></button></li>{/each}</ul>
       {/if}
-      {#if next.length}
+      {#if ahead.length}
         <h3>Coming up</h3>
-        <ul>{#each next as e (e.id)}<li><button class="entry" onclick={() => go(e.date)}><time>{e.time ?? 'All day'}</time><span><b>{e.title}</b><small>{say(e.date, plan.today)}</small></span></button></li>{/each}</ul>
+        <ul>{#each next as e (e.id)}<li><button class="entry" onclick={() => go(e.date)}><time>{e.time ?? 'All day'}</time><span><b>{e.title}</b><small>{[say(e.date, plan.today), e.place].filter(Boolean).join(', ')}</small></span></button></li>{/each}</ul>
+        {#if all || ahead.length > next.length}<button class="link" onclick={() => { all = !all; }}>{all ? 'Show less' : 'Show more'}</button>{/if}
       {/if}
     </div>
   </div>

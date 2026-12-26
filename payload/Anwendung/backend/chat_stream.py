@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import engine, main as orbit, models, skills, tools
+from . import engine, main as orbit, models, skills, tools, web
 
 router = APIRouter()
 RUNS: dict[str, "Run"] = {}
@@ -357,7 +357,7 @@ async def work(run: Run) -> None:
         orbit.spawn_background(orbit.index_memory())
         learn_soon()
         if run.device is not None and not orbit.phone_in_front(run.device):
-            message = {"title": "ORBIT", "body": run.text[:140], "tag": "reply", "url": "/"}
+            message = {"title": "ORBIT", "body": run.text[:140], "tag": "reply", "url": f"/#/chat/{run.conversation_id}"}
             orbit.spawn_background(asyncio.to_thread(orbit.push_now, message, run.device))
 
 
@@ -408,6 +408,10 @@ def public(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
     for name in ("used", "steps", "asks", "sources"):
         out[name] = json.loads(row[name]) if row[name] else []
     out["asks"] = tools.ask_states(con, out["asks"])
+    # Answers from before the sources had a place of their own end with them as text.
+    if not out["sources"] and (old := web.SOURCES_TEXT.search(out["content"])):
+        out["content"] = out["content"][:old.start()]
+        out["sources"] = [{"title": title, "url": url} for title, url in web.SOURCE_LINE.findall(old[0])]
     return out
 
 

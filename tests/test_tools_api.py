@@ -302,3 +302,14 @@ def test_a_refused_change_leaves_no_new_project(orbit, data, llama):
         step = steps(ask(api, "Change it"))[0]
         assert number and step["state"] == "failed" and "too long" in step["detail"]
         assert table(data, "SELECT COUNT(*) FROM plan_projects") == [(0,)]
+
+
+def test_sources_of_older_answers_are_a_list(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        api("/api/chat", {"message": "Hallo", "conversation_id": "old"})
+        with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
+            con.execute("UPDATE messages SET content=? WHERE role='assistant'", ("It started.\n\nQuellen:\n1. Moon – now – https://a.example/x\n2. Two – https://b.example/",))
+        con.close()
+        answer = api("/api/history?conversation_id=old")[1]["messages"][-1]
+        assert answer["content"] == "It started."
+        assert answer["sources"] == [{"title": "Moon – now", "url": "https://a.example/x"}, {"title": "Two", "url": "https://b.example/"}]

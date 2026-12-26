@@ -28,7 +28,7 @@
   {#if t.has_token}
     <Switch label="Telegram" what={t.linked ? `Connected with ${t.user ?? 'you'}${t.bot ? `, through @${t.bot}` : ''}` : t.bot ? `The bot is @${t.bot}` : ''} on={t.enabled} off={tg.busy} onset={(enabled) => tg.change('/api/telegram', { enabled }, { whole: true })} />
     {#if t.enabled && !t.linked && t.link_code}
-      <section><h3>Connect your chat</h3><p>Open {#if t.bot}<a href={`https://t.me/${t.bot}`} target="_blank" rel="noopener noreferrer">@{t.bot}</a>{:else}your bot{/if} in Telegram and send it this code:</p><p class="code">{t.link_code}</p></section>
+      <section><h3>Connect your chat</h3><p>Open {#if t.bot}<a href={`https://t.me/${t.bot}?start=${t.link_code}`} target="_blank" rel="noopener noreferrer">@{t.bot}</a>{:else}your bot{/if} in Telegram and send it this:</p><p class="code">/start {t.link_code}</p></section>
     {/if}
     {#if t.problem}<p class="bad">{t.problem}</p>{/if}
     <div class="row">{#if t.linked}<Sure what="this chat" word="Disconnect" ask="Disconnect this chat?" onyes={() => tg.change('/api/telegram/unlink', {}, { whole: true })} />{/if}<button class="link" onclick={() => { renew = !renew; }}>Use another bot</button></div>

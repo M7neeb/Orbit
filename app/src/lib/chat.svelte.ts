@@ -1,4 +1,5 @@
 import { api, ApiError, lines } from './api';
+import { reader } from './reader.svelte';
 import { view } from './view.svelte';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
@@ -273,7 +274,7 @@ class Chat {
         live.steps[event.step.id] = event.step;
         break;
       case 'ask': live.asks.push(event.ask); break;
-      case 'sources': live.sources = event.sources; break;
+      case 'sources': live.sources = event.sources; for (const s of [...event.sources].reverse()) reader.remember(s); break;
       case 'stats': case 'done': live.stats = event.stats; break;
     }
   }

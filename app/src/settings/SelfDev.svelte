@@ -60,7 +60,7 @@
     <div class="row"><button class="b" disabled={system.busy}>Save</button></div>
   </form>
   {#if system.data.models.length}
-    {#key system.refused}<label class="edit">Model for this work<select class="in" disabled={system.busy} value={system.data.advanced_model ?? ''} onchange={(e) => system.change('/api/models/advanced', { model: e.currentTarget.value || null })}><option value="">The one that answers you</option>{#each system.data.models.filter((m) => m.name !== system.data!.default_model) as m (m.name)}<option value={m.name}>{m.name}{m.fits_gpu === false ? ', too big for the graphics card' : ''}</option>{/each}</select></label>{/key}
+    {#key system.refused}<label class="edit">Model for this work<select class="in" disabled={system.busy} value={system.data.advanced_model ?? ''} onchange={(e) => system.change('/api/models/advanced', { model: e.currentTarget.value || null })}><option value="">The one that answers you</option>{#each system.data.models.filter((m) => m.name !== system.data!.default_model) as m (m.name)}<option value={m.name}>{m.name}{m.size ? `, ${(m.size / 1e9).toFixed(1)} GB` : ''}{m.fits_gpu === false ? ', too big for the graphics card' : ''}</option>{/each}</select></label>{/key}
   {/if}
 {/if}
 <p role="status">{system.note}</p>

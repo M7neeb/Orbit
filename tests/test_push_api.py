@@ -139,6 +139,7 @@ def test_reply_push_only_to_the_phone_that_asked(orbit, tmp_path):
         assert status == 200
         got = wait(a.received)
         assert got[0]["tag"] == "reply" and got[0]["title"] == "ORBIT" and got[0]["body"] == body["response"][:140]
+        assert got[0]["url"] == f"/#/chat/{body['conversation_id']}", "the tap leads to the answer"
         assert b.received() == []
         api("/api/chat", {"message": "Hallo vom PC"})
         assert len(a.received()) == 1, "messages typed at the PC send nothing"

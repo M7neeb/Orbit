@@ -12,15 +12,11 @@ try {
     $files = @(
         'Anwendung\backend\main.py', 'Anwendung\backend\self_development.py', 'Anwendung\backend\hardware.py',
         'Anwendung\backend\workshop.py', 'Anwendung\backend\guard.py', 'Anwendung\backend\idle.py',
-        'Anwendung\backend\memory.py', 'Anwendung\backend\engine.py', 'Anwendung\backend\brain.py', 'Anwendung\backend\tools.py', 'Anwendung\frontend\next\app.js', 'Anwendung\frontend\next\data\LICENSE-FreeSurfer.txt', 'Anwendung\frontend\next\data\LICENSES.txt', 'Anwendung\frontend\next\data\cortex.bin', 'Anwendung\frontend\next\geist-latin-ext-wght-normal.woff2', 'Anwendung\frontend\next\geist-latin-wght-normal.woff2', 'Anwendung\frontend\next\index.css', 'Anwendung\frontend\next\index.html', 'Anwendung\backend\chat_stream.py', 'Anwendung\backend\models.py', 'Anwendung\backend\llama_server.py', 'Anwendung\tests\test_engine.py', 'Anwendung\tests\test_llama_server.py', 'Anwendung\backend\planner.py', 'Anwendung\tests\test_planner.py', 'Anwendung\backend\phone.py', 'Anwendung\backend\secrets_store.py', 'Anwendung\backend\push.py', 'Anwendung\backend\notify.py', 'Anwendung\backend\telegram.py', 'Anwendung\backend\pc.py', 'Anwendung\tests\test_pc.py', 'Anwendung\backend\pc_driver.py', 'Anwendung\tests\test_pc_driver.py', 'Anwendung\backend\web.py', 'Anwendung\tests\test_web.py', 'Anwendung\tests\web_article.html', 'Anwendung\backend\weather.py', 'Anwendung\tests\test_weather.py', 'Anwendung\backend\mail.py', 'Anwendung\backend\mail_client.py', 'Anwendung\backend\calendars.py', 'Anwendung\backend\skills.py', 'Anwendung\backend\webuntis.py', 'Anwendung\tests\test_calendars.py', 'Anwendung\tests\test_mail.py', 'Anwendung\tests\test_telegram.py', 'Anwendung\tests\test_phone.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
+        'Anwendung\backend\memory.py', 'Anwendung\backend\engine.py', 'Anwendung\backend\brain.py', 'Anwendung\backend\tools.py', 'Anwendung\frontend\next\app.js', 'Anwendung\frontend\next\data\LICENSE-FreeSurfer.txt', 'Anwendung\frontend\next\data\LICENSES.txt', 'Anwendung\frontend\next\data\cortex.bin', 'Anwendung\frontend\next\geist-latin-ext-wght-normal.woff2', 'Anwendung\frontend\next\geist-latin-wght-normal.woff2', 'Anwendung\frontend\next\index.css', 'Anwendung\backend\chat_stream.py', 'Anwendung\backend\models.py', 'Anwendung\backend\llama_server.py', 'Anwendung\tests\test_engine.py', 'Anwendung\tests\test_llama_server.py', 'Anwendung\backend\planner.py', 'Anwendung\tests\test_planner.py', 'Anwendung\backend\phone.py', 'Anwendung\backend\secrets_store.py', 'Anwendung\backend\push.py', 'Anwendung\backend\notify.py', 'Anwendung\backend\telegram.py', 'Anwendung\backend\pc.py', 'Anwendung\tests\test_pc.py', 'Anwendung\backend\pc_driver.py', 'Anwendung\tests\test_pc_driver.py', 'Anwendung\backend\web.py', 'Anwendung\tests\test_web.py', 'Anwendung\tests\web_article.html', 'Anwendung\backend\weather.py', 'Anwendung\tests\test_weather.py', 'Anwendung\backend\mail.py', 'Anwendung\backend\mail_client.py', 'Anwendung\backend\calendars.py', 'Anwendung\backend\skills.py', 'Anwendung\backend\webuntis.py', 'Anwendung\tests\test_calendars.py', 'Anwendung\tests\test_mail.py', 'Anwendung\tests\test_telegram.py', 'Anwendung\tests\test_phone.py', 'Anwendung\requirements.txt', 'Anwendung\tests\test_memory.py',
         'Anwendung\frontend\index.html', 'Anwendung\docs\DEVELOPMENT_GOALS.md',
         'Anwendung\frontend\manifest.webmanifest', 'Anwendung\frontend\sw.js',
         'Anwendung\frontend\icons\icon-192.png', 'Anwendung\frontend\icons\icon-512.png',
         'Anwendung\frontend\icons\icon-maskable-512.png', 'Anwendung\frontend\icons\apple-touch-icon.png',
-        'Anwendung\frontend\fonts\Spectral-400.woff2', 'Anwendung\frontend\fonts\Spectral-600.woff2',
-        'Anwendung\frontend\fonts\IBMPlexSans-400.woff2', 'Anwendung\frontend\fonts\IBMPlexSans-500.woff2',
-        'Anwendung\frontend\fonts\IBMPlexSans-600.woff2', 'Anwendung\frontend\fonts\IBMPlexMono-500.woff2',
-        'Anwendung\frontend\fonts\LICENSE-Spectral.txt', 'Anwendung\frontend\fonts\LICENSE-IBM-Plex.txt',
         'Anwendung\tests\test_static.py', 'Anwendung\tests\test_controller.py', 'Anwendung\tests\test_workshop.py',
         'Diagnose_ORBIT.bat', 'Start_ORBIT.bat', 'Start_ORBIT_Server.bat', 'Stop_ORBIT.bat', 'GitHub_Anmelden.bat',
         'Rollback_ORBIT_LastChange.bat', 'Rollback_ORBIT_LastChange.ps1', 'README_ORBIT.txt'
@@ -39,7 +35,11 @@ try {
     }
     # Files that no longer exist in this version (renamed or dropped). They move into the backup so
     # they don't end up in the workshop.
-    $removed = @("Anwendung\docs\ENTWICKLUNGSZIEL.md")
+    $removed = @("Anwendung\docs\ENTWICKLUNGSZIEL.md",
+        "Anwendung\frontend\fonts\Spectral-400.woff2", "Anwendung\frontend\fonts\Spectral-600.woff2",
+        "Anwendung\frontend\fonts\IBMPlexSans-400.woff2", "Anwendung\frontend\fonts\IBMPlexSans-500.woff2",
+        "Anwendung\frontend\fonts\IBMPlexSans-600.woff2", "Anwendung\frontend\fonts\IBMPlexMono-500.woff2",
+        "Anwendung\frontend\fonts\LICENSE-Spectral.txt", "Anwendung\frontend\fonts\LICENSE-IBM-Plex.txt")
     foreach ($f in $removed) {
         $old = Join-Path $root $f
         if (Test-Path $old) {

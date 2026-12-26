@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import os
 import unittest
 from html.parser import HTMLParser
@@ -26,14 +27,17 @@ class OrbitStaticTests(unittest.TestCase):
         for marker in ("MODEL_LOCK", "assert_single_model", "max_loaded_models", "/api/chat", "/api/dev/start"):
             self.assertIn(marker, source)
 
-    def test_frontend_is_original_design_based_and_connected(self):
+    def test_page_and_its_files_belong_together(self):
         html = (APP / "frontend" / "index.html").read_text(encoding="utf-8-sig")
         parser = StaticHTMLParser()
         parser.feed(html)
         self.assertIn("ORBIT", html)
-        self.assertIn("/api/chat", html)
-        self.assertIn("/api/dev/status", html)
-        self.assertTrue((APP / "frontend" / "ORBIT_Originalvorlage.html").exists())
+        for name in ("app.js", "index.css"):
+            data = (APP / "frontend" / "next" / name).read_bytes().replace(b"\r\n", b"\n")
+            self.assertIn(f"/static/next/{name}?v={hashlib.sha256(data).hexdigest()[:10]}", html)
+        source = (APP / "frontend" / "next" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("/api/chat/stream", source)
+        self.assertIn("/api/dev/status", source)
 
     def test_development_controller_is_separate_and_present(self):
         controller = APP / "backend" / "self_development.py"
@@ -43,11 +47,6 @@ class OrbitStaticTests(unittest.TestCase):
         self.assertIn("_commit_changes", source)
         self.assertIn("self_development.py", source)
 
-
-    def test_dashboard_inline_javascript_has_no_raw_newlines_in_single_quoted_join(self):
-        html = (APP / "frontend" / "index.html").read_text(encoding="utf-8-sig")
-        self.assertNotIn(".join('\n\n')", html)  # Python interprets escaped newlines; the HTML must use JS escape sequences.
-        self.assertIn(".join('\\n\\n')", html)
 
     def test_development_resumes_after_restart_and_cycle_checkpoint(self):
         source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
@@ -70,6 +69,9 @@ class OrbitStaticTests(unittest.TestCase):
                 _allowed_target(APP, "Anwendung/backend/self_development.py")
             with self.assertRaises(ValueError):
                 _allowed_target(APP, "Anwendung/backend/main.py")
+            for built in ("Anwendung/frontend/next/app.js", "Anwendung/frontend/next/new.css", "Anwendung/frontend/./next/index.css"):
+                with self.assertRaises(ValueError):
+                    _allowed_target(APP, built)
             self.assertEqual(_allowed_target(APP, "Anwendung/backend/extensions/new_feature.py").suffix, ".py")
             from backend.self_development import _check_python_policy
             import tempfile

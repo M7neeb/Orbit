@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -432,7 +432,8 @@ def load_extensions() -> None:
 
 @app.get("/")
 async def home():
-    return FileResponse(FRONTEND / "index.html")
+    # Never from the cache: after an update it names new files.
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 # Phones -------------------------------------------------------------------------------------------
@@ -535,9 +536,9 @@ async def phone_active(body: PhoneActive, request: Request):
 
 
 @app.get("/next")
-async def next_page():
-    """The new screens, until every one of them is ready to replace the page above."""
-    return FileResponse(FRONTEND / "next" / "index.html", headers={"Cache-Control": "no-cache"})
+async def next_page(request: Request):
+    """Where these screens were tried out before they became the page above."""
+    return RedirectResponse("/" + (f"?{request.url.query}" if request.url.query else ""))
 
 
 @app.get("/manifest.webmanifest")
@@ -1068,7 +1069,7 @@ async def chat(body: ChatRequest, request: Request):
     device = request.state.device
     if device is not None and not phone_in_front(device["id"]):
         # The phone that asked gets a buzz, unless ORBIT is open in front on it.
-        message = {"title": "ORBIT", "body": reply["response"][:140], "tag": "reply", "url": "/"}
+        message = {"title": "ORBIT", "body": reply["response"][:140], "tag": "reply", "url": f"/#/chat/{reply['conversation_id']}"}
         spawn_background(asyncio.to_thread(push_now, message, device["id"]))
     return reply
 

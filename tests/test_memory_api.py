@@ -26,6 +26,7 @@ def server(orbit, data, **settings):
     try:
         api = lambda path, body=None, method=None: call(url + path, body, method)  # noqa: E731
         api.url = url
+        api.stop = lambda: (proc.terminate(), proc.wait(10))
         yield api
     finally:
         proc.terminate()

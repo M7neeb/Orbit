@@ -1,12 +1,12 @@
-"""What ORBIT does during an answer, on the new screens: its steps, its questions, found files and sources."""
+"""What ORBIT does during an answer,: its steps, its questions, found files and sources."""
 from __future__ import annotations
 
 import json
 
 import pytest
 from test_memory_api import server, wait
-from test_next_e2e import ask, clean, no_overflow, open_page, ready, size  # noqa: F401
-from test_next_mail_web_e2e import pages  # noqa: F401
+from test_app_e2e import ask, clean, no_overflow, open_page, ready, size  # noqa: F401
+from test_app_mail_web_e2e import pages  # noqa: F401
 from test_pc_api import APPS, FILES
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -22,7 +22,7 @@ def pc(monkeypatch, tmp_path):
 
 def test_steps_questions_and_files(orbit, tmp_path, pc, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        page, errors = open_page(pw, api.url, size, path="/next#/chat")
+        page, errors = open_page(pw, api.url, size, path="/#/chat")
         orbit.fake({"tool_calls": [["pc_power", {"action": "shutdown"}]]})
         ask(page, "Shut the PC down")
         box = page.get_by_role("region", name="ORBIT asks")
@@ -61,7 +61,7 @@ def test_steps_questions_and_files(orbit, tmp_path, pc, size):  # noqa: F811
 
 def test_sources(orbit, tmp_path, pages, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        page, errors = open_page(pw, api.url, size, path="/next#/chat")
+        page, errors = open_page(pw, api.url, size, path="/#/chat")
         orbit.fake({"tool_calls": [["web_search", {"query": "Qwen"}]]})
         ask(page, "What is new about Qwen?")
         sources = page.get_by_role("region", name="Sources").or_(page.get_by_role("list", name="Sources")).or_(page.get_by_role("group", name="Sources"))

@@ -1,13 +1,15 @@
-"""Settings on the new screens: every section saves, survives a reload, and says what went wrong."""
+"""Settings: every section saves, survives a reload, and says what went wrong."""
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
+from mail_world import point_at_fake, world  # noqa: F401
 from test_mail_api import PASSWORD, box  # noqa: F401
-from test_mail_e2e import point_at_fake, world  # noqa: F401
 from test_calendar_api import dav  # noqa: F401
 from test_memory_api import server, wait
-from test_next_e2e import nav, no_overflow, open_page, size  # noqa: F401
-from test_next_mail_web_e2e import pages  # noqa: F401
+from test_app_e2e import nav, no_overflow, open_page, size  # noqa: F401
+from test_app_mail_web_e2e import pages  # noqa: F401
 from test_phone_e2e import paired_page
 from test_telegram_api import TOKEN
 
@@ -94,8 +96,11 @@ def test_the_small_sections(orbit, tmp_path, pages, size):  # noqa: F811
         page.get_by_label("City").fill("Hamburg")
         page.get_by_role("button", name="Save").click()
         wait(lambda: api("/api/settings/internet")[1] == {"search": False, "weather_mode": "city", "city": "Hamburg"})
+        with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
+            con.execute("INSERT INTO web_log(at,origin,query,pages) VALUES('2026-12-26T09:00:00+00:00','telegram','cats',1)")
+        con.close()
         page.get_by_role("button", name="Show the last 100 searches").click()
-        page.get_by_text("Nothing yet.").wait_for()
+        page.get_by_text("Telegram, 1 page read").wait_for()
 
         page.get_by_label("City").fill("Berl")
         page.get_by_role("switch", name="Search the web").click()
@@ -168,7 +173,7 @@ def test_accounts_calendars_and_telegram(orbit, tmp_path, world):  # noqa: F811
         page.get_by_label("Key from BotFather").fill(TOKEN)
         page.get_by_role("button", name="Connect").click()
         page.get_by_role("heading", name="Connect your chat").wait_for()
-        assert page.locator(".code").inner_text() == api("/api/telegram")[1]["link_code"]
+        assert page.locator(".code").inner_text() == "/start " + api("/api/telegram")[1]["link_code"]
         page.get_by_role("switch", name="Telegram").click()
         wait(lambda: api("/api/telegram")[1]["enabled"] is False)
         assert not errors, errors
@@ -176,7 +181,7 @@ def test_accounts_calendars_and_telegram(orbit, tmp_path, world):  # noqa: F811
 
 def test_another_mail_provider(orbit, tmp_path, world):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        page, errors = open_page(pw, api.url, path="/next#/settings/mail")
+        page, errors = open_page(pw, api.url, path="/#/settings/mail")
         sent = []
         page.route("**/api/mail/accounts", lambda r: (sent.append(r.request.post_data_json), r.continue_()) if r.request.method == "POST" else r.continue_())
         page.get_by_role("button", name="Add an account").click()
@@ -192,8 +197,11 @@ def test_another_mail_provider(orbit, tmp_path, world):  # noqa: F811
 def test_a_phone_cannot_change_the_model_or_accounts(orbit, tmp_path, world):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, origin, errors = paired_page(pw, api)
-        page.goto(origin + "/next#/settings/model")
+        page.goto(origin + "/#/settings/model")
         page.get_by_text("You can only change this at the PC.").wait_for()
+        page.goto(origin + "/#/settings/mail")
+        page.get_by_text("You can only change this at the PC.").wait_for()
+        assert page.get_by_role("button", name="Add an account").count() == 0
         section(page, "Reminders")
         page.get_by_role("switch", name="Remind me").click()
         wait(lambda: api("/api/settings/reminders")[1]["enabled"] is False)

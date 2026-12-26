@@ -285,5 +285,9 @@ def context_block(pages: list[dict], per_page: int = 6000) -> str:
     return "\n\n".join(parts)
 
 
+SOURCES_TEXT = re.compile(r"\n\nQuellen:\n(?:\d+\. .* – https?://\S+(?:\n|$))+$")
+SOURCE_LINE = re.compile(r"^\d+\. (.*) – (https?://\S+)$", re.M)
+
+
 def sources_text(pages: list[dict]) -> str:
     return "\n\nQuellen:\n" + "\n".join(f"{n}. {page_name(p)} – {p['url']}" for n, p in enumerate(pages, 1))

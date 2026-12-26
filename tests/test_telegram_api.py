@@ -180,29 +180,19 @@ def test_telegram_settings_on_the_pc(orbit, tmp_path):
         page = pw.chromium.launch().new_page(viewport={"width": 1440, "height": 900})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(api.url)
-        page.wait_for_selector("#nav .nav")
-        page.keyboard.press("Alt+0")
-        section = page.locator("#tgSection")
-        section.get_by_text("Nachrichten und Antworten laufen über die Server von Telegram.").wait_for()
-        section.get_by_text("@BotFather").wait_for()
-        section.locator("#tgToken").fill("123:falsch")
-        section.get_by_role("button", name="Einschalten").click()
-        section.get_by_text("Der Schlüssel passt nicht.").wait_for()
-        section.locator("#tgToken").fill(TOKEN)
-        section.get_by_role("button", name="Einschalten").click()
-        start = section.locator("#tgCode")
-        start.wait_for()
-        assert "@orbit_test_bot" in section.inner_text()
-        code = start.inner_text().split()[-1]
-        assert code == api("/api/telegram")[1]["link_code"]
-        write(orbit, f"/start {code}")
-        section.get_by_text("Verbunden mit Muneeb (@muneeb)").wait_for(timeout=15000)
-        section.get_by_role("button", name="Trennen").click()
-        section.get_by_role("button", name="Wirklich trennen?").click()
-        section.locator("#tgCode").wait_for()
-        section.get_by_role("button", name="Ausschalten").click()
-        section.get_by_text("Telegram ist aus.").wait_for()
+        page.goto(api.url + "/#/settings/telegram")
+        page.get_by_role("link", name="@BotFather").wait_for()
+        page.get_by_label("Key from BotFather").fill(TOKEN)
+        page.get_by_role("button", name="Connect").click()
+        page.get_by_role("heading", name="Connect your chat").wait_for()
+        code = page.locator(".code").inner_text()
+        assert code == "/start " + api("/api/telegram")[1]["link_code"]
+        write(orbit, code)  # exactly what the screen says
+        page.get_by_text("Muneeb").first.wait_for(timeout=15000)
+        page.get_by_role("button", name="Disconnect this chat").click()
+        page.get_by_role("group").get_by_role("button", name="Disconnect").click()
+        page.locator(".code").wait_for()
+        assert page.locator(".code").inner_text() != code, "a used code is not shown again"
         assert TOKEN not in page.content()
         assert not errors, errors
 

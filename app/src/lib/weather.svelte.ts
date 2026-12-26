@@ -16,6 +16,9 @@ class Sky {
   looking = $state(false);
   private asked = 0;
 
+  /** At the start, so that a question about the weather finds the place already there. */
+  start(): void { if (stored() === 'ok') void this.load(); }
+
   async load(): Promise<void> {
     const mine = ++this.asked;
     try {

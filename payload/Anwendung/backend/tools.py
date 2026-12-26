@@ -397,7 +397,7 @@ async def weather_now(turn: Turn, a: dict) -> str:
     try:
         place = await orbit.geocode(a["place"]) if a.get("place") else orbit.weather_place(turn.origin)
         if place is None:
-            raise ToolError(f"The place '{a['place']}' was not found." if a.get("place") else "The user's place is not known. Ask which city.")
+            raise ToolError(f"The place '{a['place']}' was not found." if a.get("place") else "The user's place is not known. Ask which city, and say that the Web screen has a button 'Use my place'.")
         data = await orbit.weather_json(weather.forecast_url(place["lat"], place["lon"]))
     except web.WebError as exc:
         raise ToolError(f"The weather is not available right now: {exc}") from None

@@ -1,11 +1,35 @@
-// ORBIT on the phone: keeps the page and fonts for when the PC cannot be reached, and shows notifications.
-const CACHE = 'orbit-shell-1';
-const SHELL = ['/', '/manifest.webmanifest', '/static/icons/icon-192.png',
-  '/static/fonts/Spectral-400.woff2', '/static/fonts/Spectral-600.woff2', '/static/fonts/IBMPlexSans-400.woff2',
-  '/static/fonts/IBMPlexSans-500.woff2', '/static/fonts/IBMPlexSans-600.woff2', '/static/fonts/IBMPlexMono-500.woff2'];
+// ORBIT on the phone: keeps the page for when the PC cannot be reached, and shows notifications.
+const CACHE = 'orbit-shell-2';
+const SHELL = ['/manifest.webmanifest', '/static/icons/icon-192.png',
+  '/static/next/geist-latin-wght-normal.woff2', '/static/next/geist-latin-ext-wght-normal.woff2'];
+
+// The page names its script and styles with the start of their checksum. All of one version belong together, so nothing is
+// replaced before every part of the new version has arrived whole.
+async function renew() {
+  const page = await fetch('/', {cache: 'no-store'}), text = await page.clone().text();
+  const parts = [...text.matchAll(/(?:src|href)="(\/static\/next\/[^"]+\?v=(\w+))"/g)];
+  if (!page.ok || page.redirected || !parts.length) throw new Error('This is not the page of ORBIT');
+  const cache = await caches.open(CACHE), fresh = [];
+  for (const [, part, mark] of parts) {
+    if (await cache.match(part)) continue;
+    const file = await fetch(part, {cache: 'no-store'});
+    const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.clone().arrayBuffer()));
+    if (!file.ok || !Array.from(sum, b => b.toString(16).padStart(2, '0')).join('').startsWith(mark)) throw new Error(part + ' belongs to another version');
+    fresh.push([part, file]);
+  }
+  for (const [part, file] of fresh) await cache.put(part, file);
+  await cache.put('/', page);
+  for (const old of await cache.keys()) {
+    const {pathname, search} = new URL(old.url);
+    if (search && !parts.some(p => p[1] === pathname + search)) await cache.delete(old);
+  }
+}
+// One after the other: two at once would throw away each other's files.
+let last = Promise.resolve();
+const keep = () => { const run = last.then(renew); last = run.catch(() => {}); return run; };
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(keep).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -18,10 +42,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (e.request.mode === 'navigate') {
     // Always the newest page from the PC; the stored one only when the PC does not answer.
-    e.respondWith(fetch(e.request).then(r => {
-      if (r.ok) caches.open(CACHE).then(c => c.put('/', r.clone()));
-      return r;
-    }).catch(() => caches.match('/')));
+    const fresh = fetch(e.request);
+    if (url.pathname === '/') e.waitUntil(fresh.then(keep).catch(() => {}));
+    e.respondWith(fresh.catch(() => caches.match('/')));
     return;
   }
   if (url.pathname.startsWith('/static/')) {
@@ -34,7 +57,7 @@ self.addEventListener('push', e => {
   try { data = e.data.json(); } catch (err) { data = {title: 'ORBIT', body: e.data ? e.data.text() : ''}; }
   const options = {body: data.body || '', tag: data.tag, data, icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png'};
   // Android shows these buttons in the notification; the iPhone shows them in ORBIT after a tap.
-  if (data.kind) options.actions = [{action: 'done', title: 'Erledigt'}, {action: 'snooze', title: 'In 1 Stunde'}];
+  if (data.kind) options.actions = [{action: 'done', title: 'Done'}, {action: 'snooze', title: 'In 1 hour'}];
   e.waitUntil(self.registration.showNotification(data.title || 'ORBIT', options));
 });
 

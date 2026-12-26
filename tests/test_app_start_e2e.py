@@ -1,11 +1,11 @@
-"""The way in on the new screens: connecting a phone, the first start, messages from ORBIT, and the quick search."""
+"""The way in: connecting a phone, the first start, messages from ORBIT, and the quick search."""
 from __future__ import annotations
 
 import datetime as dt
 
 import pytest
 from test_memory_api import server, wait
-from test_next_e2e import ask, clean, nav, no_overflow, open_page, ready, size  # noqa: F401
+from test_app_e2e import ask, clean, nav, no_overflow, open_page, ready, size  # noqa: F401
 from test_phone_e2e import clean as tailscale  # noqa: F401
 from test_phone_e2e import phone_page
 
@@ -16,7 +16,7 @@ TODAY = dt.date.today().isoformat()
 def test_iphone_browser_shows_the_home_screen_first(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, origin, errors = phone_page(pw, api, standalone=False)
-        page.goto(origin + "/next")
+        page.goto(origin + "/")
         page.get_by_text("Add to Home Screen").wait_for()
         assert page.get_by_label("Code").count() == 0, "a phone connected in Safari would be unknown again in the app"
         no_overflow(page)
@@ -26,7 +26,7 @@ def test_iphone_browser_shows_the_home_screen_first(orbit, tmp_path):
 def test_connect_a_phone_and_lose_it_again(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, origin, errors = phone_page(pw, api)
-        page.goto(origin + "/next#/tasks")
+        page.goto(origin + "/#/tasks")
         code = api("/api/phone/code", {})[1]["code"]
         page.wait_for_function("navigator.serviceWorker.getRegistration().then(r => !!r)")  # notifications are asked for next
         page.get_by_label("Code").fill("12")
@@ -53,7 +53,7 @@ def test_the_pc_is_off(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, origin, errors = phone_page(pw, api)
         page.route("**/api/**", lambda r: r.abort())
-        page.goto(origin + "/next")
+        page.goto(origin + "/")
         page.get_by_role("heading", name="The PC does not answer").wait_for()
         assert page.get_by_role("navigation").count() == 0
         page.unroute("**/api/**")
@@ -78,7 +78,7 @@ def test_first_start_leads_to_a_model(orbit, tmp_path, size):  # noqa: F811
 def test_problems_and_updates_are_said(orbit, tmp_path, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         api("/api/plan/tasks", {"title": "Buy bread"})
-        page, errors = open_page(pw, api.url, size, path="/next#/tasks")
+        page, errors = open_page(pw, api.url, size, path="/#/tasks")
         page.get_by_text("Buy bread").wait_for()
         state = {"problems": [{"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Run INSTALL-ORBIT.bat again."}]}
         update = {"desktop": True, "available": True, "version": "9.9.9", "state": "idle", "progress": None, "install_requested": False}
@@ -106,7 +106,7 @@ def test_a_tapped_reminder(orbit, tmp_path, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         first = api("/api/plan/tasks", {"title": "Hand in the essay", "due_date": TODAY, "due_time": "08:00"})[1]["id"]
         second = api("/api/plan/tasks", {"title": "Call grandma", "due_date": TODAY, "due_time": "09:00"})[1]["id"]
-        page, errors = open_page(pw, api.url, size, path=f"/next?reminder=task:{first}")
+        page, errors = open_page(pw, api.url, size, path=f"/?reminder=task:{first}")
         news = page.get_by_role("region", name="From ORBIT")
         news.get_by_text("Hand in the essay").wait_for()
         if size[0] < 760:
@@ -117,16 +117,16 @@ def test_a_tapped_reminder(orbit, tmp_path, size):  # noqa: F811
         assert next(t for t in api("/api/plan")[1]["tasks"] if t["id"] == first)["done_at"]
         # The plan does not answer at first; the reminder still comes.
         page.route("**/api/plan", lambda r: (page.unroute("**/api/plan"), r.abort()))
-        page.goto(f"{api.url}/next?reminder=task:{second}")
+        page.goto(f"{api.url}/?reminder=task:{second}")
         news.get_by_role("button", name="In 1 hour").click()
         news.get_by_text("Call grandma").wait_for(state="detached")
         assert not next(t for t in api("/api/plan")[1]["tasks"] if t["id"] == second)["done_at"]
-        page.goto(f"{api.url}/next?reminder=task:99999")
+        page.goto(f"{api.url}/?reminder=task:99999")
         page.wait_for_timeout(600)
         assert news.get_by_role("button", name="Done").count() == 0
-        page.goto(f"{api.url}/next?panel=mails")
+        page.goto(f"{api.url}/?panel=mails")
         page.wait_for_function("location.hash.startsWith('#/mail')")
-        page.goto(f"{api.url}/next?panel=kalender")
+        page.goto(f"{api.url}/?panel=kalender")
         page.wait_for_function("location.hash.startsWith('#/calendar')")
         assert not errors, errors
 
@@ -159,7 +159,7 @@ def test_quick_search(orbit, tmp_path, size):  # noqa: F811
         api("/api/plan/events", {"title": "Lantern walk", "date": TODAY, "time": "18:00"})
         api("/api/memory", {"text": "Owns a lantern from 1920"})
         api("/api/plan/events", {"title": "Tax return", "date": "2024-05-31"})
-        page, errors = open_page(pw, api.url, size, path="/next#/chat")
+        page, errors = open_page(pw, api.url, size, path="/#/chat")
         ask(page, "How do I clean brass?")
         ready(page)
         box, field = page.get_by_role("dialog", name="Search"), page.get_by_role("combobox", name="Search everything")

@@ -1,4 +1,4 @@
-"""The new screens in a real browser: the brain, and a chat that shows its progress."""
+"""ORBIT in a real browser: the brain, and a chat that shows its progress."""
 from __future__ import annotations
 
 import json
@@ -30,7 +30,7 @@ def size(request):
     return request.param
 
 
-def open_page(pw, url, size=(1440, 900), path="/next", **context):
+def open_page(pw, url, size=(1440, 900), path="/", **context):
     browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
     page = browser.new_context(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce", **context).new_page()
     errors: list[str] = []

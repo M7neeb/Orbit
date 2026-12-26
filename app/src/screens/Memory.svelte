@@ -12,7 +12,7 @@
 
   type Fact = { id: number; text: string; source: string; conversation_id: string | null; updated_at: string };
   type Found = { mode: 'meaning' | 'words' | 'none'; memories: Fact[]; messages: { conversation_id: string; role: 'user' | 'assistant'; content: string; created_at: string }[] };
-  const memory = new Setting<{ memories: Fact[]; auto: boolean; meaning_search: boolean }>('/api/memory');
+  const memory = new Setting<{ memories: Fact[]; auto: boolean; meaning_search: boolean; messages_hidden: number }>('/api/memory');
   let search = $state('');
   let found = $state.raw<Found | null>(null);
   let searching = $state('');
@@ -95,6 +95,7 @@
       <form class="quick" onsubmit={add}><input class="in" bind:value={text} required minlength="2" maxlength="500" placeholder="I am allergic to nuts" aria-label="Something ORBIT should remember" autocomplete="off"><button class="b" disabled={memory.busy || text.trim().length < 2}>Remember</button></form>
       {#if memory.waiting}<p class="quiet">Loading</p>{/if}
       {#if memory.data}
+        {#if memory.data.messages_hidden}<p class="quiet">{memory.data.messages_hidden === 1 ? '1 chat message is' : `${memory.data.messages_hidden} chat messages are`} left out of its memory, because you asked ORBIT to forget them.</p>{/if}
         {#if memory.data.memories.length}<ul>{#each memory.data.memories as f (f.id)}{@render fact(f)}{/each}</ul>
         {:else}<p class="quiet">ORBIT has not noted anything about you yet. {memory.data.auto ? 'It learns from your chats, or you tell it something here.' : 'Learning from chats is switched off, so it only knows what you write here.'}</p>{/if}
       {/if}

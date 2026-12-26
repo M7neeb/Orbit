@@ -1,12 +1,12 @@
-"""Mail and Web on the new screens: read, answer, check before sending, search, read pages, weather."""
+"""Mail and Web: read, answer, check before sending, search, read pages, weather."""
 from __future__ import annotations
 
 import pytest
+from mail_world import world  # noqa: F401
 from test_calendar_api import dav  # noqa: F401
 from test_mail_api import box, connect  # noqa: F401
-from test_mail_e2e import world  # noqa: F401
 from test_memory_api import server, wait
-from test_next_e2e import nav, no_overflow, open_page, size  # noqa: F401
+from test_app_e2e import nav, no_overflow, open_page, size  # noqa: F401
 from test_web_api import ARTICLE, SECOND
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -135,7 +135,10 @@ def test_weather(orbit, tmp_path, pages, allowed):
             assert orbit.fake()["weather_asks"][-1] == [53.55, 9.99], "only the rounded place leaves the browser"
         else:
             page.get_by_text("This device does not share its place.").wait_for()
-            assert page.get_by_role("button", name="Use my place").count() == 0
+            # Allowed in the browser after all: the same page goes on without a reload.
+            page.evaluate("() => { navigator.geolocation.getCurrentPosition = (ok) => ok({coords: {latitude: 53.551086, longitude: 9.993682}}); }")
+            page.get_by_role("button", name="Try again").click()
+            page.locator(".now", has_text="°C").wait_for()
         assert not errors, errors
 
 
@@ -227,7 +230,7 @@ def test_back_from_an_address_that_was_opened_directly(orbit, tmp_path, pages):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url)
         fresh = page.context.new_page()
-        fresh.goto(f"{api.url}/next#/web/u%3A{pages('mond').replace(':', '%3A').replace('/', '%2F')}")
+        fresh.goto(f"{api.url}/#/web/u%3A{pages('mond').replace(':', '%3A').replace('/', '%2F')}")
         fresh.get_by_role("heading", name="Mond-Mission gestartet").wait_for()
         fresh.get_by_role("button", name="Back", exact=True).click()
         fresh.get_by_text("Read before").wait_for()

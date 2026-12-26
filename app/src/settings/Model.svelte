@@ -17,7 +17,11 @@
   };
   type Line = { type: 'start'; count: number } | ({ type: 'result' } & Result) | { type: 'done'; best: Result | null } | { type: 'failed'; error: string };
 
+  type Machine = { hardware: { os: string; cpu: string | null; ram_gb: number | null; gpus: { name: string; vram_gb: number }[] }; loaded: { name: string; gpu_share: number | null }[] };
+
   const engine = new Setting<Engine>('/api/engine');
+  const machine = new Setting<Machine>('/api/system');
+  $effect(() => { untrack(() => void machine.load()); });
   const PROGRAMS: [Program, string, string][] = [
     ['llama', 'llama.cpp', 'Runs on this PC. The fastest choice for big models.'],
     ['ollama', 'Ollama', 'Runs on this PC, with the models you have in Ollama.'],
@@ -161,10 +165,26 @@
     <section><h3>Free the graphics card</h3><p class="quiet">Takes the model out of memory, for a game for example. The next question loads it again.</p><button class="b" disabled={engine.busy} onclick={() => engine.change('/api/engine/stop', {}, { note: 'The model is out of memory.' })}>Unload the model</button></section>
   {/if}
 {/if}
+{#if machine.data}
+  {const h = $derived(machine.data.hardware)}
+  <section>
+    <h3>This PC</h3>
+    <dl>
+      <dt>Graphics card</dt><dd>{h.gpus.map((g) => `${g.name}, ${g.vram_gb} GB`).join('; ') || 'Not recognised'}</dd>
+      <dt>Memory</dt><dd>{h.ram_gb ? `${h.ram_gb} GB` : 'Not recognised'}</dd>
+      <dt>Processor</dt><dd>{h.cpu ?? 'Not recognised'}</dd>
+      <dt>System</dt><dd>{h.os}</dd>
+      {#if machine.data.loaded.length}<dt>Loaded now</dt><dd>{machine.data.loaded.map((m) => m.gpu_share === null ? m.name : `${m.name}, ${Math.round(m.gpu_share * 100)}% on the graphics card`).join('; ')}</dd>{/if}
+    </dl>
+  </section>
+{/if}
 <p role="status">{engine.note}</p>
 {#if engine.problem}<p class="bad" role="alert">{engine.problem}{#if !engine.data} <button class="link" onclick={() => engine.load().then(fill)}>Try again</button>{/if}</p>{/if}
 
 <style>
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 24px; margin: 0; }
+  dt { color: var(--mute); }
+  dd { margin: 0; overflow-wrap: anywhere; }
   .pick { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
   .pick input { appearance: none; flex: none; width: 18px; height: 18px; margin-top: 2px; border: 1px solid var(--edge); border-radius: 50%; }
   .pick input:checked { border: 5px solid #fff; }

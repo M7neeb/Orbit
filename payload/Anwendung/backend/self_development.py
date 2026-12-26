@@ -144,6 +144,8 @@ def _allowed_target(app_dir: Path, relative: str) -> Path:
     ]
     if not any(target == root or root in target.parents for root in allowed_roots):
         raise ValueError(f"Datei liegt außerhalb des ORBIT-Entwicklungsbereichs: {relative}")
+    if (app_dir / "frontend" / "next").resolve() in [target, *target.parents]:
+        raise ValueError("Anwendung/frontend/next wird aus einem anderen Quelltext gebaut und ist geschützt.")
     if target.suffix.lower() not in ALLOWED_SUFFIXES:
         raise ValueError(f"Dateityp nicht freigegeben: {target.suffix}")
     if target.name.lower() in {"self_development.py", "settings.json", "requirements.txt", "requirements-lock.txt"}:
@@ -301,7 +303,7 @@ def _source_context(app_dir: Path, root: Path) -> str:
         if len(content) > 13000:
             content = content[:9000] + "\n\n...[Ausschnitt ausgelassen]...\n\n" + content[-3000:]
         chunks.append(f"## DATEI: {path.relative_to(root).as_posix()}\n```\n{content}\n```")
-    chunks.append("## ERLAUBTE ÄNDERUNGSZIELE\n- Neue oder bestehende Erweiterungen unter Anwendung/backend/extensions/*.py\n- Anwendung/frontend/index.html (und weitere Dateien innerhalb frontend)\n- Anwendung/docs/*.md\nDie zentrale Anwendung/backend/main.py, der Selbstentwicklungs-Controller, Konfiguration, Installer und Modellmanager sind geschützt und nicht änderbar.")
+    chunks.append("## ERLAUBTE ÄNDERUNGSZIELE\n- Neue oder bestehende Erweiterungen unter Anwendung/backend/extensions/*.py\n- Anwendung/frontend/index.html (und weitere Dateien innerhalb frontend, außer frontend/next: das ist gebaut und geschützt)\n- Anwendung/docs/*.md\nDie zentrale Anwendung/backend/main.py, der Selbstentwicklungs-Controller, Konfiguration, Installer und Modellmanager sind geschützt und nicht änderbar.")
     return "\n\n".join(chunks)
 
 

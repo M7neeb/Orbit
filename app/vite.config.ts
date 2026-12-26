@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { renameSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -17,6 +18,8 @@ function fingerprint(): Plugin {
       }
       html.source = text;
     },
+    // The page itself stays where the installer, the updater and the desktop window have always found it.
+    writeBundle: { order: 'post', handler: ({ dir }) => renameSync(`${dir}/index.html`, `${dir}/../index.html`) },
   };
 }
 
