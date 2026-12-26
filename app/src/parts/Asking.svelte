@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  /** What a yes led to, by question. The finished answer is drawn anew, and "Keep the PC on" must not go with the old one. */
+  const after = $state<Record<string, { stopping: boolean; image: string }>>({});
+</script>
 <script lang="ts">
   // Something ORBIT only does after a yes.
   import { api } from '../lib/api';
@@ -7,14 +11,13 @@
   import Sure from './Sure.svelte';
   let { ask }: { ask: Ask } = $props();
   let busy = $state(false);
-  let stopping = $state(false);
-  let image = $state('');
   const yes = $derived(ask.kind === 'mail' ? 'Send' : /^(Delete|Forget)\b/.test(ask.text ?? '') ? ask.text!.split(' ')[0] : 'Yes');
 
   async function decide(answer: boolean) {
     busy = true;
     const next = await chat.decide(ask, answer);
-    [stopping, image, busy] = [next.cancelPower, next.image, false];
+    after[ask.id] = { stopping: next.cancelPower, image: next.image };
+    busy = false;
     return next.taken;
   }
   /** The draft moves to the mail screen. The question is closed, so the old text cannot go out as well. */
@@ -25,7 +28,7 @@
     view.go('mail', 'new');
   }
   async function stopPower() {
-    stopping = false;
+    after[ask.id].stopping = false;
     try { await api('/api/pc/cancel-power', {}); } catch (error) { chat.problem = String(error instanceof Error ? error.message : error); }
   }
 </script>
@@ -38,8 +41,8 @@
   {#if ask.state === 'open'}
     <div><button class="b main" disabled={busy} onclick={() => decide(true)}>{yes}</button><button class="b" disabled={busy} onclick={() => decide(false)}>{ask.kind === 'mail' ? 'Don’t send' : 'No'}</button>{#if ask.draft && inbox.full}<Sure what="this mail" word="Change" yes="Throw it away and change this one" ask={`You have an unfinished mail${inbox.writing!.to ? ` to ${inbox.writing!.to}` : ''}.`} box off={busy || inbox.busy} onyes={change} />{:else if ask.draft}<button class="b" disabled={busy || inbox.busy} onclick={change}>Change</button>{/if}</div>
   {:else if ask.state === 'gone'}<p class="quiet">This question is no longer open. Ask again if you still want it.</p>{/if}
-  {#if stopping}<button class="b" onclick={stopPower}>Keep the PC on</button>{/if}
-  {#if image}<a href={image} target="_blank" rel="noopener"><img src={image} alt="Screenshot of the PC"></a>{/if}
+  {#if after[ask.id]?.stopping}<button class="b" onclick={stopPower}>Keep the PC on</button>{/if}
+  {#if after[ask.id]?.image}<a href={after[ask.id].image} target="_blank" rel="noopener"><img src={after[ask.id].image} alt="Screenshot of the PC"></a>{/if}
 </section>
 
 <style>

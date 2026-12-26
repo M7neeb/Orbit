@@ -23,6 +23,7 @@
   let busy = $state(false);
   let note = $state('');
   let editing = $state<number | null>(null);
+  const where = (place: string) => `https://www.openstreetmap.org/search?query=${encodeURIComponent(place.trim())}`;
   let form = $state({ title: '', date: '', time: '', place: '', lead: '' });
   let grid = $state<HTMLElement>();
 
@@ -133,6 +134,7 @@
                   {#if !e.calendar}
                     <label>Reminder<select class="in" bind:value={form.lead}><option value="">As in the settings</option>{#each LEADS as [m, text] (m)}<option value={String(m)}>{text}</option>{/each}{#if e.remind_before !== null && !LEADS.some(([m]) => m === e.remind_before)}<option value={String(e.remind_before)}>{e.remind_before} minutes before</option>{/if}</select></label>
                   {/if}
+                  {#if form.place.trim()}<a class="link map" href={where(form.place)} target="_blank" rel="noopener noreferrer">Show the place on a map</a>{/if}
                   <div class="row"><button class="b main" disabled={busy}>Save</button><button type="button" class="link" onclick={() => { editing = null; }}>Cancel</button><Sure what={e.title} ask={e.calendar ? 'Delete it on your other devices too?' : undefined} onyes={() => remove(e)} /></div>
                 </form>
               {:else}
@@ -141,7 +143,7 @@
                   <span><b>{#if e.editable}<span class="sr">Change </span>{/if}{e.title}</b>{#if e.status === 'cancelled'}<small>Cancelled</small>{:else if e.info}<small>{e.info}</small>{/if}{#if e.place}<small>{e.place}</small>{/if}{#if e.calendar_name}<small><i style:--c={e.color}></i>{e.calendar_name}</small>{/if}</span>
                 {/snippet}
                 {#if e.editable}<button class="entry" onclick={() => edit(e)}>{@render line()}</button>
-                {:else}<div class="entry" title={`Change it in ${e.calendar_name ?? 'its own calendar'}`}>{@render line()}</div>{/if}
+                {:else}<div class="entry" title={`Change it in ${e.calendar_name ?? 'its own calendar'}`}>{@render line()}</div>{#if e.place && e.calendar !== 'untis'}<a class="link map" href={where(e.place)} target="_blank" rel="noopener noreferrer">Show the place on a map</a>{/if}{/if}
               {/if}
             </li>
           {/each}
@@ -160,6 +162,7 @@
 </Work>
 
 <style>
+  .map { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
   .icon { width: 44px; height: 44px; display: grid; place-items: center; color: var(--mute); }
   .icon:hover { color: var(--ink); }
   h2 { font-size: 16px; font-weight: 500; }

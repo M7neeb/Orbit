@@ -1,9 +1,23 @@
+<script lang="ts" module>
+  /** What came of opening a found file, by search: the finished answer is drawn anew and has to keep it. */
+  const opened = $state<Record<string, string>>({});
+</script>
 <script lang="ts">
   // What ORBIT did for this answer, one line each. A line opens to show what came back.
+  import { api, ApiError } from '../lib/api';
   import type { Step } from '../lib/chat.svelte';
   import Icon from './Icon.svelte';
   let { steps }: { steps: Step[] } = $props();
   const icon = { done: 'done', failed: 'close', asked: 'ask', running: null } as const;
+  async function open(step: Step, index: number, name: string) {
+    let says = `${name} is opening on the PC.`;
+    try {
+      await api('/api/pc/open', { search: step.search, index });
+    } catch (error) {
+      says = error instanceof ApiError && error.status === 404 ? 'This list is old. Ask for the file again.' : error instanceof Error ? error.message : String(error);
+    }
+    opened[step.search!] = says;
+  }
   const said = { done: 'done', failed: 'did not work', asked: 'waiting for you', running: 'working' };
 </script>
 
@@ -14,6 +28,10 @@
         <summary>{#if icon[step.state]}<Icon name={icon[step.state]!} />{:else}<i></i>{/if}<span>{step.label}</span><span class="sr">, {said[step.state]}</span></summary>
         {#if step.detail}<pre>{step.detail}</pre>{/if}
       </details>
+      {#if step.files?.length}
+        <ul class="files" aria-label="Files">{#each step.files as f, i (i)}<li><span><b>{f.name}</b><small>{f.folder}</small></span><button class="link" aria-label={`Open ${f.name}`} onclick={() => open(step, i, f.name)}>Open</button></li>{/each}</ul>
+        <p role="status">{opened[step.search!] ?? ''}</p>
+      {/if}
       {#if step.image}<a href={step.image} target="_blank" rel="noopener"><img src={step.image} alt="Screenshot of the PC"></a>{/if}
     </li>
   {/each}
@@ -32,6 +50,15 @@
   i { flex: none; width: 16px; height: 16px; border: 1.6px solid var(--line); border-top-color: #fff; border-radius: 50%; animation: turn .9s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
   pre { margin: 0 0 12px 27px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; color: var(--mute); }
+  .files { margin: 0 0 8px 27px; }
+  .files li { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; }
+  .files li:last-child { border-bottom: 0; }
+  .files span { display: grid; }
+  .files b { font-weight: 500; overflow-wrap: anywhere; }
+  .files small { font-size: 14px; color: var(--mute); overflow-wrap: anywhere; }
+  .files .link { min-height: 44px; }
+  p { margin: 0 0 10px 27px; font-size: 14px; }
+  p:empty { display: none; }
   img { display: block; width: 100%; margin: 4px 0 14px; border: 1px solid var(--line); }
   @media (pointer: coarse) { summary { min-height: 44px; } }
 </style>

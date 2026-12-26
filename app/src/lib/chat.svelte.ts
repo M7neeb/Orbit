@@ -2,7 +2,7 @@ import { api, ApiError, lines } from './api';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
-export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string };
+export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string; search?: string; files?: { name: string; folder: string }[] };
 export type Draft = { from: string; to: string; subject: string; text: string; account?: string | null; reply_to?: number | null };
 export type Ask = { id: string; kind: string; text?: string; draft?: Draft; state: 'open' | 'answered' | 'gone' };
 export type Source = { title: string; url: string };
@@ -83,6 +83,8 @@ class Chat {
     this.id = id;
     this.messages = [];
     this.loading = true;
+    // Begun on another device since the list was read.
+    if (!this.conversations.some((c) => c.id === id)) void this.refresh();
     await this.sync(id);
     if (this.id === id) this.loading = false;
   }

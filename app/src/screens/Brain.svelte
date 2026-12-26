@@ -20,6 +20,7 @@
   const place = $derived.by((): [Screen, string, string] | null => {
     const [group, key] = node?.id.split(/:(.*)/) ?? [];
     if (group === 'notes') return ['notes', key, 'Open note'];
+    if (group === 'facts') return ['memory', key, 'Open in Memory'];
     if (group === 'projects') return ['tasks', 'p' + key, 'Show its tasks'];
     if (group === 'plans') return key[0] === 't' ? ['tasks', key.slice(1), 'Open task'] : ['calendar', key, 'Open appointment'];
     return null;

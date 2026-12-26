@@ -5,6 +5,7 @@
   import { device } from './lib/device.svelte';
   import { chat } from './lib/chat.svelte';
   import { plan } from './lib/plan.svelte';
+  import { push } from './lib/push.svelte';
   import { showsChat, view, type Screen } from './lib/view.svelte';
   import Field from './parts/Field.svelte';
   import Icon, { type IconName } from './parts/Icon.svelte';
@@ -12,12 +13,14 @@
   import Calendar from './screens/Calendar.svelte';
   import Chat from './screens/Chat.svelte';
   import Mail from './screens/Mail.svelte';
+  import Memory from './screens/Memory.svelte';
   import Notes from './screens/Notes.svelte';
+  import Pc from './screens/Pc.svelte';
   import Settings from './screens/Settings.svelte';
   import Tasks from './screens/Tasks.svelte';
   import Web from './screens/Web.svelte';
 
-  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes'], ['mail', 'Mail', 'mail'], ['web', 'Web', 'web'], ['settings', 'Settings', 'settings']];
+  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes'], ['mail', 'Mail', 'mail'], ['web', 'Web', 'web'], ['memory', 'Memory', 'memory'], ['pc', 'PC', 'pc'], ['settings', 'Settings', 'settings']];
   // A phone has room for four; the others are behind "More".
   const FIRST = 4;
   // Half a minute is soon enough for what the phone or Telegram adds.
@@ -52,6 +55,8 @@
     const again = setInterval(() => { if (!document.hidden) void plan.load(); }, LOOK_AGAIN);
     return () => clearInterval(again);
   });
+
+  $effect(() => { if (device.remote) return untrack(() => push.start()); });
 
   onMount(() => {
     void chat.refresh();
@@ -93,7 +98,7 @@
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} onkeydown={(e) => {
-  const to = e.altKey && !e.ctrlKey && !e.metaKey ? menu[+e.key - 1] : undefined;
+  const to = e.altKey && !e.ctrlKey && !e.metaKey && /^\d$/.test(e.key) ? menu[(+e.key + 9) % 10] : undefined;
   if (to) { e.preventDefault(); go(to[0]); }
 }} />
 
@@ -121,7 +126,7 @@
       </div>
     {/if}
   </aside>
-  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else if view.screen === 'web'}<Web />{:else}<Settings />{/if}
+  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else if view.screen === 'web'}<Web />{:else if view.screen === 'memory'}<Memory />{:else if view.screen === 'pc'}<Pc />{:else}<Settings />{/if}
 </div>
 
 <style>
@@ -140,7 +145,7 @@
   .held em { font-style: normal; color: var(--mute); font-size: 14px; font-weight: 400; }
   .held [aria-pressed='false'] { opacity: .5; }
   .held [aria-pressed='false'] i { background: none; }
-  @media (max-height: 560px) { .held { display: none; } }
+  @media (max-height: 780px) { .held { display: none; } }
   @media (max-width: 760px) {
     aside { width: auto; right: 0; bottom: auto; padding: calc(16px + var(--safe-top)) 16px 0; }
     .logo { margin: 0; }

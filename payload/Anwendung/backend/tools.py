@@ -177,7 +177,7 @@ def reply(done: dict, turn: Turn) -> Result:
     if ask:
         turn.asks.append(ask)
         return Result(f"{WAITING}\nThe question on the button: {done['response']}", "asked")
-    return Result(done["response"], extra={k: pc_part[k] for k in ("image",) if k in pc_part})
+    return Result(done["response"], extra={k: pc_part[k] for k in ("image", "search", "files") if k in pc_part})
 
 
 # Calendar, tasks, notes, projects -------------------------------------------------------------------

@@ -1336,8 +1336,11 @@ async def memory_search(q: str = ""):
     floor = mem.FACT_MATCH if vector is not None else 0.5
     with db() as con:
         facts = sorted((f for f in scored_memories(con, q, vector) if f[0] >= floor), key=lambda f: f[0], reverse=True)[:20]
-        messages = sorted((m for m in scored_messages(con, q, vector) if m[0] >= (0.45 if vector is not None else 0.5)),
-                          key=lambda m: m[0], reverse=True)[:30]
+        near = {r["id"]: (sc, r) for sc, r in scored_messages(con, q, vector) if sc >= (0.45 if vector is not None else 0.5)}
+        if vector is not None:
+            # A message that has every word is a hit, also when its meaning was not read in yet.
+            near |= {r["id"]: (sc, r) for sc, r in scored_messages(con, q, None) if sc == 1}
+        messages = sorted(near.values(), key=lambda m: (m[0], m[1]["id"]), reverse=True)[:30]
     return {"mode": "meaning" if vector is not None else "words",
             "memories": [{**memory_public(r), "score": round(sc, 3)} for sc, r in facts],
             "messages": [{"conversation_id": r["conversation_id"], "role": r["role"], "content": r["content"][:600],
@@ -4042,17 +4045,27 @@ async def skills_preview(body: SkillPreview, request: Request):
     perms = skills.merge_perms(found["perms"], old["extra"] if old else {})
     grew = old is None or skills.grew(old["perms"] if old["confirmed"] else skills.NO_RIGHTS, perms)
     return {"staging": staging_id, "name": found["name"], "description": found["description"], "source": source,
-            "consent": skills.consent_lines(perms), "files": found["count"], "update": old is not None, "grew": grew and old is not None}
+            "consent": skills.consent_lines(perms), "perms": perms, "files": found["count"], "update": old is not None, "grew": grew and old is not None}
 
 
 class SkillInstall(BaseModel):
     staging: str = Field(max_length=64)
+    perms: Optional[dict] = None  # the rights the owner saw
 
 
-def skill_install(staging_id: str) -> str:
+def as_shown(perms: dict, shown: Optional[dict]) -> None:
+    """A yes counts for the rights that were on the screen. Changed in the meantime, it has to be asked again."""
+    if shown is not None and skills.grew(shown, perms):
+        raise HTTPException(status_code=409, detail={"consent": skills.consent_lines(perms), "perms": perms})
+
+
+def skill_install(staging_id: str, shown: Optional[dict] = None) -> str:
     folder = staging_folder(staging_id)
     found = skills.read_skill(folder)
     name = found["name"]
+    with db() as con:
+        row = con.execute("SELECT extra FROM skills WHERE name=?", (name,)).fetchone()
+    as_shown(skills.merge_perms(found["perms"], json.loads(row["extra"]) if row else {}), shown)
     source = (folder.parent / "source.txt").read_text(encoding="utf-8") if (folder.parent / "source.txt").exists() else "Datei"
     target = SKILLS_DIR / name
     old = folder.parent / "old"
@@ -4075,7 +4088,7 @@ def skill_install(staging_id: str) -> str:
 async def skills_install(body: SkillInstall, request: Request):
     pc_only(request)
     try:
-        name = await asyncio.to_thread(skill_install, body.staging)
+        name = await asyncio.to_thread(skill_install, body.staging, body.perms)
     except skills.SkillError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return skill_public(find_skill(name), full=True)
@@ -4119,6 +4132,7 @@ class SkillChange(BaseModel):
     hosts: Optional[list[str]] = Field(default=None, max_length=20)
     scripts: Optional[bool] = None
     confirm: bool = False
+    perms: Optional[dict] = None  # with confirm: the rights the owner saw
 
 
 @app.post("/api/skills/{name}")
@@ -4141,7 +4155,8 @@ async def skills_change(name: str, body: SkillChange, request: Request):
         consented = json.loads(row["consented"]) if row else skills.NO_RIGHTS
         if skills.grew(consented, perms):
             if not body.confirm:
-                raise HTTPException(status_code=409, detail={"consent": skills.consent_lines(perms)})
+                raise HTTPException(status_code=409, detail={"consent": skills.consent_lines(perms), "perms": perms})
+            as_shown(perms, body.perms)
             consented = perms
         enabled = body.enabled if body.enabled is not None else (bool(row["enabled"]) if row else True)
         con.execute("INSERT INTO skills(name,enabled,source,extra,consented,installed_at) VALUES(?,?,?,?,?,?) "
@@ -4640,14 +4655,14 @@ class SelfDevSettings(BaseModel):
 
 @app.post("/api/settings/selfdev")
 async def select_selfdev(body: SelfDevSettings):
+    remote = (body.git_remote or "").strip() or None
+    if remote and not (remote.startswith(("https://", "git@")) or Path(remote).is_dir()):
+        raise HTTPException(status_code=400, detail="Bitte eine GitHub-Adresse wie https://github.com/name/Orbit.git eingeben.")
     if body.auto_dev is not None:
         settings["auto_dev"] = body.auto_dev
     if body.idle_minutes is not None:
         settings["auto_dev_idle_min"] = body.idle_minutes
     if "git_remote" in body.model_fields_set:
-        remote = (body.git_remote or "").strip() or None
-        if remote and not (remote.startswith(("https://", "git@")) or Path(remote).is_dir()):
-            raise HTTPException(status_code=400, detail="Bitte eine GitHub-Adresse wie https://github.com/name/Orbit.git eingeben.")
         changed = settings.get("dev_git_remote") != remote
         settings["dev_git_remote"] = remote
         WORKSHOP.remote = remote

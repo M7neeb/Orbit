@@ -11,7 +11,11 @@
   import Memory from '../settings/Memory.svelte';
   import Model from '../settings/Model.svelte';
   import Reminders from '../settings/Reminders.svelte';
+  import Phone from '../settings/Phone.svelte';
+  import SelfDev from '../settings/SelfDev.svelte';
+  import Skills from '../settings/Skills.svelte';
   import Telegram from '../settings/Telegram.svelte';
+  import Timetable from '../settings/Timetable.svelte';
   import Updates from '../settings/Updates.svelte';
 
   // Accounts, keys and the model are the PC's business; a phone may look elsewhere only.
@@ -21,9 +25,13 @@
     { id: 'memory', name: 'Memory', what: 'What ORBIT learns about you', part: Memory, pc: false },
     { id: 'reminders', name: 'Reminders', what: 'When and how early', part: Reminders, pc: false },
     { id: 'mail', name: 'Mail and calendars', what: 'iCloud, Gmail and others', part: Accounts, pc: true },
+    { id: 'timetable', name: 'Timetable', what: 'Your lessons from WebUntis', part: Timetable, pc: false },
     { id: 'internet', name: 'Internet', what: 'Web search and weather', part: Internet, pc: true },
+    { id: 'skills', name: 'Skills', what: 'Instructions for special jobs', part: Skills, pc: false },
+    { id: 'phone', name: 'Phone', what: 'ORBIT on your phone', part: Phone, pc: false },
     { id: 'telegram', name: 'Telegram', what: 'ORBIT in your messenger', part: Telegram, pc: true },
     { id: 'backup', name: 'Backup', what: 'Copies of everything', part: Backup, pc: false },
+    { id: 'development', name: 'Self-development', what: 'ORBIT improves its own code', part: SelfDev, pc: false },
     { id: 'updates', name: 'Updates', what: 'New versions of ORBIT', part: Updates, pc: false },
   ];
   let width = $state(innerWidth);

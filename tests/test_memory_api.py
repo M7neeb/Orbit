@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from contextlib import contextmanager
 
@@ -209,3 +210,12 @@ def test_forgetting_in_the_same_chat_also_drops_it_from_the_recent_messages(orbi
         assert "Wie geht es dir?" in sent, "the rest of the chat is still there"
         history = api("/api/history?conversation_id=main")[1]["messages"]
         assert any("Espresso" in m["content"] for m in history), "the chat itself still shows what was said"
+
+
+def test_search_finds_exact_words_before_the_meaning_is_read_in(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        api("/api/chat", {"message": "When does the train to Dortmund leave?", "conversation_id": "train"})
+        with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
+            con.execute("DELETE FROM message_vectors")
+        found = api("/api/memory/search?q=Dortmund")[1]
+        assert found["mode"] == "meaning" and "train" in [m["conversation_id"] for m in found["messages"]]
