@@ -4,9 +4,9 @@ import { view } from './view.svelte';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
-export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string; search?: string; files?: { name: string; folder: string }[] };
+export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string; undo?: number; search?: string; files?: { name: string; folder: string }[] };
 export type Draft = { from: string; to: string; subject: string; text: string; account?: string | null; reply_to?: number | null };
-export type Ask = { id: string; kind: string; text?: string; draft?: Draft; state: 'open' | 'answered' | 'gone' };
+export type Ask = { id: string; kind: string; text?: string; draft?: Draft; goes_on?: boolean; state: 'open' | 'answered' | 'gone' };
 export type Source = { title: string; url: string };
 type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
 export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[]; summary?: number };
@@ -50,6 +50,8 @@ class Chat {
   changed = $state(0);
   private watcher: AbortController | null = null;
   private thinkChosen = false;
+  /** A yes came while the answer was still being written. */
+  private goesOn = false;
   private thinkUsually = false;
 
   get title(): string { return this.conversations.find((c) => c.id === this.id)?.title ?? 'New chat'; }
@@ -106,6 +108,7 @@ class Chat {
     this.watcher?.abort();
     this.watcher = null;
     this.live = null;
+    this.goesOn = false;
     this.editing = null;
     this.problem = this.note = '';
     // Chosen for one chat only.
@@ -188,6 +191,11 @@ class Chat {
     }
     if (this.id === id && !this.live) await this.sync(id);
     this.changed++;
+    // The model asked for this to go on with, so it hears what came of it.
+    if (yes && next.taken && ask.goes_on && this.id === id) {
+      if (this.live) this.goesOn = true;
+      else void this.send('Go on');
+    }
     return next;
   }
 
@@ -297,6 +305,10 @@ class Chat {
     if (end?.kept_old && end.status === 'failed') this.problem = `${compact ? 'The chat was not summed up.' : 'The old answer stays.'} ${end.error ?? ''}`.trim();
     this.changed++;
     await this.refresh();
+    if (this.goesOn && !this.live && this.id === id) {
+      this.goesOn = false;
+      void this.send('Go on');
+    }
     return null;
   }
 }

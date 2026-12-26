@@ -47,7 +47,7 @@
 
 <style>
   section { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid var(--edge); background: rgba(0, 0, 0, .6); }
-  p { overflow-wrap: anywhere; font-weight: 500; }
+  p { overflow-wrap: anywhere; font-weight: 500; white-space: pre-wrap; max-height: 50vh; overflow: auto; }
   .quiet, .mail { font-weight: 400; }
   .mail { white-space: pre-wrap; line-height: 1.6; max-height: 50vh; overflow: auto; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }

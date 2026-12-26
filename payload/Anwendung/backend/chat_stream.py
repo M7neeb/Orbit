@@ -24,7 +24,7 @@ PING_S = 10
 # Learning from a chat uses the model too, so it waits for a quiet moment.
 LEARN_AFTER_S = 20
 COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("used", "TEXT"), ("steps", "TEXT"), ("asks", "TEXT"), ("sources", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"),
-           ("summary", "INTEGER NOT NULL DEFAULT 0"))
+           ("summary", "INTEGER NOT NULL DEFAULT 0"), ("raw", "INTEGER NOT NULL DEFAULT 0"))
 SYSTEM = (
     "You are ORBIT, the personal assistant of the person you are talking to. You run on their own PC. "
     "Answer in the language they write in, clearly and to the point. Say so when you do not know something. "
@@ -82,6 +82,8 @@ class Run:
     by_itself: bool = False
     # Mail text went into the summary.
     private: bool = False
+    # What raw_of says about the part that is summed up.
+    raw: int = 0
     # The summary at the front of the history, which stays when older messages have to go.
     pinned: int = 0
     left_out: int = 0
@@ -150,13 +152,18 @@ def fit(system: str, history: list[dict], room: int, pinned: int = 0) -> list[di
 
 
 def last_summary(con: sqlite3.Connection, chat: str, before: int) -> Optional[sqlite3.Row]:
-    return con.execute("SELECT id,content,summary FROM messages WHERE conversation_id=? AND summary>0 AND status='done' AND id<? ORDER BY id DESC LIMIT 1", (chat, before)).fetchone()
+    return con.execute("SELECT id,content,summary,raw FROM messages WHERE conversation_id=? AND summary>0 AND status='done' AND id<? ORDER BY id DESC LIMIT 1", (chat, before)).fetchone()
+
+
+def raw_of(summary: Optional[sqlite3.Row], rows: list[sqlite3.Row]) -> int:
+    """1 if a command's output is in this part of the chat, 2 if text from another program is. A summary keeps it."""
+    return max((r["raw"] for r in (*rows, *([summary] if summary else []))), default=0)
 
 
 async def prepare(run: Run, off: str) -> list[dict]:
     with orbit.db() as con:
         summary = last_summary(con, run.conversation_id, run.user_id)
-        rows = con.execute("SELECT id,role,content,forgotten FROM messages WHERE conversation_id=? AND forgotten!=1 AND id>? AND id<=? AND id IS NOT ? AND content!='' "
+        rows = con.execute("SELECT id,role,content,forgotten,raw FROM messages WHERE conversation_id=? AND forgotten!=1 AND id>? AND id<=? AND id IS NOT ? AND content!='' "
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, summary["id"] if summary else 0, run.user_id, run.replaces)).fetchall()
         notes = [now_notes(con)]
     used: list[str] = []
@@ -166,6 +173,10 @@ async def prepare(run: Run, off: str) -> list[dict]:
         await run.say({"type": "used", "items": run.used})
     # Follow-up answers about a mail are about the mail too.
     run.turn.private |= any(r["forgotten"] == PRIVATE for r in rows) or bool(summary and summary["summary"] == SUMMARY_PRIVATE)
+    # What a command printed or a window showed stands in the chat as it came: text nobody here has written.
+    seen = raw_of(summary, rows)
+    run.turn.local |= seen == 1
+    run.turn.foreign |= seen == 2
     history: list[dict] = []
     if summary:
         history = [{"role": "user", "content": f"<summary>\n{summary['content']}\n</summary>\n\nThis is what we talked about so far."}, {"role": "assistant", "content": "I know. Let us go on."}]
@@ -312,9 +323,10 @@ async def sum_up(run: Run) -> None:
     await rest_learning()
     with orbit.db() as con:
         old = last_summary(con, run.conversation_id, run.answer_id)
-        rows = con.execute("SELECT role,content,forgotten FROM messages WHERE conversation_id=? AND forgotten!=1 AND summary=0 AND content!='' AND id>? AND id<? ORDER BY id",
+        rows = con.execute("SELECT role,content,forgotten,raw FROM messages WHERE conversation_id=? AND forgotten!=1 AND summary=0 AND content!='' AND id>? AND id<? ORDER BY id",
                            (run.conversation_id, old["id"] if old else 0, run.answer_id)).fetchall()
     run.private = any(r["forgotten"] == PRIVATE for r in rows) or bool(old and old["summary"] == SUMMARY_PRIVATE)
+    run.raw = raw_of(old, rows)
     left = "\n\n".join(f"{'User' if r['role'] == 'user' else 'ORBIT'}: {r['content']}" for r in rows)
     known = old["content"] if old else ""
     if orbit.MODEL_LOCK.locked():
@@ -491,8 +503,8 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
                 con.execute("DELETE FROM messages WHERE id=?", (run.answer_id,))
                 return False
             # Hidden from the memory and from other chats: the messages themselves are found there.
-            con.execute("UPDATE messages SET content=?, status='done', stats=?, forgotten=?, summary=? WHERE id=?",
-                        (run.text.strip(), json.dumps(run.stats) if run.stats else None, PRIVATE, SUMMARY_PRIVATE if run.private else SUMMARY, run.answer_id))
+            con.execute("UPDATE messages SET content=?, status='done', stats=?, forgotten=?, summary=?, raw=? WHERE id=?",
+                        (run.text.strip(), json.dumps(run.stats) if run.stats else None, PRIVATE, SUMMARY_PRIVATE if run.private else SUMMARY, run.raw, run.answer_id))
             return True
         if run.replaces is not None:
             if not run.text.strip() and not run.steps:
@@ -503,7 +515,7 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
                 delete_messages(con, "conversation_id=? AND id>? AND id<?", (run.conversation_id, run.user_id, run.answer_id))
         turn = run.turn or tools.Turn(run.origin, run.conversation_id, run.question)
         # Someone else's text and what a skill shaped must not end up in the memory.
-        learn = int(status == "done" and not (turn.foreign or turn.private or turn.skill) and bool(orbit.settings.get("memory_auto", True)))
+        learn = int(status == "done" and not (turn.foreign or turn.local or turn.private or turn.skill) and bool(orbit.settings.get("memory_auto", True)))
         pack = lambda value: json.dumps(value, ensure_ascii=False) if value else None  # noqa: E731
         con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, steps=?, asks=?, sources=?, forgotten=?, learn=? WHERE id=?",
                     (run.text.strip(), status, error, pack(run.stats), run.thinking or None, pack(run.used), pack(run.steps), pack(turn.asks), pack(turn.sources),

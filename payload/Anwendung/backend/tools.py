@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import HTTPException
 
-from . import calendars, mail, pc, planner, skills, weather, web
+from . import calendars, desk, mail, pc, pc_driver, planner, skills, weather, web
 
 MAX_ROUNDS = 6
 MAX_CALLS = 8
@@ -38,6 +38,8 @@ class Turn:
     # Addresses the user wrote or a search found. After foreign text only these are opened.
     known_urls: set[str] = field(default_factory=set)
     foreign: bool = False
+    # Text from the user's own files or from a command. Everything but a change that can be undone asks after it, too.
+    local: bool = False
     private: bool = False
     skill: bool = False
     asks: list[dict] = field(default_factory=list)
@@ -70,6 +72,10 @@ class Tool:
     # The question before it acts. None for tools that only look something up.
     question: Optional[Callable[[dict], str]] = None
     always_ask: bool = False
+    # Can be taken back, so the user's own files do not make it ask.
+    undo: bool = False
+    # After a yes the model goes on with what came of it.
+    goes_on: bool = False
 
     def schema(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description,
@@ -88,10 +94,10 @@ def choice(*values: str) -> dict:
     return {**S, "enum": list(values)}
 
 
-def tool(description: str, fields: dict, required: str = "", label=None, question=None, always_ask=False):
+def tool(description: str, fields: dict, required: str = "", label=None, question=None, always_ask=False, undo=False, goes_on=False):
     def add(run):
         name = run.__name__
-        TOOLS[name] = Tool(name, description, fields, tuple(required.split()), run, label or (lambda a: name.replace("_", " ")), question, always_ask)
+        TOOLS[name] = Tool(name, description, fields, tuple(required.split()), run, label or (lambda a: name.replace("_", " ")), question, always_ask, undo, goes_on)
         return run
     return add
 
@@ -373,7 +379,7 @@ async def web_search(turn: Turn, a: dict) -> str:
 async def web_read(turn: Turn, a: dict) -> str:
     url = a["url"] if re.match(r"https?://", a["url"], re.I) else "https://" + a["url"]
     # An address put together after reading foreign text could carry the user's data to a stranger.
-    if turn.foreign and clean_url(url) not in turn.known_urls:
+    if (turn.foreign or turn.local) and clean_url(url) not in turn.known_urls:
         raise ToolError("Only addresses from the search results, from a page that was read, or from the user can be opened now.")
     try:
         page = await _orbit().read_web_page(url)
@@ -465,10 +471,13 @@ async def pc_run(turn: Turn, action: dict) -> Result:
     for name, fits in pc.ACTIONS.get(action["action"], {}).items():
         if name in action and not fits(action[name]):
             raise ToolError(f"This cannot be used: {str(action[name])[:100]!r}.")
+    if (turn.foreign or turn.local) and any(desk.on_network(v) for v in action.values() if isinstance(v, str)):
+        return ask_first(turn, "pc", action, orbit.pc_what(action) + "?")
     risky = action["action"] in pc.ALWAYS_ASK
     if action["action"] in pc.PATH_ACTIONS and not orbit.pc_path_problem(action):
-        risky = pc.is_risky(action, orbit.pc_area()) or orbit.pc_own_files(Path(action["path"]).absolute())
-    if turn.foreign and not risky and action["action"] != "cancel_power":
+        risky = orbit.pc_risky(action)
+    undoable = not turn.foreign and action["action"] in pc.PATH_ACTIONS and orbit.pc_undoable(action)
+    if (turn.foreign or turn.local) and not risky and not undoable and action["action"] != "cancel_power":
         return ask_first(turn, "pc", action, orbit.pc_what(action) + "?")
     return reply(await orbit.run_pc(action, turn.origin, turn.conversation_id), turn)
 
@@ -530,6 +539,124 @@ async def pc_files(turn: Turn, a: dict) -> Result:
     return await pc_run(turn, action)
 
 
+def desk_now() -> desk.Desk:
+    return _orbit().pc_desk()
+
+
+@tool("Reads a text file, or lists what is in a folder, in the folders the user has allowed.", {"path": S, "from_line": {"type": "integer"}}, "path", lambda a: f"Read {a['path']}")
+async def pc_file_read(turn: Turn, a: dict) -> str:
+    out = await asyncio.to_thread(desk.read, desk_now().path(a["path"]), a.get("from_line", 1))
+    turn.local = True
+    return FOREIGN + out
+
+
+@tool("Looks for words in the names and texts of files in the allowed folders.", {"words": S, "folder": S}, "words", lambda a: f"Files with “{a['words']}”")
+async def pc_file_search(turn: Turn, a: dict) -> str:
+    place = desk_now()
+    out = await asyncio.to_thread(desk.search, place, a["words"], place.path(a["folder"]) if a.get("folder") else None)
+    turn.local = True
+    return FOREIGN + out
+
+
+def shown(value: str) -> str:
+    """The text for a question. What does not fit is mentioned, so nobody agrees to something they did not see."""
+    return value if len(value) <= 4000 else f"{value[:4000]}\n(and {len(value) - 4000:,} more characters that are not shown here)"
+
+
+async def change_file(turn: Turn, raw_path: str, new: Callable[[Path], bytes], what: str) -> Result:
+    orbit = _orbit()
+    path = desk_now().path(raw_path)
+
+    def work() -> int:
+        with orbit.db() as con:
+            return desk.write(con, orbit.PC_BEFORE, path, new(path), turn.conversation_id)
+    number = await asyncio.to_thread(work)
+    orbit.pc_record(turn.origin, {"action": what, "path": str(path)}, "done", number)
+    return Result(f"Saved {path}. The user can undo it.", extra={"undo": number})
+
+
+@tool("Writes a whole text file in an allowed folder, new or in place of the old one. To change a part, use pc_file_edit.", {"path": S, "text": S}, "path text",
+      lambda a: f"Write {a['path']}", lambda a: f"Write the file {a['path']}?\n\n{shown(a['text'])}", undo=True)
+async def pc_file_write(turn: Turn, a: dict) -> Result:
+    return await change_file(turn, a["path"], lambda path: a["text"].encode("utf-8"), "write_file")
+
+
+@tool("Changes one place in a text file. Read the file first and copy the old text exactly.", {"path": S, "old": S, "new": text("leave it out to delete the old text")}, "path old",
+      lambda a: f"Change {a['path']}", lambda a: f"Change the file {a['path']}?\n\nOld: {shown(a['old'])}\n\nNew: {shown(a.get('new', ''))}", undo=True)
+async def pc_file_edit(turn: Turn, a: dict) -> Result:
+    return await change_file(turn, a["path"], lambda path: desk.edited(desk.load(path), a["old"], a.get("new", "")), "edit_file")
+
+
+@tool("Takes back the last file change ORBIT made in this chat.", {}, "", lambda a: "Undo the last file change", lambda a: "Undo the last file change in this chat?", undo=True)
+async def pc_file_undo(turn: Turn, a: dict) -> str:
+    return await asyncio.to_thread(_orbit().pc_undo, None, turn.conversation_id, turn.origin)
+
+
+@tool("Runs a PowerShell command on the PC, at most 2 minutes. The user reads it and presses a button first; then you get the output. "
+      "One step at a time, and nothing that waits for typing.", {"command": S, "folder": text("where to run it")}, "command",
+      lambda a: f"Command: {a['command']}", lambda a: f"Run this on the PC{' in ' + a['folder'] if a.get('folder') else ''}?\n\n{a['command']}", always_ask=True, goes_on=True)
+async def pc_command(turn: Turn, a: dict) -> str:
+    orbit = _orbit()
+    folder = Path(a.get("folder") or Path.home())
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ToolError(f"The folder {folder} does not exist.")
+    code, out = await asyncio.to_thread(pc_driver.get_driver().command, a["command"], str(folder))
+    orbit.pc_record(turn.origin, {"action": "command", "command": a["command"]}, "done" if code == 0 else "failed")
+    ended = "It was stopped after 2 minutes." if code is None else "It worked." if code == 0 else f"It ended with error code {code}."
+    if len(out) > 8000:
+        out = out[:2000] + "\n...\n" + out[-6000:]
+    # No line of the output may close the block early.
+    fence = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", out)), default=0))
+    return f"{ended}\n\n{fence}\n{out or '(no output)'}\n{fence}"
+
+
+@tool("Shows the open windows, or what is in one of them: its texts, fields and buttons with numbers.", {"window": text("part of the title or the program name; leave it out for the list")}, "",
+      lambda a: f"Look at {a['window']}" if a.get("window") else "Open windows")
+async def pc_window_look(turn: Turn, a: dict) -> str:
+    driver = pc_driver.get_driver()
+    # ORBIT's own window holds the button that says yes.
+    found = [w for w in await asyncio.to_thread(driver.windows) if not w["title"].upper().startswith("ORBIT")]
+    turn.foreign = turn.private = True
+    if not a.get("window"):
+        return FOREIGN + ("\n".join(f"{w['title']} ({w['program']})" for w in found) or "No window is open.")
+    want = pc_driver.fold(a["window"])
+    window = next((w for w in found if want in pc_driver.fold(w["title"]) or want in pc_driver.fold(w["program"])), None)
+    if window is None:
+        raise ToolError("There is no such window. Open are: " + ", ".join(w["title"] for w in found))
+    parts = await asyncio.to_thread(driver.look, window["handle"])
+    _orbit().PC_LOOKED[turn.conversation_id] = {"window": window, "parts": parts}
+    lines = [f"{n}. {p['kind']} “{p['name']}”" + (" (password)" if p["secret"] else f": {p['value']}" if p["value"] else "") + ("" if p["on"] else " (greyed out)") for n, p in enumerate(parts, 1)]
+    return f"{FOREIGN}{window['title']}:\n" + ("\n".join(lines) or "This program does not tell what is in its window.")
+
+
+@tool("Presses a button or fills in a field in another program. Look at the window first and use the number from there. The user gets a button to confirm.",
+      {"number": {"type": "integer"}, "does": choice("press", "write"), "text": text("for write: the whole content of the field")}, "number does",
+      lambda a: f"{a['does'].capitalize()} number {a['number']}", goes_on=True)
+async def pc_window_use(turn: Turn, a: dict) -> Result:
+    looked = _orbit().PC_LOOKED.get(turn.conversation_id)
+    if not looked or not 1 <= a["number"] <= len(looked["parts"]):
+        raise ToolError("Look at the window first, then use a number from there.")
+    part, window = looked["parts"][a["number"] - 1], looked["window"]
+    if a["does"] == "write" and part["secret"]:
+        raise ToolError("ORBIT does not fill in passwords. The user has to do that.")
+    name = part["name"] or part["kind"]
+    question = f"Press “{name}” in {window['title']}?" if a["does"] == "press" else f"Write this into “{name}” in {window['title']}?\n\n{a.get('text', '')}"
+    # The button is tied to this very element, whatever is looked at in between.
+    return ask_first(turn, "window", {"handle": window["handle"], "element": part["id"], "label": part["name"], "does": a["does"], "text": a.get("text", ""), "name": name, "title": window["title"]}, question, goes_on=True)
+
+
+async def window_now(origin: str, a: dict) -> str:
+    orbit = _orbit()
+    what = {"action": "window", "text": f"{a['name']}, {a['title']}"}
+    try:
+        await asyncio.to_thread(pc_driver.get_driver().act, a["handle"], a["element"], a["label"], a["does"], a["text"])
+    except Exception as exc:
+        orbit.pc_record(origin, what, "failed")
+        return f"That did not work. {exc}"
+    orbit.pc_record(origin, what, "done")
+    return f"Pressed “{a['name']}” in {a['title']}." if a["does"] == "press" else f"Filled in “{a['name']}” in {a['title']}."
+
+
 # Skills -------------------------------------------------------------------------------------------
 @tool("Uses one of the user's skills: instructions for a certain kind of work.", {"name": S, "request": text("what the user wants")}, "name request", lambda a: f"Skill: {a['name']}")
 async def use_skill(turn: Turn, a: dict) -> Result:
@@ -573,9 +700,9 @@ async def available(origin: str) -> tuple[list[Tool], str]:
     return out, f"Not possible right now: {', '.join(off)}." if off else ""
 
 
-def ask_first(turn: Turn, name: str, arguments: dict, question: str) -> Result:
+def ask_first(turn: Turn, name: str, arguments: dict, question: str, goes_on: bool = False) -> Result:
     ask_id = _orbit().new_ask("tool", {"tool": name, "arguments": arguments, "origin": turn.origin, "conversation_id": turn.conversation_id, "question": question}, turn.origin, turn.conversation_id)
-    turn.asks.append({"id": ask_id, "kind": "tool", "text": question})
+    turn.asks.append({"id": ask_id, "kind": "tool", "text": question, **({"goes_on": True} if goes_on else {})})
     return Result(f"{WAITING}\nThe question on the button: {question}", "asked")
 
 
@@ -590,15 +717,15 @@ async def call(turn: Turn, name: str, raw: Any, usable: list[Tool]) -> Result:
         if key in turn.done:
             return Result("You already did exactly this. Its result is above.", "failed")
         turn.done.add(key)
-        if chosen.question and (chosen.always_ask or turn.foreign and name != "delete_item"):
-            return ask_first(turn, name, arguments, chosen.question(arguments))
+        if chosen.question and (chosen.always_ask or (turn.foreign or turn.local and not chosen.undo) and name != "delete_item"):
+            return ask_first(turn, name, arguments, chosen.question(arguments), chosen.goes_on)
         result = await chosen.run(turn, arguments)
         return result if isinstance(result, Result) else Result(result)
     except ToolError as exc:
         return Result(str(exc), "failed")
     except HTTPException as exc:
         return Result(str(exc.detail), "failed")
-    except calendars.CalendarError as exc:
+    except (calendars.CalendarError, desk.DeskError) as exc:
         return Result(str(exc), "failed")
     except Exception as exc:
         _orbit().log(f"Tool {name} failed: {type(exc).__name__}: {exc}")
@@ -613,16 +740,20 @@ async def confirmed(payload: dict, yes: bool) -> dict:
     turn = Turn(payload["origin"], payload["conversation_id"], "")
     if name == "delete_item":
         return {"response": delete_now(arguments["kind"], int(arguments["item"]), arguments["name"])}
+    if name.startswith(("pc", "window")) and (blocked := _orbit().pc_blocked(turn.origin)):
+        return {"response": blocked}
+    if name == "window":
+        return {"response": await window_now(turn.origin, arguments), "raw": 2}
     if name == "pc":
         return await _orbit().run_pc(arguments, turn.origin, turn.conversation_id)
     try:
         result = await TOOLS[name].run(turn, arguments)
-    except (ToolError, HTTPException, calendars.CalendarError) as exc:
+    except (ToolError, HTTPException, calendars.CalendarError, desk.DeskError) as exc:
         return {"response": f"That did not work. {getattr(exc, 'detail', None) or exc}"}
     except Exception as exc:
         _orbit().log(f"Tool {name} failed after a yes: {type(exc).__name__}: {exc}")
         return {"response": f"That did not work ({type(exc).__name__})."}
-    return {"response": result if isinstance(result, str) else result.text}
+    return {"response": result if isinstance(result, str) else result.text, **({"raw": 1} if name == "pc_command" else {})}
 
 
 def ask_states(con: sqlite3.Connection, asks: list[dict]) -> list[dict]:

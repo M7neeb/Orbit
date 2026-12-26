@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -148,6 +149,80 @@ if (Test-Path -LiteralPath $path -PathType Container) {
 """
 
 
+COMMAND_END = "\n$orbitOk = $?; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $orbitOk) { exit 1 }"
+
+# Reads and uses another program's window the way a screen reader does, so it needs no picture and does not move the mouse.
+# Without the last assembly, classic programs name every part "Pane" and give the text of a password field as its name.
+# The first try fails inside Windows while it looks for its own list; the second one counts.
+UI_PS = r"""
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
+$parts = [UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable
+try { [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders($parts) }
+catch { [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders($parts) }
+"""
+
+WINDOWS_PS = UI_PS + r"""
+$A = [System.Windows.Automation.AutomationElement]
+$out = @()
+foreach ($w in $A::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+  $c = $w.Current
+  if (-not $c.Name -or $c.IsOffscreen -or $c.NativeWindowHandle -eq 0) { continue }
+  $p = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+  $out += @{ handle = $c.NativeWindowHandle; title = $c.Name; program = "$($p.ProcessName)" }
+}
+ConvertTo-Json -Compress -InputObject @($out)
+"""
+
+LOOK_PS = UI_PS + r"""
+$A = [System.Windows.Automation.AutomationElement]
+$w = $A::FromHandle([IntPtr][long]$env:ORBIT_HANDLE)
+$cache = New-Object System.Windows.Automation.CacheRequest
+foreach ($p in $A::NameProperty, $A::ControlTypeProperty, $A::IsPasswordProperty, $A::IsEnabledProperty, $A::RuntimeIdProperty) { $cache.Add($p) }
+$cache.Add([System.Windows.Automation.ValuePattern]::Pattern)
+$cache.Add([System.Windows.Automation.ValuePattern]::ValueProperty)
+$on = New-Object System.Windows.Automation.AndCondition (New-Object System.Windows.Automation.PropertyCondition $A::IsOffscreenProperty, $false), ([System.Windows.Automation.Automation]::ControlViewCondition)
+$use = $cache.Activate()
+try { $all = $w.FindAll('Descendants', $on) } finally { $use.Dispose() }
+$out = @()
+foreach ($e in $all) {
+  if ($out.Count -ge 250) { break }
+  $c = $e.Cached
+  $kind = $c.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+  $value = $null
+  $v = $null
+  if (-not $c.IsPassword -and $e.TryGetCachedPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v)) { $value = $v.Cached.Value }
+  if (-not $c.Name -and $kind -notin 'Edit', 'Document', 'ComboBox') { continue }
+  if ("$value".Length -gt 2000) { $value = $value.Substring(0, 2000) }
+  $out += @{ id = ($e.GetRuntimeId() -join '.'); kind = $kind; name = "$($c.Name)"; value = "$value"; secret = $c.IsPassword; on = $c.IsEnabled }
+}
+ConvertTo-Json -Compress -InputObject @($out)
+"""
+
+ACT_PS = UI_PS + r"""
+$A = [System.Windows.Automation.AutomationElement]
+$gone = 'The window has changed. Look at it again.'
+try { $w = $A::FromHandle([IntPtr][long]$env:ORBIT_HANDLE) } catch { throw $gone }
+$e = $w.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $A::RuntimeIdProperty, ([int[]]($env:ORBIT_ID -split '\.'))))
+if ($null -eq $e -or "$($e.Current.Name)" -ne "$env:ORBIT_LABEL") { throw $gone }
+if (-not $e.Current.IsEnabled) { throw 'This is greyed out right now.' }
+$p = $null
+if ($env:ORBIT_DOES -eq 'write') {
+  if ($e.Current.IsPassword) { throw 'ORBIT does not fill in passwords.' }
+  if (-not $e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p) -or $p.Current.IsReadOnly) { throw 'Nothing can be written there.' }
+  $p.SetValue("$env:ORBIT_TEXT")
+} elseif ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
+elseif ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
+elseif ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
+elseif ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand() }
+else { throw 'This cannot be pressed.' }
+"""
+
+
+def ps_problem(exc: Exception) -> str:
+    """The first line of what PowerShell complained about, without where in the script it was."""
+    return next((line.strip() for line in str(exc).splitlines() if line.strip()), "It did not work.")
+
+
 def move_target(path, to) -> Path:
     """Where a move ends up. Never replaces something that is already there."""
     source, target = Path(path), Path(to)
@@ -232,6 +307,34 @@ class WindowsDriver:
     def move(self, path: str, to: str) -> str:
         return str(shutil.move(path, move_target(path, to)))
 
+    def command(self, command: str, folder: str, seconds: float = 120) -> tuple[Optional[int], str]:
+        """Runs a PowerShell command. The exit code is None when it had to be stopped."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ORBIT_")}
+        # A file and not a pipe: a program the command leaves running would keep a pipe open for ever.
+        with tempfile.TemporaryFile() as out:
+            run = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                                    "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + command + COMMAND_END],
+                                   cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+            try:
+                code: Optional[int] = run.wait(seconds)
+            except subprocess.TimeoutExpired:
+                code = None
+                _run(["taskkill", "/PID", str(run.pid), "/T", "/F"])
+            out.seek(0)
+            return code, out.read(5_000_000).decode("utf-8", errors="replace").strip()
+
+    def windows(self) -> list[dict]:
+        return json.loads(run_ps(WINDOWS_PS, timeout=20) or "[]")
+
+    def look(self, handle: int) -> list[dict]:
+        return json.loads(run_ps(LOOK_PS, timeout=30, handle=handle) or "[]")
+
+    def act(self, handle: int, element: str, label: str, does: str, text: str = "") -> None:
+        try:
+            run_ps(ACT_PS, timeout=20, handle=handle, id=element, label=label, does=does, text=text)
+        except RuntimeError as exc:
+            raise RuntimeError(ps_problem(exc)) from None
+
     def find_package(self, name: str) -> Optional[dict]:
         if name.startswith("-"):
             return None
@@ -308,6 +411,20 @@ class FakeDriver:
     def move(self, path: str, to: str) -> str:
         self._call("move", path, to)
         return to
+
+    def command(self, command: str, folder: str, seconds: float = 120) -> tuple[Optional[int], str]:
+        code, text = self._call("command", command, folder).get("command", [0, "fine"])
+        return code, text
+
+    def windows(self) -> list[dict]:
+        return self._call("windows").get("windows", [])
+
+    def look(self, handle: int) -> list[dict]:
+        return self._call("look", handle).get("elements", [])
+
+    def act(self, handle: int, element: str, label: str, does: str, text: str = "") -> None:
+        if "gone" in self._call("act", handle, element, label, does, text):
+            raise RuntimeError("The window has changed. Look at it again.")
 
     def find_package(self, name: str) -> Optional[dict]:
         packages = self._call("find_package", name).get("packages", [])

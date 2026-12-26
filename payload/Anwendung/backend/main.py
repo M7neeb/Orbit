@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from . import engine, guard, hardware, idle
 from . import memory as mem
-from . import calendars, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web, webuntis
+from . import calendars, desk, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web, webuntis
 from . import planner as plan
 from .workshop import Workshop
 
@@ -169,6 +169,7 @@ def init_db() -> None:
         push.init(con)
         con.execute("CREATE TABLE IF NOT EXISTS pc_pending (id TEXT PRIMARY KEY, action TEXT NOT NULL, origin TEXT NOT NULL, conversation_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL)")
         con.execute("CREATE TABLE IF NOT EXISTS pc_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, origin TEXT NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL, result TEXT NOT NULL)")
+        desk.init(con)
         con.execute("CREATE TABLE IF NOT EXISTS web_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, origin TEXT NOT NULL, query TEXT NOT NULL, pages INTEGER NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS mail_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, uid INTEGER NOT NULL, "
                     "message_id TEXT, in_reply_to TEXT, refs TEXT, from_name TEXT, from_addr TEXT, to_addrs TEXT, subject TEXT, date TEXT NOT NULL, "
@@ -2461,6 +2462,36 @@ def pc_area() -> Path:
     return Path(pc.orbit_area(Path(os.path.abspath(ROOT)), os.environ.get("SystemDrive", "")))
 
 
+# How changed files looked before, for undo.
+PC_BEFORE = ROOT / "Dateien_vorher"
+# The window a chat looked at last.
+PC_LOOKED: dict[str, dict] = {}
+
+
+def pc_desk() -> desk.Desk:
+    return desk.Desk(settings.get("pc_folders", []), [APP_DIR, DB_PATH.parent.parent, CONFIG_PATH, PC_BEFORE], os.environ)
+
+
+def pc_undo(number: Optional[int], conversation_id: Optional[str], origin: str) -> str:
+    with db() as con:
+        text = desk.undo(con, PC_BEFORE, pc_desk(), number, conversation_id)
+    pc_record(origin, {"action": "undo", "text": text}, "done")
+    return text
+
+
+def pc_undoable(action: dict) -> bool:
+    """Tidying up in the allowed folders. It can be taken back, so it does not ask."""
+    if action["action"] not in ("move_path", "rename_path") or pc_own_files(Path(os.path.abspath(action["path"]))):
+        return False
+    return pc_desk().allows(action["path"]) and (action["action"] == "rename_path" or pc_desk().allows(action["to"]))
+
+
+def pc_risky(action: dict) -> bool:
+    if pc_undoable(action):
+        return False
+    return pc.is_risky(action, pc_area()) or action["action"] in pc.PATH_ACTIONS and pc_own_files(Path(os.path.abspath(action["path"])))
+
+
 def pc_own_files(path: Path) -> bool:
     """ORBIT's program and its database sit inside its own area, but deleting them still asks."""
     for folder in (APP_DIR, DB_PATH.parent.parent):
@@ -2503,13 +2534,19 @@ def pc_what(action: dict) -> str:
         return f"Umbenennen: {action['path']} → {action['to']}"
     if name == "install":
         return f"Installieren: {action.get('package', action['name'])}"
+    if name in ("write_file", "edit_file"):
+        return f"{'Write' if name == 'write_file' else 'Change'}: {action['path']}"
+    if name == "command":
+        return f"Command: {action['command'][:300]}"
+    if name in ("window", "undo"):
+        return f"{'Undo' if name == 'undo' else 'Window'}: {action['text']}"
     return name
 
 
-def pc_record(origin: str, action: dict, result: str) -> None:
+def pc_record(origin: str, action: dict, result: str, change: Optional[int] = None) -> None:
     with db() as con:
-        con.execute("INSERT INTO pc_log(at,origin,action,text,result) VALUES(?,?,?,?,?)",
-                    (now_iso(), origin, json.dumps(action, ensure_ascii=False), pc_what(action), result))
+        con.execute("INSERT INTO pc_log(at,origin,action,text,result,change_id) VALUES(?,?,?,?,?,?)",
+                    (now_iso(), origin, json.dumps(action, ensure_ascii=False), pc_what(action), result, change))
         con.execute("DELETE FROM pc_log WHERE id <= (SELECT MAX(id) FROM pc_log) - 1000")
 
 
@@ -2599,6 +2636,7 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
     driver = pc_driver.get_driver()
     name = action["action"]
     extra: dict = {}
+    change = None
     try:
         if name == "open_app":
             await asyncio.to_thread(driver.open_app, action["id"])
@@ -2646,11 +2684,15 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
             await asyncio.to_thread(driver.recycle, action["path"])
             text = f"„{action['path']}“ liegt im Papierkorb."
         elif name == "move_path":
-            await asyncio.to_thread(driver.move, action["path"], action["to"])
+            place = await asyncio.to_thread(driver.move, action["path"], action["to"])
+            with db() as con:
+                change = desk.moved(con, action["path"], place, conversation_id)
             text = f"„{action['path']}“ ist jetzt in „{action['to']}“."
         elif name == "rename_path":
             target = str(Path(action["path"]).with_name(action["to"]))
             await asyncio.to_thread(driver.move, action["path"], target)
+            with db() as con:
+                change = desk.moved(con, action["path"], target, conversation_id)
             text = f"Umbenannt in „{action['to']}“."
         elif name == "install":
             spawn_background(pc_install(action, origin, conversation_id))
@@ -2664,7 +2706,7 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
         pc_record(origin, action, "failed")
         detail = str(exc) if isinstance(exc, (RuntimeError, FileExistsError)) else ""
         return {"response": "Das hat nicht geklappt." + (f" {detail}" if detail else "")}
-    pc_record(origin, action, "done")
+    pc_record(origin, action, "done", change)
     return {"response": text, **({"pc": extra} if extra else {})}
 
 
@@ -2694,8 +2736,7 @@ async def run_pc(action: dict, origin: str, conversation_id: str = "main") -> di
         if problem:
             pc_record(origin, action, "refused")
             return {"response": problem}
-    risky = pc.is_risky(action, pc_area()) or (name in pc.PATH_ACTIONS and pc_own_files(Path(os.path.abspath(action["path"]))))
-    if not risky:
+    if not pc_risky(action):
         return await pc_execute(action, origin, conversation_id)
     question = (f"„{action['package']}“ ({action['id']}) mit winget installieren?" if name == "install" else pc.describe(action))
     pending = uuid.uuid4().hex[:16]
@@ -2788,8 +2829,56 @@ async def pc_screenshot(name: str):
 async def pc_log(request: Request):
     pc_only(request)
     with db() as con:
-        rows = con.execute("SELECT at,origin,text,result FROM pc_log ORDER BY id DESC LIMIT 100").fetchall()
+        rows = con.execute("SELECT l.at,l.origin,l.text,l.result,c.id AS undo FROM pc_log l LEFT JOIN pc_changes c ON c.id=l.change_id AND c.undone_at IS NULL "
+                           "ORDER BY l.id DESC LIMIT 100").fetchall()
     return {"entries": [dict(r) for r in rows]}
+
+
+class PcUndo(BaseModel):
+    id: int = Field(ge=1, le=2 ** 63 - 1)
+
+
+@app.post("/api/pc/undo")
+async def pc_undo_route(body: PcUndo, request: Request):
+    origin = origin_of(request)
+    if blocked := pc_blocked(origin):
+        raise HTTPException(status_code=403, detail=blocked)
+    try:
+        return {"response": await asyncio.to_thread(pc_undo, body.id, None, origin)}
+    except desk.DeskError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+class PcFolder(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+@app.get("/api/pc/folders")
+async def pc_folders(request: Request):
+    pc_only(request)
+    return {"folders": settings.get("pc_folders", [])}
+
+
+@app.post("/api/pc/folders")
+async def pc_folder_add(body: PcFolder, request: Request):
+    pc_only(request)
+    try:
+        path = pc_desk().new_folder(body.path)
+    except desk.DeskError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    have = settings.get("pc_folders", [])
+    if path not in have:
+        settings["pc_folders"] = [*have, path]
+        save_settings()
+    return {"folders": settings["pc_folders"]}
+
+
+@app.delete("/api/pc/folders")
+async def pc_folder_remove(path: str, request: Request):
+    pc_only(request)
+    settings["pc_folders"] = [f for f in settings.get("pc_folders", []) if f != path]
+    save_settings()
+    return {"folders": settings["pc_folders"]}
 
 
 class PcSettings(BaseModel):
@@ -3364,8 +3453,12 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
                 MAIL_SENDING.discard(ask_id)
     else:
         reply = await ask_other(row["kind"], payload, yes)
-    hide = chat_stream.PRIVATE if row["kind"] == "mail" else int(payload.get("tool") == "forget")
-    save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=hide, ask=reply.get("ask"))
+    raw = reply.pop("raw", 0)
+    hide = chat_stream.PRIVATE if row["kind"] == "mail" or raw else int(payload.get("tool") == "forget")
+    saved = save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=hide, ask=reply.get("ask"))
+    if raw:
+        with db() as con:
+            con.execute("UPDATE messages SET raw=? WHERE id=?", (raw, saved))
     return reply
 
 
