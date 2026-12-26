@@ -9,13 +9,13 @@ export type Draft = { from: string; to: string; subject: string; text: string; a
 export type Ask = { id: string; kind: string; text?: string; draft?: Draft; state: 'open' | 'answered' | 'gone' };
 export type Source = { title: string; url: string };
 type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
-export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[] };
+export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[]; summary?: number };
 export type Conversation = { id: string; title: string; updated_at: string; running: boolean };
 export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing' | 'working';
-export type Live = Required<Work> & { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean };
+export type Live = Required<Work> & { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean; compact: boolean };
 
 type Event =
-  | { type: 'start'; user_id: number; answer_id: number; question: string; replaces: number | null; elapsed: number }
+  | { type: 'start'; user_id: number; answer_id: number; question: string; replaces: number | null; compact: boolean; elapsed: number }
   | { type: 'searching' | 'waiting' | 'loading' | 'ping' }
   | { type: 'reading'; done: number; total: number }
   | { type: 'thinking' | 'text'; text: string }
@@ -37,6 +37,8 @@ class Chat {
   live = $state<Live | null>(null);
   /** Something went wrong that does not belong to one answer. */
   problem = $state('');
+  /** What a command had to say. */
+  note = $state('');
   loading = $state(false);
   /** Undefined until the PC has said it. */
   model = $state<string | null | undefined>(undefined);
@@ -51,7 +53,7 @@ class Chat {
   private thinkUsually = false;
 
   get title(): string { return this.conversations.find((c) => c.id === this.id)?.title ?? 'New chat'; }
-  get lastAnswer(): Message | undefined { return this.messages.findLast((m) => m.role === 'assistant'); }
+  get lastAnswer(): Message | undefined { return this.messages.findLast((m) => m.role === 'assistant' && !m.summary); }
 
   async refresh(): Promise<void> {
     try {
@@ -105,7 +107,7 @@ class Chat {
     this.watcher = null;
     this.live = null;
     this.editing = null;
-    this.problem = '';
+    this.problem = this.note = '';
     // Chosen for one chat only.
     this.thinkChosen = false;
     this.think = this.thinkUsually;
@@ -135,6 +137,11 @@ class Chat {
     // Nothing was sent: what was typed must not be lost.
     this.messages = before;
     if (!this.draft) [this.draft, this.editing] = [text, edit];
+  }
+
+  /** Sums the chat up, so the model does not have to read all of it again. */
+  async compact(keep = ''): Promise<void> {
+    if (!this.live) await this.watch(this.id, { message: keep, compact: true });
   }
 
   async retry(id: number): Promise<void> {
@@ -208,8 +215,8 @@ class Chat {
   private async watch(id: string, ask: object | null): Promise<string | null> {
     const control = new AbortController();
     this.watcher = control;
-    this.problem = '';
-    this.live = { phase: 'start', done: 0, total: 0, text: '', thinking: '', stats: null, used: [], steps: [], asks: [], sources: [], since: performance.now(), lost: false, stopping: false };
+    this.problem = this.note = '';
+    this.live = { phase: 'start', done: 0, total: 0, text: '', thinking: '', stats: null, used: [], steps: [], asks: [], sources: [], since: performance.now(), lost: false, stopping: false, compact: false };
     let begun = ask === null, pause = 500;
     for (;;) {
       try {
@@ -258,7 +265,8 @@ class Chat {
     live.lost = false;
     switch (event.type) {
       case 'start': {
-        Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], steps: [], asks: [], sources: [], stats: null, done: 0, total: 0, since: performance.now() - event.elapsed * 1000 });
+        Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], steps: [], asks: [], sources: [], stats: null, done: 0, total: 0, compact: event.compact, since: performance.now() - event.elapsed * 1000 });
+        if (event.compact) break;
         const rest = this.messages.filter((m) => m.id !== event.replaces && m.id !== 0 && m.id < event.user_id);
         this.messages = [...rest, { id: event.user_id, role: 'user', content: event.question }];
         void this.refresh();
@@ -280,11 +288,13 @@ class Chat {
   }
 
   private async finish(id: string, control: AbortController, end: Extract<Event, { type: 'end' }> | null): Promise<null> {
+    const compact = this.live?.compact;
     this.watcher = null;
     await this.sync(id);
     if (control.signal.aborted || this.id !== id) return null;
-    this.live = null;
-    if (end?.kept_old && end.status === 'failed') this.problem = `The old answer stays. ${end.error ?? ''}`.trim();
+    // The chat got long, and summing it up has begun.
+    if (!this.watcher) this.live = null;
+    if (end?.kept_old && end.status === 'failed') this.problem = `${compact ? 'The chat was not summed up.' : 'The old answer stays.'} ${end.error ?? ''}`.trim();
     this.changed++;
     await this.refresh();
     return null;

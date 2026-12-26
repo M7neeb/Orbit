@@ -161,7 +161,7 @@ def test_a_long_chat_drops_the_oldest_and_never_the_question(orbit, data, llama)
         llama.steer(pieces=["ok"], context=base + 40)
         for n in range(6):
             assert ask(api, f"question {n} " + "word " * 15)[-1]["status"] == "done"
-        sent = llama.asked()[-1]["messages"]
+        sent = next(a["messages"] for a in reversed(llama.asked()) if "</notes>" in a["messages"][-1]["content"])
         assert "</notes>\n\nquestion 5" in sent[-1]["content"] and not any("question 0" in m["content"] for m in sent)
         assert sent[1]["role"] == "user"
         end = ask(api, "word " * 200)[-1]
@@ -368,3 +368,136 @@ def test_cutting_ends_and_a_late_action_is_still_recorded(data):
     done = subprocess.run([sys.executable, "-c", INSIDE], cwd=REPO / "payload" / "Anwendung", capture_output=True, text=True, timeout=60,
                           env={**os.environ, "ORBIT_DATA_ROOT": str(data), "ORBIT_CONFIG": str(config)})
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def fill(api, chat="main", facts=("My cat is called Miro", "I live in Hagen")):
+    for fact in facts:
+        ask(api, fact, chat)
+
+
+def test_compact_replaces_the_older_messages(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        fill(api)
+        llama.steer(pieces=["- Cat: ", "Miro"], reading=4)
+        events = ask(api, "the cat", compact=True)
+        assert events[0]["compact"] and events[-1]["status"] == "done" and text(events) == "- Cat: Miro"
+        assert any(e["type"] == "reading" for e in events)
+        sent = llama.asked()[-1]["messages"][-1]["content"]
+        assert "User: My cat is called Miro" in sent and "I live in Hagen" in sent and "kept in any case: the cat" in sent
+        shown = history(api)["messages"]
+        assert len(shown) == 5 and shown[-1]["summary"] == 1, "nothing is taken off the screen"
+
+        llama.steer()
+        assert ask(api, "What is it called?")[-1]["status"] == "done"
+        sent = [m["content"] for m in llama.asked()[-1]["messages"]]
+        assert "- Cat: Miro" in sent[1] and not any("I live in Hagen" in m for m in sent)
+        ask(api, "And now?")
+        sent = [m["content"] for m in llama.asked()[-1]["messages"]]
+        assert "- Cat: Miro" in sent[1] and any("What is it called?" in m for m in sent)
+        # The summary itself is not found from other chats, and is no answer to write again.
+        assert not any("- Cat" in m["content"] for m in api("/api/memory/search?q=Cat")[1]["messages"])
+
+
+def test_compact_twice_and_with_nothing_new(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        with pytest.raises(urllib.error.HTTPError) as none:
+            ask(api, "", compact=True)
+        assert none.value.code == 400
+        fill(api)
+        llama.steer(pieces=["first summary"])
+        ask(api, "", compact=True)
+        with pytest.raises(urllib.error.HTTPError):
+            ask(api, "", compact=True)
+        with pytest.raises(urllib.error.HTTPError):
+            ask(api, retry_of=history(api)["messages"][-1]["id"])
+        llama.steer()
+        ask(api, "Something new")
+        llama.steer(pieces=["second summary"])
+        ask(api, "", compact=True)
+        sent = llama.asked()[-1]["messages"][-1]["content"]
+        assert "first summary" in sent and "Something new" in sent and "Miro" not in sent
+
+
+def test_a_compact_that_breaks_off_changes_nothing(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        fill(api)
+        before = history(api)["messages"]
+        llama.steer(pieces=["half ", "a ", "summary"], pause=0.4)
+        watch = Watch(api, {"message": "", "compact": True})
+        watch.until("text")
+        assert api("/api/chat/stop", {"conversation_id": "main"})[1]["stopped"]
+        assert watch.rest()[-1]["status"] == "stopped" and history(api)["messages"] == before
+        llama.steer(pieces=["half ", "a ", "summary"], die_after=1)
+        end = ask(api, "", compact=True)[-1]
+        assert end["status"] == "failed" and end["error"] and history(api)["messages"] == before
+        llama.steer()
+        ask(api, "Go on")
+        assert any("Miro" in m["content"] for m in llama.asked()[-1]["messages"])
+
+
+def test_a_chat_longer_than_the_context_is_summed_up_in_parts(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        fill(api, facts=[f"Fact {n} " + "word " * 60 for n in range(6)])
+        llama.steer(pieces=["short"], context=260)
+        assert ask(api, "", compact=True)[-1]["status"] == "done"
+        parts = [m["messages"][-1]["content"] for m in llama.asked() if "sum up a conversation" in m["messages"][0]["content"]]
+        read = "".join(p for p in parts if len(" ".join(p.split()).split()) < 260)
+        assert all(f"User: Fact {n}" in read for n in range(6))
+        assert [m["content"] for m in history(api)["messages"] if m["summary"]] == ["short"]
+
+
+def test_forgetting_and_editing_undo_the_summary(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        fill(api)
+        first = history(api)["messages"][0]["id"]
+        llama.steer(pieces=["The cat is Miro"])
+        ask(api, "", compact=True)
+        api("/api/chat", {"message": "Vergiss alles über Miro", "conversation_id": "other"})
+        llama.steer()
+        ask(api, "What do you know?")
+        assert not any("Miro" in m["content"] for m in llama.asked()[-1]["messages"])
+        assert not any(m["summary"] for m in history(api)["messages"])
+        llama.steer(pieces=["Hagen it is"])
+        ask(api, "", compact=True)
+        llama.steer()
+        ask(api, "I live in Bonn", edit_of=first)
+        assert len(history(api)["messages"]) == 2 and not any("Hagen" in m["content"] for m in llama.asked()[-1]["messages"])
+
+
+def test_a_long_chat_says_what_no_longer_fits_and_keeps_the_summary(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        fill(api)
+        llama.steer(pieces=["The cat is Miro"])
+        ask(api, "", compact=True)
+        llama.steer(pieces=["ok"])
+        assert ask(api, "one " * 40)[-1]["stats"]["left_out"] == 0
+        size = sum(len(m["content"].split()) for m in llama.asked()[-1]["messages"])
+        llama.steer(pieces=["ok"], context=size + 20)
+        end = ask(api, "two " * 40)[-1]
+        assert end["status"] == "done" and end["stats"]["left_out"] == 2
+        assert "The cat is Miro" in llama.asked()[-1]["messages"][1]["content"]
+
+
+def test_a_chat_that_gets_full_is_summed_up_by_itself(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        api("/api/engine", {"context": 8192})
+        for n in range(3):
+            ask(api, f"Fact {n}", "short")
+        assert not api("/api/history?conversation_id=short")[1]["running"]
+        ask(api, "one " * 700, "long")
+        assert not any(m["summary"] for m in history(api, "long")["messages"]), "one exchange is not worth it"
+        events = ask(api, "two " * 1500, "long")
+        assert events[-1]["status"] == "done"
+        # Asked while it is still summing up: the question waits and is not refused.
+        assert ask(api, "And now?", "long")[-1]["status"] == "done"
+        assert [m["summary"] for m in history(api, "long")["messages"]] == [0, 0, 0, 0, 1, 0, 0]
+        sent = [m["content"] for m in llama.asked()[-1]["messages"]]
+        assert "<summary>" in sent[1] and not any("two two" in m for m in sent[2:])
+        assert not history(api, "long")["running"], "it does not go round in circles"

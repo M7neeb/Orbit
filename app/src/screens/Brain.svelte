@@ -19,7 +19,10 @@
   // Where the thing behind a dot is shown.
   const place = $derived(node ? placeOf(node.id) : null);
   const question = $derived(chat.messages.findLast((m) => m.role === 'user') ?? null);
-  const reply = $derived(chat.live ? null : chat.messages.at(-1)?.role === 'assistant' ? chat.messages.at(-1)! : null);
+  const reply = $derived.by(() => {
+    const last = chat.messages.findLast((m) => !m.summary);
+    return (chat.live && !chat.live.compact) || last?.role !== 'assistant' ? null : last;
+  });
   const empty = $derived(brain.data !== null && brain.data.totals.notes === 0);
   const when = $derived(!report || report.age >= 1 ? 'Today' : day(report.day, { day: 'numeric', month: 'short', year: 'numeric' }));
 
@@ -50,7 +53,7 @@
   <section class="panel" aria-label="Answer">
     <button class="close" aria-label="Close" onclick={close}><Icon name="close" /></button>
     <Turn message={question} large />
-    {#if chat.live}<Turn live={chat.live} />{:else if reply}<Turn message={reply} last />{/if}
+    {#if chat.live && !chat.live.compact}<Turn live={chat.live} />{:else if reply}<Turn message={reply} last />{/if}
     {#if !chat.live}
       <div class="row"><button class="b" onclick={() => openChat(chat.id)}>Open chat</button><button class="link" onclick={() => { chat.fresh(); answer = false; }}>New chat</button></div>
     {/if}

@@ -983,6 +983,7 @@ async def forget(what: str) -> tuple[list[str], int]:
         if vector is not None:
             hits |= {r["id"] for s, r in scored_messages(con, what, vector) if s >= mem.FORGET_MATCH}
         con.executemany("UPDATE messages SET forgotten=1 WHERE id=?", [(i,) for i in hits])
+        chat_stream.drop_summaries(con, list(hits))
         con.executemany("DELETE FROM message_vectors WHERE message_id=?", [(i,) for i in hits])
     return [r["text"] for r in gone], len(hits)
 
@@ -1240,7 +1241,7 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
 async def history(conversation_id: str = "main", limit: int = 100):
     limit = max(1, min(int(limit), 500))
     with db() as con:
-        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used,steps,asks,sources FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
+        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used,steps,asks,sources,summary FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
         messages = [chat_stream.public(con, r) for r in reversed(rows)]
     running = conversation_id in chat_stream.RUNS
     for m in messages:

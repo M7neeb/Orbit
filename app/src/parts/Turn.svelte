@@ -36,6 +36,8 @@
     <p>{message.content}</p>
     {#if !chat.live && message.id > 0}<button class="link" onclick={() => chat.edit(message)}>Edit</button>{/if}
   </article>
+{:else if message?.summary}
+  <details class="summary"><summary>ORBIT goes on from a summary of everything above</summary><Text text={message.content} live={false} /></details>
 {:else}
   <article class="answer">
     <h2 class="sr">ORBIT</h2>
@@ -81,6 +83,7 @@
   summary { cursor: pointer; min-height: 28px; width: fit-content; }
   summary:hover { color: var(--ink); }
   details :global(.text) { font-size: 14px; color: var(--soft); padding: 6px 0 4px; }
+  .summary { border-top: 1px solid var(--line); padding-top: 10px; }
   .sources { list-style: none; margin: 0; padding: 0; font-size: 14px; }
   .sources a { display: flex; gap: 12px; padding: 5px 0; color: var(--soft); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sources a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }

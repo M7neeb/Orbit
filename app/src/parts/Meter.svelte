@@ -17,14 +17,14 @@
   const names = { start: 'Starting', searching: 'Searching my memory', waiting: 'Waiting for another task', loading: 'Getting the model ready', reading: 'Reading', thinking: 'Thinking', writing: 'Writing', working: 'Working' };
   const percent = $derived(live.phase === 'reading' && live.total > 0 ? Math.round((live.done / live.total) * 100) : null);
   const speed = $derived((live.phase === 'writing' || live.phase === 'thinking') && live.stats?.write_per_s ? live.stats.write_per_s.toFixed(1) : null);
-  const big = $derived(live.lost ? 'Reconnecting' : live.stopping ? 'Stopping' : percent !== null ? `${percent}%` : speed ? `${speed} tokens/s` : names[live.phase]);
+  const big = $derived(live.lost ? 'Reconnecting' : live.stopping ? 'Stopping' : percent !== null ? `${percent}%` : speed ? `${speed} tokens/s` : live.compact && live.phase !== 'waiting' && live.phase !== 'loading' ? 'Summing up' : names[live.phase]);
   const more = $derived.by(() => {
     if (live.lost) return 'ORBIT keeps working on the PC';
     if (live.phase === 'working') return `${live.steps.findLast((s) => s.state === 'running')?.label ?? ''} ${clock}`.trim();
     if (percent !== null) return `Reading ${count(live.done)} of ${count(live.total)} tokens, ${clock}`;
     if (speed) {
       const s = live.stats!, full = s.prompt_tokens + s.output_tokens;
-      return `${live.phase === 'thinking' ? 'Thinking, ' : ''}${count(s.output_tokens)} tokens, ${clock}${s.context && s.prompt_tokens ? `, ${short(full)} of ${short(s.context)} context` : ''}`;
+      return `${live.compact ? 'Summing up, ' : live.phase === 'thinking' ? 'Thinking, ' : ''}${count(s.output_tokens)} tokens, ${clock}${s.context && s.prompt_tokens ? `, ${short(full)} of ${short(s.context)} context` : ''}`;
     }
     return clock;
   });
