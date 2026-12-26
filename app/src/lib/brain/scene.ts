@@ -658,7 +658,7 @@ export class Scene {
     for (const { a, b } of some) {
       const ball = this.balls[this.ballOf[a]], points = ball.layout.points, young = ball.shape === 'brain' ? 1 - ball.wantFolds : 0, high = ball.shape === 'brain' ? 0.1 : 0, round = ['planet', 'star', 'ringed', 'brain'].includes(ball.shape);
       [a, b].forEach((i, k) => { const r = this.inBall[i] * 6; for (let c = 0; c < 3; c++) at[k][c] = points[r + c] * (1 - young) + points[r + 3 + c] * young - (c === 1 ? high : 0); });
-      const [p, q] = at, far = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), rp = Math.hypot(...p), rq = Math.hypot(...q), rgb = this.looks[this.dotList[a].group].rgb, other = this.looks[this.dotList[b].group].rgb, start = hash(`${a}-${b}`), turn = Math.max(0.001, Math.min(3.05, Math.acos(Math.max(-1, Math.min(1, (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / (rp * rq || 1))))));
+      const [p, q] = at, far = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), rp = Math.hypot(...p), rq = Math.hypot(...q), weak = 1 / Math.sqrt(1 + Math.max(this.links.get(a)!.length, this.links.get(b)!.length) / 25), rgb = this.looks[this.dotList[a].group].rgb.map((c) => c * weak * 1.25), other = this.looks[this.dotList[b].group].rgb.map((c) => c * weak * 1.25), start = hash(`${a}-${b}`), turn = Math.max(0.001, Math.min(3.05, Math.acos(Math.max(-1, Math.min(1, (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / (rp * rq || 1))))));
       const place = (t: number) => {
         // Evenly around the ball, also for two notes that lie on opposite sides.
         const one = round ? Math.sin((1 - t) * turn) / Math.sin(turn) / rp : 1 - t, two = round ? Math.sin(t * turn) / Math.sin(turn) / rq : t;
@@ -1475,12 +1475,15 @@ export class Scene {
     for (let i = 0; i < this.notes; i++) {
       if (this.ballOf[i] !== this.focus || !this.on[this.dotList[i].group] || this.timeline!.born[i] > this.age || i === this.hover || this.flare > 0.1 && this.used.includes(i) || this.wantSeek && this.found && !this.hot[i]) continue;
       const at = this.at(i), s = this.project(at);
-      if (s && inside(s[0], s[1]) && inside(s[0] + this.length(i), s[1]) && Math.abs(s[2] - this.cam.dist) < this.cam.dist * 0.5 && !this.behind(at, own)) {
+      if (s && inside(s[0], s[1] - (small ? 44 : 20)) && inside(s[0] + this.length(i), s[1]) && Math.abs(s[2] - this.cam.dist) < this.cam.dist * 0.5 && !this.behind(at, own)) {
         near.push([Math.abs(s[2] - this.cam.dist) * 300 + Math.hypot(s[0] - midX, s[1] - midY) * 0.5 - Math.min(160, (this.links.get(i)?.length ?? 0) * 8), i, s]);
       }
     }
     near.sort((a, b) => a[0] - b[0]);
-    const taken = (this.flare > 0.1 ? this.used : []).map((i) => this.project(this.at(i))).filter((s) => s !== null), had = taken.length, d = this.draw;
+    const taken = [...(this.flare > 0.1 ? this.used : []), ...(this.hover >= 0 ? [this.hover] : [])].map((i) => this.project(this.at(i))).filter((s) => s !== null), d = this.draw;
+    // On the phone "Show all of it" stands in the corner.
+    if (small) taken.push([this.width - 90, 116, 0, 0]);
+    const had = taken.length;
     for (const [, i, s] of near.slice(0, 60)) {
       if (taken.length - had > (small ? 5 : 9)) break;
       if (taken.some((b) => Math.abs(b[0] - s[0]) < 230 && Math.abs(b[1] - s[1]) < 46)) continue;

@@ -118,7 +118,7 @@ vec4 world(vec3 o, vec3 d) {
   sea = mix(sea, vec3(.04, .52, .6), pow(deep, 7.));
   sea += vec3(.02, .06, .1) * (cloud(n * 26. + time * .03) - .47);
   vec3 wave = normalize(n + (vec3(noise(n * 150. + time * .5), noise(n * 150. + 40. - time * .4), noise(n * 150. + 80.)) - .5) * .055);
-  float glint = pow(max(0., dot(wave, half_)), 160.) * 1.7 + pow(max(0., dot(n, half_)), 14.) * .13;
+  float glint = pow(max(0., dot(wave, half_)), 190.) * .75 + pow(max(0., dot(n, half_)), 14.) * .1;
   vec3 water = sea * (.1 + 1.25 * max(0., s)) + vec3(1., .9, .72) * glint * day + vec3(.16, .36, .62) * pow(1. - view, 4.) * day * .8;
 
   // The land: woods and meadows in the colour of the folder, bare rock higher up, snow on the peaks.

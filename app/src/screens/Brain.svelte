@@ -56,13 +56,13 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !(e.target instanceof HTMLTextAreaElement)) close(); }} />
 
-<div class="veil left"></div><div class="veil right"></div><div class="veil top"></div>
+<div class="veil left"></div><div class="veil right"></div><div class="veil top"></div><div class="veil bottom"></div>
 <nav class="brains" aria-label="Brains">
   {#if brain.many}
     <button class="link" aria-pressed={brain.open === null} onclick={() => enter(null)}>All</button>
     {#each brain.bodies as b (b.id)}<button class="link" aria-pressed={brain.open === b.id} onclick={() => enter(b.id)}><i style:background={colorOf(b.color).css}></i>{b.name}</button>{/each}
   {/if}
-  <button class="link" aria-pressed={brain.making} onclick={() => { answer = false; brain.go(null); brain.making = true; }}><Icon name="plus" />New brain</button>
+  <button class="link new" aria-pressed={brain.making} onclick={() => { answer = false; brain.go(null); brain.making = true; }}><Icon name="plus" />New brain</button>
 </nav>
 {#if body}
   <div class="shapes" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) choosing = false; }} onkeydown={(e) => { if (e.key === 'Escape' && choosing) { e.stopPropagation(); choosing = false; } }} role="presentation">
@@ -139,6 +139,7 @@
   .veil { position: fixed; z-index: 1; top: 0; bottom: 0; pointer-events: none; }
   .veil.left { left: 0; width: 330px; background: linear-gradient(90deg, rgba(0, 0, 0, .9) 50%, transparent); }
   .veil.top { left: 0; right: 0; bottom: auto; height: 96px; background: linear-gradient(rgba(0, 0, 0, .86) 40%, transparent); }
+  .veil.bottom { display: none; }
   .veil.right { right: 0; width: 420px; background: linear-gradient(270deg, rgba(0, 0, 0, .86) 45%, transparent); }
   .shapes [aria-pressed='true'], .brains [aria-pressed='true'] { text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 1.5px; }
   .panel { right: 36px; top: 84px; width: 420px; max-height: calc(100vh - 250px); overflow: auto; display: grid; gap: 18px; padding: 4px 8px 12px 0; background: rgba(0, 0, 0, .72); box-shadow: 0 2px 34px 26px rgba(0, 0, 0, .72); animation: in .45s var(--ease); }
@@ -174,6 +175,10 @@
   @media (max-width: 760px) {
     .veil.left, .veil.right { display: none; }
     .veil.top { height: calc(132px + var(--safe-top)); }
+    /* Under the picture everything is text. */
+    .veil.bottom { display: block; left: 0; right: 0; top: 38%; background: linear-gradient(transparent, rgba(0, 0, 0, .9) 64px); }
+    /* However many brains there are, a new one is always within reach. */
+    .brains .new { position: sticky; right: 0; padding: 0 16px 0 34px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .94) 28px); }
     .brains { left: 6px; right: 0; top: calc(50px + var(--safe-top)); gap: 0; }
     .brains button { height: 44px; padding: 0 10px; font-size: 14px; }
     .whole { left: auto; right: 16px; top: calc(94px + var(--safe-top)); min-height: 44px; font-size: 14px; }

@@ -103,7 +103,8 @@ void main() {
   vec3 color = mix(mix(vec3(.5), base, act), vec3(1.), note * .35 + (hit * .6 + lit * .3 + felt * .35 + wave * .5) * (1. - mist));
   c = vec4(color * (1. + hit * 1.5 * (1. - mist)), al);
   if (line > .5) c = vec4(base, ((.11 * near + .01) * mix(.22, 1., solid) * mix(.05, 1., act) * mix(1., .1, seek * (1. - hot)) + hit * .25 * act + lit * .16 + wave * .3 + felt * .1) * reveal * (1. - w) * here * here * here * s4.w * mix(1., .3, whole) * covered(vec3(q.xy, -d)));
-  float shows = note * smoothstep(30., 56., s / max(px, .5)) * (1. - step(.5, line));
+  // Only the notes one is about to reach show their paths, or they would all cross each other.
+  float shows = note * smoothstep(atom * 1.32, atom * .95, d) * smoothstep(26., 48., s / max(px, .5)) * (1. - step(.5, line));
   s *= 1. + shows * .9;
   gl_PointSize = clamp(s, 1., mist > .5 ? 720. : 150. * max(px, 1.));
   fine = vec3(shows, gl_PointSize, look.z);
@@ -202,7 +203,8 @@ void main() {
   // Where the notes lie close together the bows do too, so there they are fainter.
   float light = (.17 + .95 * run) * strong * mix(.45, 1., s4.w > 0. ? wide : 1.) + info.z * seek * .9;
   light *= (.06 + .94 * near) * mix(1., .05, seek * (1. - info.z)) * smoothstep(.86, 1., s4.z) * step(info.y, clock) * s4.w * covered(vec3(q.xy, -d)) * (1. - .45 * close);
-  l = mix(look.rgb, vec3(1.), .16 + .5 * run) * light;
+  float full = max(look.r, max(look.g, look.b));
+  l = mix(look.rgb, vec3(full), .12 + .5 * run) * light;
 }`;
 
 export const WIRE_FRAGMENT = `
