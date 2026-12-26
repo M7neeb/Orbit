@@ -187,6 +187,7 @@ class Server:
     port: int = 0
     # What the model really got: llama.cpp lowers the context for a model that cannot use more.
     loaded_context: int = 0
+    asked_context: int = 0
     key: str = ""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _job: object = None
@@ -209,7 +210,7 @@ class Server:
     async def start(self, model: str, setup: Setup) -> None:
         """Returns once the model is loaded. Does nothing when exactly this is already running."""
         async with self.lock:
-            if self.alive() and (self.model, self.setup) == (model, setup):
+            if self.alive() and (self.model, self.setup, self.asked_context) == (model, setup, self.context):
                 return
             await self._stop()
             if not Path(model).is_file():
@@ -225,7 +226,7 @@ class Server:
                 except OSError as exc:
                     raise engine.EngineError(f"llama.cpp could not be started: {exc}", "refused") from exc
             self._job = _end_with_orbit(self.process)
-            self.model, self.setup = model, setup
+            self.model, self.setup, self.asked_context = model, setup, self.context
             try:
                 await self._wait_until_loaded()
             except BaseException:

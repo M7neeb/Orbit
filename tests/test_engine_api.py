@@ -115,6 +115,21 @@ def test_only_the_pc_changes_the_model(orbit, data, llama):
             assert ask(api, path, body, host=PHONE, cookie=cookie)[0] == 403
 
 
+def test_the_next_question_uses_a_changed_context(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        assert api("/api/engine", {"context": 5000})[0] == 400
+        assert api("/api/engine", {"context": 8192})[1]["context_choice"] == 8192
+        assert chat(api)[0] == 200 and api("/api/engine")[1]["context_loaded"] == 8192
+        api("/api/engine", {"context": 16384})
+        assert chat(api)[0] == 200 and api("/api/engine")[1]["context_loaded"] == 16384, "the running model is loaded again"
+        assert api("/api/engine", {"context": "auto"})[1]["context_choice"] == "auto"
+    with server(orbit, data) as api:
+        assert api("/api/engine", {"connection": "ollama", "context": 4096})[1]["context"] == 4096
+        assert chat(api)[0] == 200
+        assert orbit.fake()["chats"][-1]["num_ctx"] == 4096
+
+
 def test_install_with_winget(orbit, data, llama, tmp_path, monkeypatch):
     state = tmp_path / "pc.json"
     state.write_text("{}")

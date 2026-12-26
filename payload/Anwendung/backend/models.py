@@ -170,6 +170,7 @@ async def overview() -> dict:
         ollama = {"online": False, "models": []}
     return {
         "connection": kind(), "model": name_of_choice(), "think": bool(settings.get("think")), "context": context_size(),
+        "context_choice": settings.get("num_ctx", "auto"), "context_choices": list(orbit.CONTEXT_CHOICES), "context_loaded": running.loaded_context if running and running.alive() else None,
         "online": kind() == "openai" and is_online(settings.get("openai_url")), "testing": STATE["testing"], "installing": STATE["installing"],
         "problems": await problems() if kind() != "ollama" else [],
         "llama": {"program": str(path) if path else None, "model": settings.get("llama_model"), "running": bool(running and running.alive()),
@@ -190,6 +191,8 @@ class EngineChoice(BaseModel):
     connection: Optional[Literal["llama", "ollama", "openai"]] = None
     model: Optional[str] = Field(default=None, min_length=1, max_length=1000)
     think: Optional[bool] = None
+    # How much of the chat the model sees at once, in tokens.
+    context: Optional[int | Literal["auto"]] = None
     url: Optional[str] = Field(default=None, max_length=300)
     key: Optional[str] = Field(default=None, max_length=300)
     folder: Optional[str] = Field(default=None, max_length=1000)
@@ -206,6 +209,10 @@ async def engine_set(body: EngineChoice, request: Request):
         changes["connection"] = body.connection
     if body.think is not None:
         changes["think"] = body.think
+    if body.context is not None:
+        if body.context != "auto" and body.context not in orbit.CONTEXT_CHOICES:
+            raise HTTPException(status_code=400, detail="ORBIT does not offer this size.")
+        changes["num_ctx"] = body.context
     if body.folder:
         if not Path(body.folder).is_dir():
             raise HTTPException(status_code=404, detail="This folder does not exist.")
