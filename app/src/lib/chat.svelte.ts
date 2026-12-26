@@ -1,4 +1,5 @@
 import { api, ApiError, lines } from './api';
+import { view } from './view.svelte';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
@@ -36,7 +37,8 @@ class Chat {
   /** Something went wrong that does not belong to one answer. */
   problem = $state('');
   loading = $state(false);
-  model = $state<string | null>(null);
+  /** Undefined until the PC has said it. */
+  model = $state<string | null | undefined>(undefined);
   think = $state(false);
   draft = $state('');
   /** The message that is being changed. */
@@ -76,6 +78,13 @@ class Chat {
     this.leave();
     this.id = newId();
     this.messages = [];
+    this.loading = false;
+  }
+
+  /** Opens a chat on the chat screen, from anywhere. */
+  async show(id: string): Promise<void> {
+    view.go('chat', id);
+    if (id !== this.id) await this.open(id);
   }
 
   async open(id: string): Promise<void> {

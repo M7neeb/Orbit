@@ -1,9 +1,5 @@
-<script lang="ts">
-  import { untrack } from 'svelte';
-  import { device } from '../lib/device.svelte';
-  import { view } from '../lib/view.svelte';
-  import Icon from '../parts/Icon.svelte';
-  import Work from '../parts/Work.svelte';
+<script lang="ts" module>
+  import type { Component } from 'svelte';
   import Accounts from '../settings/Accounts.svelte';
   import Backup from '../settings/Backup.svelte';
   import Brain from '../settings/Brain.svelte';
@@ -19,7 +15,7 @@
   import Updates from '../settings/Updates.svelte';
 
   // Accounts, keys and the model are the PC's business; a phone may look elsewhere only.
-  const PARTS = [
+  export const PARTS: { id: string; name: string; what: string; part: Component; pc: boolean }[] = [
     { id: 'model', name: 'Model', what: 'Which AI answers, and its context size', part: Model, pc: true },
     { id: 'brain', name: 'Brain', what: 'How it is drawn here', part: Brain, pc: false },
     { id: 'memory', name: 'Memory', what: 'What ORBIT learns about you', part: Memory, pc: false },
@@ -34,6 +30,16 @@
     { id: 'development', name: 'Self-development', what: 'ORBIT improves its own code', part: SelfDev, pc: false },
     { id: 'updates', name: 'Updates', what: 'New versions of ORBIT', part: Updates, pc: false },
   ];
+</script>
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { chat } from '../lib/chat.svelte';
+  import { device } from '../lib/device.svelte';
+  import { view } from '../lib/view.svelte';
+  import Icon from '../parts/Icon.svelte';
+  import Work from '../parts/Work.svelte';
+
+  let { first = false }: { first?: boolean } = $props();
   let width = $state(innerWidth);
   const open = $derived(PARTS.find((p) => p.id === view.item) ?? (width > 1100 ? PARTS[0] : null));
   $effect(() => {
@@ -52,10 +58,15 @@
     <div class="paper">
       {#if open}
         <button class="back" onclick={() => view.go('settings')}><Icon name="left" />All settings</button>
-        <h2>{open.name}</h2>
+        {#if first && open.id === 'model'}
+          <h2>Welcome to ORBIT</h2>
+          <p>ORBIT runs on this PC. What you write stays here, unless you choose a model on the internet. It needs a model that answers you. Pick a program and a model below.</p>
+          {#if chat.model}<p role="status">{chat.model} is ready. <button class="b main" onclick={() => view.go('brain')}>Ask something</button></p>{/if}
+        {:else}<h2>{open.name}</h2>{/if}
         {#if open.pc && device.remote === null}<p class="quiet">Loading</p>
         {:else if open.pc && device.remote}<p class="quiet">You can only change this at the PC. It holds your accounts and keys.</p>
         {:else}{#key open.id}<open.part />{/key}{/if}
+        {#if first && open.id === 'model'}<p class="quiet">Your phone, mail, calendars and a backup can wait. They are in the list of settings whenever you want them.</p>{/if}
       {/if}
     </div>
   </div>
@@ -83,6 +94,7 @@
   .paper :global(ul) { list-style: none; margin: 0; padding: 0; }
   .paper :global(fieldset) { border: 0; padding: 0; margin-inline: 0; }
   .paper :global(.in.short) { max-width: 260px; }
+  p .b { margin-left: 14px; }
   .back { display: none; align-items: center; gap: 9px; height: 44px; color: var(--mute); font-weight: 500; }
   @media (max-width: 1100px) {
     .two { grid-template-columns: minmax(0, 1fr); }

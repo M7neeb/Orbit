@@ -65,10 +65,6 @@
     e.preventDefault();
     if (edited.trim() === f.text || (await change(`/api/memory/${f.id}`, { text: edited.trim() }, { method: 'PUT' }))) editing = null;
   }
-  async function go(id: string) {
-    view.go('chat', id);
-    if (id !== chat.id) await chat.open(id);
-  }
   const reveal = (id: number) => (row: HTMLElement) => { if (open?.id === id) row.scrollIntoView({ block: 'center' }); };
   const focus = (box: HTMLInputElement) => untrack(() => box.focus());
 </script>
@@ -79,7 +75,7 @@
       <form class="quick" onsubmit={(e) => save(e, f)}><input class="in" bind:value={edited} onkeydown={(e) => { if (e.key === 'Escape') editing = null; }} required minlength="2" maxlength="500" aria-label="This fact" {@attach focus}><button class="b" disabled={memory.busy}>Save</button></form>
     {:else}
       <p>{f.text}</p>
-      <div><small>{when(f.updated_at)}, {f.source === 'user' ? 'from you' : 'from a chat'}</small>{#if f.conversation_id}<button class="link" onclick={() => go(f.conversation_id!)}>Open chat</button>{/if}<button class="link" aria-label={`Change ${f.text}`} onclick={() => { [editing, edited] = [f.id, f.text]; }}>Change</button><Sure what={f.text} ask="Forget this?" yes="Forget" word="Forget" off={memory.busy} onyes={() => change(`/api/memory/${f.id}`, undefined, { method: 'DELETE' })} /></div>
+      <div><small>{when(f.updated_at)}, {f.source === 'user' ? 'from you' : 'from a chat'}</small>{#if f.conversation_id}<button class="link" onclick={() => chat.show(f.conversation_id!)}>Open chat</button>{/if}<button class="link" aria-label={`Change ${f.text}`} onclick={() => { [editing, edited] = [f.id, f.text]; }}>Change</button><Sure what={f.text} ask="Forget this?" yes="Forget" word="Forget" off={memory.busy} onyes={() => change(`/api/memory/${f.id}`, undefined, { method: 'DELETE' })} /></div>
     {/if}
   </li>
 {/snippet}
@@ -92,7 +88,7 @@
       {#if !found}<p class="quiet">{searching ? '' : 'Searching'}</p>
       {:else}
         {#if found.memories.length}<section><h2>Facts</h2><ul>{#each found.memories as f (f.id)}{@render fact(memory.data?.memories.find((m) => m.id === f.id) ?? f)}{/each}</ul></section>{/if}
-        {#if found.messages.length}<section><h2>From your chats</h2><ul>{#each found.messages as m, i (i)}<li><button class="said" onclick={() => go(m.conversation_id)}><span>{m.content}</span><small>{when(m.created_at)}, {m.role === 'user' ? 'you' : 'ORBIT'}</small></button></li>{/each}</ul></section>{/if}
+        {#if found.messages.length}<section><h2>From your chats</h2><ul>{#each found.messages as m, i (i)}<li><button class="said" onclick={() => chat.show(m.conversation_id)}><span>{m.content}</span><small>{when(m.created_at)}, {m.role === 'user' ? 'you' : 'ORBIT'}</small></button></li>{/each}</ul></section>{/if}
         {#if !found.memories.length && !found.messages.length}<p class="quiet">Nothing found for “{search.trim()}”.{found.mode === 'words' ? ' ORBIT looked for the exact words only. Searching by meaning can be set up in the settings.' : ''}</p>{/if}
       {/if}
     {:else}

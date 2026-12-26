@@ -69,7 +69,7 @@ def test_settings_screen_and_problem_banner(orbit):
             page.goto(orbit.url)
             banner = page.locator("#orbitProblems")
             banner.wait_for(state="visible")
-            assert "50 % im Grafikspeicher" in banner.inner_text()
+            assert "Only 50%" in banner.inner_text()
 
             page.locator("#settings").click()
             # The simple view hides the technical settings until "Alle" is chosen.

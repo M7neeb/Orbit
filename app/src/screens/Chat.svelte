@@ -26,9 +26,7 @@
   }
   async function open(c: Conversation) {
     list = false;
-    if (c.id === chat.id) return;
-    view.go('chat', c.id);
-    await chat.open(c.id);
+    await chat.show(c.id);
   }
   function fresh() {
     list = false;
@@ -85,7 +83,7 @@
       {#each chat.messages as m, i (m.id || 'new')}<Turn message={m} last={i === chat.messages.length - 1} />{/each}
       {#if chat.live}<Turn live={chat.live} />{/if}
       {#if !chat.messages.length && !chat.live}
-        <p class="quiet">{chat.loading ? 'Loading' : chat.model ? `You are talking to ${chat.model}.` : 'No model is chosen yet.'}{#if !chat.loading && !chat.model} <button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
+        <p class="quiet">{chat.loading || chat.model === undefined ? 'Loading' : chat.model ? `You are talking to ${chat.model}.` : 'No model is chosen yet.'}{#if !chat.loading && chat.model === null}{' '}<button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
       {/if}
     </div>
     {#if !stick}<button class="end" onclick={toEnd}><Icon name="down" />Newest</button>{/if}

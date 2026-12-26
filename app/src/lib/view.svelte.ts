@@ -15,6 +15,17 @@ const read = (): { screen: Screen; item: string | null } => {
   }
 };
 
+/** Where the thing behind a dot of the brain is shown: its screen, what to open there, and what that is called. */
+export function placeOf(id: string): [Screen, string, string] | null {
+  const [group, key] = id.split(/:(.*)/);
+  if (group === 'chats') return ['chat', key, 'Open chat'];
+  if (group === 'notes') return ['notes', key, 'Open note'];
+  if (group === 'facts') return ['memory', key, 'Open in Memory'];
+  if (group === 'projects') return ['tasks', 'p' + key, 'Show its tasks'];
+  if (group === 'plans') return key[0] === 't' ? ['tasks', key.slice(1), 'Open task'] : ['calendar', key, 'Open appointment'];
+  return null;
+}
+
 class View {
   screen = $state<Screen>(read().screen);
   /** The open note, day or task. Null on the brain and the chat. */

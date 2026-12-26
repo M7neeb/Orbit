@@ -89,6 +89,7 @@
       {:else if sky.placeless}
         <p class="quiet">{sky.denied || !canLocate() ? 'This device does not share its place. You can set a city in the settings on the PC.' : 'For the weather ORBIT needs to know roughly where you are. The place is rounded to about a kilometre.'}</p>
         {#if canLocate() && !sky.denied}<button class="b" disabled={sky.looking} onclick={() => sky.locate()}>{sky.looking ? 'Looking' : 'Use my place'}</button>{/if}
+      {:else if !sky.problem}<p class="quiet" role="status">Looking up the weather</p>
       {/if}
       {#if sky.problem}<p class="bad">{sky.problem} <button class="link" onclick={() => sky.load()}>Try again</button></p>{/if}
     </section>

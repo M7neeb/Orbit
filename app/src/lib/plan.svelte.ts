@@ -8,7 +8,7 @@ export type Appointment = {
   calendar: string | null; calendar_name: string | null; color: string | null; editable: boolean; recurring: number; status: string | null; info: string | null;
 };
 export type Note = { id: number; title: string; body: string; project_id: number | null; updated_at: string };
-type Data = { projects: Project[]; tasks: Task[]; events: Appointment[]; notes: Note[]; today: string };
+export type Data = { projects: Project[]; tasks: Task[]; events: Appointment[]; notes: Note[]; today: string };
 
 class Plan {
   data = $state.raw<Data | null>(null);
@@ -17,15 +17,20 @@ class Plan {
   changed = $state(0);
   private since = '';
   private asked = 0;
+  private latest: Promise<void> | null = null;
 
   get today(): string { return this.data?.today ?? iso(new Date()); }
   get projects(): Project[] { return this.data?.projects ?? []; }
   project(id: number | null): Project | undefined { return this.projects.find((p) => p.id === id); }
 
   /** Without a day ORBIT sends the last 30 days and everything ahead. */
-  async load(since = this.since): Promise<void> {
+  load(since = this.since): Promise<void> {
     this.since = since;
-    const mine = ++this.asked;
+    // Somebody may ask again meanwhile. Whoever waits here then needs that answer, not this one.
+    const run: Promise<void> = this.read(++this.asked).then(() => (this.latest === run ? undefined : this.latest!));
+    return (this.latest = run);
+  }
+  private async read(mine: number): Promise<void> {
     try {
       const data = await api<Data>('/api/plan' + (this.since ? `?since=${this.since}` : ''));
       if (mine !== this.asked) return;

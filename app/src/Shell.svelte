@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { brain } from './lib/brain/brain.svelte';
+  import { news } from './lib/news.svelte';
+  import { importOld } from './lib/old';
   import { lookOf, type Frame } from './lib/brain/scene';
   import { device } from './lib/device.svelte';
   import { chat } from './lib/chat.svelte';
@@ -8,7 +10,9 @@
   import { push } from './lib/push.svelte';
   import { showsChat, view, type Screen } from './lib/view.svelte';
   import Field from './parts/Field.svelte';
+  import Finder from './parts/Finder.svelte';
   import Icon, { type IconName } from './parts/Icon.svelte';
+  import News from './parts/News.svelte';
   import Brain from './screens/Brain.svelte';
   import Calendar from './screens/Calendar.svelte';
   import Chat from './screens/Chat.svelte';
@@ -28,6 +32,11 @@
   let width = $state(innerWidth), height = $state(innerHeight), keys = $state(0);
   let answer = $state(false);
   let more = $state(false);
+  let finding = $state(false);
+  /** Height of the messages, which stand on the menu bar of a phone. */
+  let high = $state(0);
+  /** No model has ever been chosen: the settings then begin with a welcome. */
+  let first = $state(false);
   const small = $derived(width <= 760);
   const covered = $derived(answer || brain.picked !== null);
 
@@ -58,7 +67,22 @@
 
   $effect(() => { if (device.remote) return untrack(() => push.start()); });
 
+  $effect(() => {
+    if (first || chat.model !== null || device.remote !== false || view.screen !== 'brain' || view.start) return;
+    first = true;
+    view.go('settings', 'model', true);
+  });
+  $effect(() => { if (view.screen !== 'settings') first = first && chat.model === null; });
+
   onMount(() => {
+    // A notification opens ORBIT with what it was about.
+    const about = new URLSearchParams(location.search), reminder = about.get('reminder')?.match(/^(task|event):(\d+)$/), panel = about.get('panel');
+    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
+    if (panel === 'mails') view.go('mail', null, true);
+    if (panel === 'kalender') view.go('calendar', null, true);
+    if (reminder) news.remind(reminder[1] as 'task' | 'event', +reminder[2]);
+    void importOld().then(() => plan.load());
+    const quiet = news.start();
     void chat.refresh();
     if (view.start) void chat.open(view.start);
     view.onBack = (id) => {
@@ -81,11 +105,12 @@
       document.removeEventListener('visibilitychange', shown);
       seen?.removeEventListener('resize', move);
       seen?.removeEventListener('scroll', move);
+      quiet();
     };
   });
 
   function go(screen: Screen) {
-    more = false;
+    more = finding = false;
     if (screen === view.screen && screen === 'brain') {
       answer = false;
       brain.picked = null;
@@ -98,20 +123,23 @@
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} onkeydown={(e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); more = false; finding = !finding; return; }
   const to = e.altKey && !e.ctrlKey && !e.metaKey && /^\d$/.test(e.key) ? menu[(+e.key + 9) % 10] : undefined;
   if (to) { e.preventDefault(); go(to[0]); }
 }} />
 
 <Field {frame} low={device.low} />
-<div class={["shell", { typing: keys > 100 }]} style:--keys="{keys}px">
+<div class={["shell", { typing: keys > 100, news: news.items.length }]} style:--keys="{keys}px" style:--news="{news.items.length ? high : 0}px">
   <aside>
     <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="5.5" fill="#fff" /><ellipse cx="14" cy="14" rx="14" ry="5" fill="none" stroke="#fff" stroke-width="1.4" transform="rotate(-28 14 14)" /></svg>ORBIT</div>
+    {#if !small}<button class="find" onclick={() => { finding = true; }}><Icon name="search" /><span>Search</span><kbd>Ctrl K</kbd></button>{/if}
     <nav aria-label="Menu">
       {#each small ? menu.slice(0, FIRST) : menu as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} /><span>{name}</span></button>{/each}
       {#if small}<button aria-expanded={more} aria-current={!more && menu.slice(FIRST).some(([id]) => id === view.screen) ? 'page' : undefined} onclick={() => { more = !more; }}><Icon name="more" /><span>More</span></button>{/if}
     </nav>
+    <News bind:high />
     {#if small && more}
-      <div class="rest" role="group" aria-label="More">{#each menu.slice(FIRST) as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} />{name}</button>{/each}</div>
+      <div class="rest" role="group" aria-label="More"><button onclick={() => { more = false; finding = true; }}><Icon name="search" />Search</button>{#each menu.slice(FIRST) as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} />{name}</button>{/each}</div>
     {/if}
     {#if brain.data && brain.data.totals.notes}
       <div class={["held", { working: view.screen !== 'brain', covered }]}>
@@ -126,18 +154,23 @@
       </div>
     {/if}
   </aside>
-  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else if view.screen === 'web'}<Web />{:else if view.screen === 'memory'}<Memory />{:else if view.screen === 'pc'}<Pc />{:else}<Settings />{/if}
+  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else if view.screen === 'web'}<Web />{:else if view.screen === 'memory'}<Memory />{:else if view.screen === 'pc'}<Pc />{:else}<Settings {first} />{/if}
+  {#if finding}<Finder {menu} onclose={() => { finding = false; }} />{/if}
 </div>
 
 <style>
   aside { position: fixed; z-index: 3; left: 0; top: 0; bottom: 0; width: var(--side); padding: 26px 0 24px 28px; display: flex; flex-direction: column; pointer-events: none; }
-  aside > * { pointer-events: auto; }
+  aside { overflow-y: auto; scrollbar-width: none; }
+  aside > * { pointer-events: auto; flex: none; }
   .logo { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 600; letter-spacing: .02em; margin-bottom: 26px; }
   .logo svg { width: 28px; height: 28px; overflow: visible; }
   nav { display: flex; flex-direction: column; gap: 2px; margin-left: -12px; }
   nav button { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; color: var(--mute); font-weight: 500; transition: color .15s; }
   nav button:hover, nav [aria-current] { color: var(--ink); }
   nav [aria-current] span { text-decoration: underline; text-underline-offset: 7px; text-decoration-thickness: 1.5px; }
+  .find { display: flex; align-items: center; gap: 12px; height: 40px; margin: 0 0 2px; color: var(--mute); font-weight: 500; text-align: left; }
+  .find:hover { color: var(--ink); }
+  .find kbd { font: inherit; font-size: 13px; margin-left: auto; }
   .held { margin-top: auto; }
   .held p { margin-bottom: 6px; color: var(--mute); font-size: 14px; }
   .held button { display: grid; grid-template-columns: 12px 1fr auto; gap: 12px; align-items: center; width: 100%; height: 36px; text-align: left; font-weight: 500; transition: opacity .2s; }
@@ -145,16 +178,19 @@
   .held em { font-style: normal; color: var(--mute); font-size: 14px; font-weight: 400; }
   .held [aria-pressed='false'] { opacity: .5; }
   .held [aria-pressed='false'] i { background: none; }
-  @media (max-height: 780px) { .held { display: none; } }
+  @media (max-height: 820px) { .held { display: none; } }
+  @media (max-height: 960px) { .news .held { display: none; } }
   @media (max-width: 760px) {
     aside { width: auto; right: 0; bottom: auto; padding: calc(16px + var(--safe-top)) 16px 0; }
     .logo { margin: 0; }
     .shell:has(:global(.chat)) .logo, .shell:has(:global(.work)) .logo { display: none; }
-    nav { position: fixed; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around; margin: 0; background: #000; border-top: 1px solid var(--line); height: calc(var(--bar) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); align-items: center; }
+    aside { overflow: visible; }
+    .shell { --bar: calc(var(--nav) + var(--news)); }
+    nav { position: fixed; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around; margin: 0; background: #000; border-top: 1px solid var(--line); height: calc(var(--nav) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); align-items: center; }
     nav button { flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 64px; font-size: 12px; padding: 4px 6px; }
     nav [aria-current] span { text-decoration: none; }
     .typing nav, .typing .rest { display: none; }
-    .rest { position: fixed; z-index: 6; left: 0; right: 0; bottom: calc(var(--bar) + var(--safe-bottom)); background: #000; border-top: 1px solid var(--line); padding: 6px 16px; }
+    .rest { position: fixed; z-index: 6; left: 0; right: 0; bottom: calc(var(--nav) + var(--safe-bottom)); background: #000; border-top: 1px solid var(--line); padding: 6px 16px; }
     .rest button { display: flex; align-items: center; gap: 14px; width: 100%; height: 50px; color: var(--soft); font-weight: 500; }
     .rest [aria-current] { color: var(--ink); }
     .held { position: fixed; left: 0; right: 0; top: 46vh; margin: 0; display: flex; overflow-x: auto; gap: 20px; padding: 0 16px; scrollbar-width: none; }

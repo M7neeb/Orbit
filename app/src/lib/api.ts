@@ -1,6 +1,8 @@
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly detail: unknown = null) { super(message); }
 }
+/** Called when the PC does not know this phone, or no longer. */
+export const unknown = { phone: () => {} };
 export const OFFLINE = 'ORBIT does not answer. Is the PC on and ORBIT running?';
 
 async function send(path: string, body?: unknown, method?: string, signal?: AbortSignal, keepalive = false): Promise<Response> {
@@ -18,6 +20,7 @@ async function send(path: string, body?: unknown, method?: string, signal?: Abor
     throw new ApiError(OFFLINE, 0);
   }
   if (response.ok) return response;
+  if (response.status === 401) unknown.phone();
   if (response.status === 401) throw new ApiError('This phone is not connected to ORBIT yet.', 401);
   const detail = await response.json().then((b) => b?.detail, () => null);
   throw new ApiError(typeof detail === 'string' ? detail : `ORBIT could not do that (error ${response.status}).`, response.status, detail);

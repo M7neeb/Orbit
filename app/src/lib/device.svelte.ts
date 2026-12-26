@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, unknown } from './api';
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
@@ -9,14 +9,26 @@ class Device {
   /** True on a phone: accounts, keys and the model are changed at the PC only. Null until the server has said so. */
   remote = $state<boolean | null>(null);
 
+  /** False on a phone the PC does not know (yet). */
+  paired = $state(false);
+  /** The PC did not answer. It is asked again every few seconds. */
+  offline = $state(false);
+  /** Opened under another name than the PC's own, so probably on a phone. Then nothing is drawn before the PC has answered. */
+  readonly away = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  private timer = 0;
+
   constructor() {
+    unknown.phone = () => { if (this.remote && this.paired) { this.paired = false; location.reload(); } };
     void this.ask();
   }
-  private async ask(): Promise<void> {
+  async ask(): Promise<void> {
+    clearTimeout(this.timer);
     try {
-      this.remote = (await api<{ remote: boolean }>('/api/phone/me')).remote;
+      const me = await api<{ remote: boolean; paired: boolean }>('/api/phone/me');
+      [this.remote, this.paired, this.offline] = [me.remote, me.paired, false];
     } catch {
-      setTimeout(() => void this.ask(), 3000);
+      this.offline = true;
+      this.timer = window.setTimeout(() => void this.ask(), 3000);
     }
   }
   setLow(on: boolean): void {

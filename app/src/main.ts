@@ -1,5 +1,5 @@
 import { mount } from 'svelte';
 import './app.css';
-import Shell from './Shell.svelte';
+import App from './App.svelte';
 
-export default mount(Shell, { target: document.getElementById('app')! });
+export default mount(App, { target: document.getElementById('app')! });

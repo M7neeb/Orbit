@@ -580,24 +580,24 @@ async def find_problems() -> list[dict]:
     try:
         await ollama_get("/api/version")
     except HTTPException:
-        return [{"code": "ollama_offline", "level": "error", "text": "Ollama läuft nicht.", "fix": "Ollama über das Startmenü starten und die Seite neu laden."}]
+        return [{"code": "ollama_offline", "level": "error", "text": "Ollama is not running.", "fix": "Start Ollama from the Start menu."}]
     if not chat_model():
-        return [{"code": "no_model", "level": "error", "text": "Es ist noch kein Modell ausgewählt.", "fix": "Unter Einstellungen ein installiertes Modell wählen."}]
+        return [{"code": "no_model", "level": "error", "text": "No model is chosen yet.", "fix": "Choose one under Settings, Model."}]
     problems = []
     if not WORKSHOP.git_exe:
-        problems.append({"code": "git_missing", "level": "warning", "text": "Git fehlt, deshalb kann ORBIT sich nicht selbst weiterentwickeln.", "fix": "INSTALL-ORBIT.bat erneut ausführen oder im Terminal 'winget install Git.Git' eingeben, danach ORBIT neu starten."})
+        problems.append({"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Run INSTALL-ORBIT.bat again, then restart ORBIT."})
     names = {m.get("name") for m in await installed_models()}
-    for key, label in (("default_model", "Standardmodell"), ("advanced_model", "Zusatzmodell")):
+    for key, label in (("default_model", "model"), ("advanced_model", "model for self-development")):
         wanted = settings.get(key)
         if wanted and wanted not in names:
-            problems.append({"code": f"{key}_missing", "level": "error", "text": f"Das {label} '{wanted}' ist in Ollama nicht installiert.", "fix": f"Mit 'ollama pull {wanted}' installieren oder unter Einstellungen ein anderes wählen."})
+            problems.append({"code": f"{key}_missing", "level": "error", "text": f"The chosen {label}, {wanted}, is not in Ollama any more.", "fix": f"Choose another one in the settings, or get it back with “ollama pull {wanted}”."})
     for item in await loaded_models():
         name = str(item.get("name"))
         if name not in own_models():
-            problems.append({"code": "foreign_model", "level": "warning", "text": f"Ein anderes Programm hat das Modell '{name}' geladen.", "fix": f"Mit 'ollama stop {name}' beenden, sonst wartet ORBIT, bis es entladen ist."})
+            problems.append({"code": "foreign_model", "level": "warning", "text": f"Another program is using the model {name}.", "fix": "ORBIT answers once that program is done with it."})
         share = gpu_share(item)
         if share is not None and share < 0.95:
-            problems.append({"code": "model_on_cpu", "level": "warning", "text": f"'{name}' liegt nur zu {round(share * 100)} % im Grafikspeicher und antwortet deshalb langsam.", "fix": "Unter Einstellungen ein kleineres Kontextfenster oder ein kleineres Modell wählen."})
+            problems.append({"code": "model_on_cpu", "level": "warning", "text": f"Only {round(share * 100)}% of {name} fits on the graphics card, so it answers slowly.", "fix": "A smaller context size or a smaller model helps."})
     return problems
 
 
@@ -607,7 +607,7 @@ async def health():
     try:
         result["problems"] = await find_problems()
     except HTTPException as exc:
-        result["problems"] = [{"code": "check_failed", "level": "warning", "text": "Ollama-Status konnte nicht vollständig geprüft werden.", "fix": str(exc.detail)}]
+        result["problems"] = [{"code": "check_failed", "level": "warning", "text": "ORBIT could not check Ollama.", "fix": str(exc.detail)}]
     if not any(p["code"] == "ollama_offline" for p in result["problems"]):
         result["ollama"] = "online"
     return result
@@ -1251,7 +1251,7 @@ async def history(conversation_id: str = "main", limit: int = 100):
 @app.get("/api/conversations")
 async def conversations():
     with db() as con:
-        rows = con.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 100").fetchall()
+        rows = con.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 2000").fetchall()
     return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows], "model": models.name_of_choice(), "think": bool(settings.get("think"))}
 
 
