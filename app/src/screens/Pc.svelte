@@ -9,7 +9,7 @@
   import Switch from '../parts/Switch.svelte';
   import Work from '../parts/Work.svelte';
 
-  type Control = { enabled: boolean; remote: boolean };
+  type Control = { enabled: boolean; remote: boolean; full: boolean };
   type Entry = { at: string; origin: string; text: string; result: string; undo: number | null };
   const control = new Setting<Control>('/api/settings/pc');
   const log = new Setting<{ entries: Entry[] }>('/api/pc/log');
@@ -45,7 +45,7 @@
   <div class="page">
     <section>
       <h2>Tell ORBIT what to do</h2>
-      <p class="quiet">It opens programs and websites, works with your files, runs commands and uses other programs for you. Before it runs a command, presses a button in a program, closes or installs something or shuts the PC down, it asks you. It never touches Windows’ own folders and never fills in passwords.</p>
+      <p class="quiet">It opens programs and websites, works with your files, runs commands and uses other programs for you. {control.data?.full ? 'It has full access and does not ask first.' : 'Before it runs a command, presses a button in a program, closes or installs something or shuts the PC down, it asks you.'} It never touches Windows’ own folders and never fills in passwords.</p>
       <ul class="try">{#each TRY as t (t)}<li><button onclick={() => use(t)}>{t}</button></li>{/each}</ul>
     </section>
     {#if device.remote === null || (device.remote === false && control.waiting)}<p class="quiet wait">Loading</p>
@@ -55,12 +55,13 @@
         <div>
           <Switch label="Control this PC" on={control.data.enabled} off={control.busy} onset={(enabled) => set({ enabled })} />
           <Switch label="Also from your phone and Telegram" on={control.data.remote} off={control.busy || !control.data.enabled} onset={(remote) => set({ remote })} />
+          <Switch label="Full access without asking" what="ORBIT runs commands, uses programs, installs, closes and deletes by itself, in every folder. Only file changes can be undone, so a mistake can cost you something. If it has just read a website, a mail or a browser window, it still asks." on={control.data.full} off={control.busy || !control.data.enabled} onset={(full) => set({ full })} />
         </div>
       {/if}
       {#if folders.data}
         <section>
           <h2>Folders</h2>
-          <p class="quiet">In these folders ORBIT reads and changes text files, and moves and renames things, without asking each time. Every change can be undone below.</p>
+          <p class="quiet">{control.data?.full ? 'With full access ORBIT works in every folder. In these it looks first.' : 'In these folders ORBIT reads and changes text files, and moves and renames things, without asking each time.'} Every change can be undone below.</p>
           {#if folders.data.folders.length}<ul class="folders">{#each folders.data.folders as f (f)}<li><span>{f}</span><button class="link" disabled={folders.busy} aria-label={`Remove ${f}`} onclick={() => folders.change(`/api/pc/folders?path=${encodeURIComponent(f)}`, undefined, { method: 'DELETE', whole: true })}>Remove</button></li>{/each}</ul>{/if}
           <form class="quick" onsubmit={allow}><input class="in" bind:value={folder} aria-label="Folder to allow" placeholder="C:\Users\Name\Documents" autocomplete="off" spellcheck="false"><button class="b" disabled={folders.busy || !folder.trim()}>Allow</button></form>
         </section>

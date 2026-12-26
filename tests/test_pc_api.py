@@ -173,7 +173,8 @@ def test_the_switches(orbit, data, calls):
         cookie = pair(api)
         assert ask(api, "/api/settings/pc", {"enabled": False, "remote": True}, host=PHONE, cookie=cookie)[0] == 403
         assert ask(api, "/api/pc/log", host=PHONE, cookie=cookie)[0] == 403
-        assert ask(api, "/api/settings/pc")[1] == {"enabled": True, "remote": True}
+        assert ask(api, "/api/settings/pc")[1] == {"enabled": True, "remote": True, "full": False}, "full access is never on by itself"
+        assert ask(api, "/api/settings/pc", {"enabled": True, "remote": True, "full": True}, host=PHONE, cookie=cookie)[0] == 403
         api("/api/settings/pc", {"enabled": False, "remote": True})
         assert say(orbit, api, "Open Steam", steam).step["state"] == "failed"
         assert not [n for n in offered(orbit) if n.startswith("pc_")] and "controlling the PC (switched off" in known(orbit)

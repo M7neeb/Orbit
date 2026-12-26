@@ -275,8 +275,9 @@ async def answer(run: Run) -> None:
     named = skills.pick_explicit(run.question, next((t.fields["name"]["enum"] for t in usable if t.name == "use_skill"), []))
     if named:
         await use(run, [{"id": "call_skill", "name": "use_skill", "arguments": {"name": named[0], "request": named[1] or run.question}}], usable, work_done)
-    for number in range(tools.MAX_ROUNDS + 1):
-        calls = await one_round(run, history, work_done, usable if number < tools.MAX_ROUNDS else [])
+    most = tools.MAX_ROUNDS_FULL if run.turn.full else tools.MAX_ROUNDS
+    for number in range(most + 1):
+        calls = await one_round(run, history, work_done, usable if number < most else [])
         if not calls:
             return
         if run.text and not run.text.endswith("\n\n"):

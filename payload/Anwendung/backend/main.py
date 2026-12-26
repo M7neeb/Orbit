@@ -66,7 +66,7 @@ DEFAULT_SETTINGS = {
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
     "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
     "telegram_enabled": False, "telegram_chat_id": None, "telegram_user": None,
-    "pc_control": True, "pc_remote": True, "web_search": True, "weather_mode": "device",
+    "pc_control": True, "pc_remote": True, "pc_full": False, "web_search": True, "weather_mode": "device",
     "mail_accounts": [], "mail_telegram": False,
 }
 
@@ -2168,6 +2168,11 @@ def pc_blocked(origin: str) -> Optional[str]:
     return None
 
 
+def pc_full(origin: str) -> bool:
+    """The user wants no questions for what ORBIT does on the PC. Off until he switches it on at the PC."""
+    return settings.get("pc_full") is True and pc_blocked(origin) is None
+
+
 def pc_area() -> Path:
     return Path(pc.orbit_area(Path(os.path.abspath(ROOT)), os.environ.get("SystemDrive", "")))
 
@@ -2178,13 +2183,13 @@ PC_BEFORE = ROOT / "Dateien_vorher"
 PC_LOOKED: dict[str, dict] = {}
 
 
-def pc_desk() -> desk.Desk:
-    return desk.Desk(settings.get("pc_folders", []), [APP_DIR, DB_PATH.parent.parent, CONFIG_PATH, PC_BEFORE], os.environ)
+def pc_desk(everywhere: bool = False) -> desk.Desk:
+    return desk.Desk(settings.get("pc_folders", []), [APP_DIR, DB_PATH.parent.parent, CONFIG_PATH, PC_BEFORE], os.environ, everywhere or settings.get("pc_full") is True)
 
 
 def pc_undo(number: Optional[int], conversation_id: Optional[str], origin: str) -> str:
     with db() as con:
-        text = desk.undo(con, PC_BEFORE, pc_desk(), number, conversation_id)
+        text = desk.undo(con, PC_BEFORE, pc_desk(everywhere=True), number, conversation_id)
     pc_record(origin, {"action": "undo", "text": text}, "done")
     return text
 
@@ -2414,8 +2419,8 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
     return {"response": text, **({"pc": extra} if extra else {})}
 
 
-async def run_pc(action: dict, origin: str, conversation_id: str = "main") -> dict:
-    """A PC command from the chat: runs it, asks first, or says why not."""
+async def run_pc(action: dict, origin: str, conversation_id: str = "main", wary: bool = False) -> dict:
+    """A PC command from the chat: runs it, asks first, or says why not. `wary`: text of a stranger was read before."""
     blocked = pc_blocked(origin)
     if blocked:
         pc_record(origin, action, "refused")
@@ -2440,7 +2445,8 @@ async def run_pc(action: dict, origin: str, conversation_id: str = "main") -> di
         if problem:
             pc_record(origin, action, "refused")
             return {"response": problem}
-    if not pc_risky(action):
+    own = name in pc.PATH_ACTIONS and pc_own_files(Path(os.path.abspath(action["path"])))
+    if not pc_risky(action) or pc_full(origin) and not wary and not own:
         return await pc_execute(action, origin, conversation_id)
     question = (f"Install “{action['package']}” ({action['id']}) with winget?" if name == "install" else pc.describe(action))
     pending = uuid.uuid4().hex[:16]
@@ -2588,20 +2594,23 @@ async def pc_folder_remove(path: str, request: Request):
 class PcSettings(BaseModel):
     enabled: bool
     remote: bool
+    full: Optional[bool] = None
 
 
 @app.get("/api/settings/pc")
 async def pc_settings_get(request: Request):
     pc_only(request)
-    return {"enabled": bool(settings.get("pc_control", True)), "remote": bool(settings.get("pc_remote", True))}
+    return {"enabled": bool(settings.get("pc_control", True)), "remote": bool(settings.get("pc_remote", True)), "full": settings.get("pc_full") is True}
 
 
 @app.post("/api/settings/pc")
 async def pc_settings(body: PcSettings, request: Request):
     pc_only(request)
     settings.update(pc_control=body.enabled, pc_remote=body.remote)
+    if body.full is not None:
+        settings["pc_full"] = body.full
     save_settings()
-    return {"enabled": body.enabled, "remote": body.remote}
+    return await pc_settings_get(request)
 
 
 # Mail ---------------------------------------------------------------------------------------------

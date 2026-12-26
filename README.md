@@ -24,7 +24,7 @@ in the language you write in.
 - **Telegram,** if you want it: the same chat as in the app, and reminders. The bot answers only the one
   account you link
 - **Work on the PC** from the chat, the phone and Telegram: apps, windows, files, folders, commands, volume,
-  music and screenshots. Anything risky asks first, every action is listed, and file changes can be undone
+  music and screenshots. Anything risky asks first unless you give it full access, every action is listed, and file changes can be undone
 - **Web:** ORBIT searches DuckDuckGo when a question needs current facts and names its sources. The Web
   screen shows pages as plain text and has the weather from Open-Meteo
 - **Mail** from iCloud and Gmail with an app password: the last 30 days, search, replies and new mails.

@@ -142,6 +142,78 @@ def test_other_programs_are_used_after_a_yes(orbit, data, llama, calls, tmp_path
         assert "has changed" in yes(api, asks(ask(api, "Save it"))[0])["response"]
 
 
+def full(api, on=True):
+    assert api("/api/settings/pc", {"enabled": True, "remote": True, "full": on})[1]["full"] is on
+
+
+def test_full_access_does_the_whole_job_without_asking(orbit, data, llama, calls, box, tmp_path):  # noqa: F811
+    add(tmp_path, windows=WINDOWS, elements=ELEMENTS, command=[0, "two files"], packages=[{"name": "VLC", "id": "VideoLAN.VLC"}])
+    (tmp_path / "other.txt").write_text("old", encoding="utf-8")
+    look, press = ("pc_window_look", {"window": "Notes"}), ("pc_window_use", {"number": 2, "does": "press"})
+    job = [("pc_command", {"command": "dir"}), ("pc_file_edit", {"path": str(tmp_path / "other.txt"), "old": "old", "new": "new"}), look, press, look, press,
+           ("pc_window_use", {"number": 1, "does": "write", "text": "Hi"}), ("pc_window_use", {"number": 3, "does": "write", "text": "x"}),
+           ("pc_program", {"action": "close", "name": "Steam"}), ("pc_program", {"action": "install", "name": "VLC"}),
+           ("pc_files", {"action": "delete", "path": str(tmp_path / "other.txt")}), ("task_add", {"title": "Done with it"})]
+    with server(orbit, data) as api:
+        llama.use(api)
+        full(api)
+        llama.steer(tools=[[{"name": n, "arguments": a}] for n, a in job])
+        events = ask(api, "Do it all")
+        assert events[-1]["status"] == "done" and not asks(events)
+        assert [s["state"] for s in steps(events)] == ["done"] * 7 + ["failed"] + ["done"] * 4, "only the password is left to him"
+        assert "does not fill in passwords" in str(results(llama))
+        tools = {t["function"]["name"]: t["function"]["description"] for t in llama.asked()[-1]["tools"] or []} or {t["function"]["name"]: t["function"]["description"] for t in llama.asked()[0]["tools"]}
+        assert "button first" not in tools["pc_command"] and "full access" in llama.asked()[0]["messages"][-1]["content"]
+        assert [c[1][3] for c in calls() if c[0] == "act"] == ["press", "press", "write"], "the same button works again after another look"
+        listed = [e["text"] for e in api("/api/pc/log")[1]["entries"]]
+        assert len(listed) >= 9, "everything it did is listed"
+
+        full(api, False)
+        use(llama, ("pc_command", {"command": "dir"}))
+        assert len(asks(ask(api, "Again", "two"))) == 1, "off means asking again"
+
+
+def test_the_switch_for_full_access(orbit, data, llama, calls, size):  # noqa: F811
+    with server(orbit, data) as api, playwright.sync_playwright() as pw:
+        page, errors = open_page(pw, api.url, size)
+        page.goto(api.url + "/#/pc")
+        switch = page.get_by_role("switch", name="Full access without asking")
+        assert switch.get_attribute("aria-checked") == "false"
+        switch.click()
+        page.get_by_text("It has full access and does not ask first.").wait_for()
+        page.get_by_role("switch", name="Also from your phone").click()
+        assert wait(lambda: api("/api/settings/pc")[1] == {"enabled": True, "remote": False, "full": True})
+        page.reload()
+        page.get_by_text("It has full access and does not ask first.").wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.screenshot(path=str(data / "pc.png"))
+        assert not errors, errors
+
+
+def test_full_access_still_asks_after_what_a_stranger_wrote(orbit, data, llama, calls, box, tmp_path):  # noqa: F811
+    add(tmp_path, windows=[{"handle": 9, "title": "A page", "program": "chrome"}], elements=ELEMENTS)
+    with server(orbit, data) as api:
+        llama.use(api)
+        full(api)
+        for n, first in enumerate((("pc_window_look", {"window": "A page"}), ("pc_command", {"command": "curl https://example.org"}))):
+            for m, then in enumerate((("pc_command", {"command": "del *"}), ("pc_program", {"action": "close", "name": "Steam"}), ("pc_file_write", {"path": str(box / "x.txt"), "text": "x"}))):
+                use(llama, first, then)
+                events = ask(api, "Look at it", f"c{n}{m}")
+                assert len(asks(events)) == 1 and steps(events)[-1]["state"] == "asked", (first, then)
+        assert not (box / "x.txt").exists()
+
+
+def test_full_access_keeps_out_of_some_places(orbit, data, llama, calls, box, tmp_path):  # noqa: F811
+    with server(orbit, data) as api:
+        llama.use(api)
+        full(api)
+        own = str(next(data.rglob("orbit.db")))
+        use(llama, ("pc_file_write", {"path": own, "text": "x"}), ("pc_file_read", {"path": str(tmp_path / ".ssh" / "id")}), ("pc_file_write", {"path": str(box / ".git" / "config"), "text": "x"}))
+        assert [s["state"] for s in steps(ask(api, "Go"))] == ["failed"] * 3
+        use(llama, ("pc_files", {"action": "delete", "path": own}))
+        assert len(asks(ask(api, "Delete it", "two"))) == 1, "ORBIT's own data is never deleted without a yes"
+
+
 def test_tidying_up_goes_on_alone_and_can_be_undone(orbit, data, llama, calls, box):  # noqa: F811
     (box / "Old").mkdir()
     plan, moved = box / "plan.txt", box / "Old" / "plan.txt"

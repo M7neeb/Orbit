@@ -17,6 +17,8 @@ PAGE = 12_000
 KEEP_CHANGES = 300
 # Never read or written, wherever they are: keys, other programs' data, and what git and PowerShell run by themselves.
 CLOSED = {".ssh", ".gnupg", ".aws", ".azure", ".kube", "appdata", ".git", "$recycle.bin", "windowspowershell", "powershell"}
+# Open with full access to the PC.
+OPEN_IN_FULL = {"appdata"}
 SKIP = {"node_modules", "__pycache__", ".venv", "venv", "dist", "build", "target"}
 
 
@@ -47,8 +49,10 @@ def on_network(raw: str) -> bool:
 class Desk:
     """The allowed folders and ORBIT's own ones, which stay closed even inside an allowed folder."""
 
-    def __init__(self, folders: list[str], own: list[Path], env: Mapping[str, str]):
-        self.folders = [Path(f) for f in folders]
+    def __init__(self, folders: list[str], own: list[Path], env: Mapping[str, str], full: bool = False):
+        self.folders = [Path(f) for f in folders] or ([Path.home()] if full else [])
+        self.full = full
+        self.closed = CLOSED - OPEN_IN_FULL if full else CLOSED
         self.own = [Path(os.path.realpath(p)) for p in own]
         self.env = env
 
@@ -59,7 +63,7 @@ class Desk:
             return "These are ORBIT's own files."
         # Only below an allowed folder: which one that is, the user decides.
         home = max((len(f.parts) for f in map(Path, map(os.path.realpath, self.folders)) if inside(path, f)), default=0)
-        if closed := next((p for p in path.parts[home:] if p.lower() in CLOSED), None):
+        if closed := next((p for p in path.parts[home:] if p.lower() in self.closed), None):
             return f"ORBIT does not touch anything in {closed}."
         return None
 
@@ -85,7 +89,7 @@ class Desk:
         if on_network(str(raw)):
             return False
         path = Path(os.path.realpath(raw))
-        return Path(raw).is_absolute() and self.problem(path) is None and any(inside(path, Path(os.path.realpath(f))) for f in self.folders)
+        return Path(raw).is_absolute() and self.problem(path) is None and (self.full or any(inside(path, Path(os.path.realpath(f))) for f in self.folders))
 
     def path(self, raw: str) -> Path:
         """The real place of a path, or why ORBIT may not go there. A link that leads out of the folder counts as outside."""
@@ -106,7 +110,7 @@ class Desk:
             tries = [*(f / given for f in self.folders), *named]
             given = next((t for t in tries if t.exists()), (named or tries)[0])
         path = Path(os.path.realpath(given))
-        if not any(inside(path, Path(os.path.realpath(f))) for f in self.folders):
+        if not self.full and not any(inside(path, Path(os.path.realpath(f))) for f in self.folders):
             raise DeskError(f"{path} is outside the folders the user has allowed: {', '.join(map(str, self.folders))}. They can add one on the PC screen.")
         if problem := self.problem(path):
             raise DeskError(problem)
@@ -115,7 +119,7 @@ class Desk:
     def walk(self, start: Path, seconds: float = 5) -> Iterator[Path]:
         until = time.monotonic() + seconds
         for folder, folders, files in os.walk(start):
-            folders[:] = sorted(f for f in folders if f.lower() not in CLOSED | SKIP and not self.problem(Path(folder, f)))
+            folders[:] = sorted(f for f in folders if f.lower() not in self.closed | SKIP and not self.problem(Path(folder, f)))
             for name in sorted(files):
                 if time.monotonic() > until:
                     return
