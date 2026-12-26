@@ -10,14 +10,19 @@
   import Brain from './screens/Brain.svelte';
   import Calendar from './screens/Calendar.svelte';
   import Chat from './screens/Chat.svelte';
+  import Mail from './screens/Mail.svelte';
   import Notes from './screens/Notes.svelte';
   import Tasks from './screens/Tasks.svelte';
+  import Web from './screens/Web.svelte';
 
-  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes']];
+  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes'], ['mail', 'Mail', 'mail'], ['web', 'Web', 'web']];
+  // A phone has room for four; the others are behind "More".
+  const FIRST = 4;
   // Half a minute is soon enough for what the phone or Telegram adds.
   const LOOK_AGAIN = 30_000;
   let width = $state(innerWidth), height = $state(innerHeight), keys = $state(0);
   let answer = $state(false);
+  let more = $state(false);
   const small = $derived(width <= 760);
   const covered = $derived(answer || brain.picked !== null);
 
@@ -73,12 +78,14 @@
   });
 
   function go(screen: Screen) {
+    more = false;
     if (screen === view.screen && screen === 'brain') {
       answer = false;
       brain.picked = null;
       brain.scene?.pick(null);
     }
-    if (screen === view.screen && !showsChat(screen)) return;
+    // Tapped again, a screen goes back to its start.
+    if (screen === view.screen && !showsChat(screen) && view.item === null) return;
     view.go(screen, showsChat(screen) && chat.messages.length ? chat.id : null);
   }
 </script>
@@ -93,8 +100,12 @@
   <aside>
     <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="5.5" fill="#fff" /><ellipse cx="14" cy="14" rx="14" ry="5" fill="none" stroke="#fff" stroke-width="1.4" transform="rotate(-28 14 14)" /></svg>ORBIT</div>
     <nav aria-label="Menu">
-      {#each menu as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} /><span>{name}</span></button>{/each}
+      {#each small ? menu.slice(0, FIRST) : menu as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} /><span>{name}</span></button>{/each}
+      {#if small}<button aria-expanded={more} aria-current={!more && menu.slice(FIRST).some(([id]) => id === view.screen) ? 'page' : undefined} onclick={() => { more = !more; }}><Icon name="more" /><span>More</span></button>{/if}
     </nav>
+    {#if small && more}
+      <div class="rest" role="group" aria-label="More">{#each menu.slice(FIRST) as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} />{name}</button>{/each}</div>
+    {/if}
     {#if brain.data && brain.data.totals.notes}
       <div class={["held", { working: view.screen !== 'brain', covered }]}>
         <p>What ORBIT holds</p>
@@ -108,7 +119,7 @@
       </div>
     {/if}
   </aside>
-  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else}<Notes />{/if}
+  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else}<Web />{/if}
 </div>
 
 <style>
@@ -135,7 +146,10 @@
     nav { position: fixed; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around; margin: 0; background: #000; border-top: 1px solid var(--line); height: calc(var(--bar) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); align-items: center; }
     nav button { flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 64px; font-size: 12px; padding: 4px 6px; }
     nav [aria-current] span { text-decoration: none; }
-    .typing nav { display: none; }
+    .typing nav, .typing .rest { display: none; }
+    .rest { position: fixed; z-index: 6; left: 0; right: 0; bottom: calc(var(--bar) + var(--safe-bottom)); background: #000; border-top: 1px solid var(--line); padding: 6px 16px; }
+    .rest button { display: flex; align-items: center; gap: 14px; width: 100%; height: 50px; color: var(--soft); font-weight: 500; }
+    .rest [aria-current] { color: var(--ink); }
     .held { position: fixed; left: 0; right: 0; top: 46vh; margin: 0; display: flex; overflow-x: auto; gap: 20px; padding: 0 16px; scrollbar-width: none; }
     .held.working, .held.covered { display: none; }
     .held p, .held em { display: none; }

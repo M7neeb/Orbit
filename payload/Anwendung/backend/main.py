@@ -3303,6 +3303,28 @@ async def send_draft(payload: dict) -> str:
     return f"Gesendet an {payload['to']}."
 
 
+# Questions whose mail is on its way right now.
+MAIL_SENDING: set[str] = set()
+
+
+def mail_outcome(ask_id: str, outcome: str) -> None:
+    with db() as con:
+        con.execute("UPDATE asks SET outcome=? WHERE id=?", (outcome, ask_id))
+
+
+@app.get("/api/mail/draft/{ask_id}")
+async def mail_draft_state(ask_id: str, request: Request):
+    """Whether a mail went out, for a page that never heard the answer."""
+    with db() as con:
+        row = con.execute("SELECT origin,outcome,used_at FROM asks WHERE id=? AND kind='mail'", (ask_id,)).fetchone()
+    if row is None or row["origin"] != origin_of(request):
+        return {"state": "gone"}
+    if ask_id in MAIL_SENDING:
+        return {"state": "sending"}
+    # "answered" without a result: ORBIT ended in the middle of it, or the answer was no.
+    return {"state": {None: "open", "sent": "sent", "not_sent": "not_sent", "answered": "unknown"}.get(row["outcome"], "gone")}
+
+
 async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
     """The answer to a question ORBIT asked before doing something (sending a mail, deleting an appointment)."""
     now = time.time()
@@ -3312,7 +3334,7 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
             raise HTTPException(status_code=410, detail=ASK_EXPIRED)
         if row["origin"] != origin:
             raise HTTPException(status_code=403, detail=PC_ELSEWHERE)
-        if row["outcome"] == "answered":
+        if row["outcome"] in ("answered", "sent", "not_sent"):
             raise HTTPException(status_code=409, detail=ASK_USED)
         # One statement checks and takes it: two quick taps run it once.
         taken = con.execute("UPDATE asks SET used_at=?, outcome='answered' WHERE id=? AND used_at IS NULL AND expires_at>=?",
@@ -3324,12 +3346,17 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
         if not yes:
             reply = {"response": "Abgebrochen. Nichts gesendet."}
         else:
+            MAIL_SENDING.add(ask_id)
             try:
                 reply = {"response": await send_draft(payload), "sent": True}
+                mail_outcome(ask_id, "sent")
             except mail_client.MailError as exc:
+                mail_outcome(ask_id, "not_sent")
                 # Not sent: the same draft can be tried again.
                 retry = mail_draft_reply(payload, origin, row["conversation_id"])
                 reply = {**retry, "response": f"Nicht gesendet: {exc}\n\n{retry['response']}"}
+            finally:
+                MAIL_SENDING.discard(ask_id)
     else:
         reply = await ask_other(row["kind"], payload, yes)
     hide = chat_stream.PRIVATE if row["kind"] == "mail" else int(payload.get("tool") == "forget")

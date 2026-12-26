@@ -2,6 +2,9 @@
   // Something ORBIT only does after a yes.
   import { api } from '../lib/api';
   import { chat, type Ask } from '../lib/chat.svelte';
+  import { inbox } from '../lib/mail.svelte';
+  import { view } from '../lib/view.svelte';
+  import Sure from './Sure.svelte';
   let { ask }: { ask: Ask } = $props();
   let busy = $state(false);
   let stopping = $state(false);
@@ -12,6 +15,14 @@
     busy = true;
     const next = await chat.decide(ask, answer);
     [stopping, image, busy] = [next.cancelPower, next.image, false];
+    return next.taken;
+  }
+  /** The draft moves to the mail screen. The question is closed, so the old text cannot go out as well. */
+  async function change() {
+    const draft = ask.draft!;
+    if (!(await decide(false))) return;
+    inbox.write({ to: draft.to, subject: draft.subject, text: draft.text, account: draft.account ?? null, reply_to: draft.reply_to ?? null });
+    view.go('mail', 'new');
   }
   async function stopPower() {
     stopping = false;
@@ -25,7 +36,7 @@
     <p class="mail">{ask.draft.text}</p>
   {:else}<p>{ask.text}</p>{/if}
   {#if ask.state === 'open'}
-    <div><button class="b main" disabled={busy} onclick={() => decide(true)}>{yes}</button><button class="b" disabled={busy} onclick={() => decide(false)}>{ask.kind === 'mail' ? 'Don’t send' : 'No'}</button></div>
+    <div><button class="b main" disabled={busy} onclick={() => decide(true)}>{yes}</button><button class="b" disabled={busy} onclick={() => decide(false)}>{ask.kind === 'mail' ? 'Don’t send' : 'No'}</button>{#if ask.draft && inbox.full}<Sure what="this mail" word="Change" yes="Throw it away and change this one" ask={`You have an unfinished mail${inbox.writing!.to ? ` to ${inbox.writing!.to}` : ''}.`} box off={busy || inbox.busy} onyes={change} />{:else if ask.draft}<button class="b" disabled={busy || inbox.busy} onclick={change}>Change</button>{/if}</div>
   {:else if ask.state === 'gone'}<p class="quiet">This question is no longer open. Ask again if you still want it.</p>{/if}
   {#if stopping}<button class="b" onclick={stopPower}>Keep the PC on</button>{/if}
   {#if image}<a href={image} target="_blank" rel="noopener"><img src={image} alt="Screenshot of the PC"></a>{/if}
@@ -39,6 +50,6 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
   dt { color: var(--mute); }
   dd { margin: 0; overflow-wrap: anywhere; }
-  div { display: flex; gap: 12px; }
+  div { display: flex; flex-wrap: wrap; gap: 12px; }
   img { width: 100%; }
 </style>

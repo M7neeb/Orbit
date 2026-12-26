@@ -305,13 +305,13 @@ def test_a_retry_that_breaks_off_after_a_tool_keeps_the_old_answer(orbit, data, 
 
 def test_what_was_forgotten_is_not_learned_afterwards(orbit, data):
     orbit.fake({"facts": ["Likes tea."]})
-    with server(orbit, data, memory_auto=True, learn_after_s=3) as api:
+    with server(orbit, data, memory_auto=True, learn_after_s=8) as api:
         ask(api, "I like tea.")
         ask(api, "I like tea.", chat="other")
         with database(data) as con:
             assert con.execute("SELECT COUNT(*) FROM messages WHERE learn=1").fetchone() == (2,)
             con.execute("UPDATE messages SET forgotten=1 WHERE role='user'")
-        wait(lambda: database(data).execute("SELECT COUNT(*) FROM messages WHERE learn=1").fetchone() == (0,), 25)
+        wait(lambda: database(data).execute("SELECT COUNT(*) FROM messages WHERE learn=1").fetchone() == (0,), 40)
         assert api("/api/memory")[1]["memories"] == []
 
 

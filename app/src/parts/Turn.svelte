@@ -2,6 +2,7 @@
   import { brain } from '../lib/brain/brain.svelte';
   import { lookOf } from '../lib/brain/scene';
   import { chat, type Live, type Message, type Used } from '../lib/chat.svelte';
+  import { reader } from '../lib/reader.svelte';
   import Asking from './Asking.svelte';
   import Steps from './Steps.svelte';
   import Text from './Text.svelte';
@@ -48,7 +49,7 @@
     {#if message?.status === 'failed'}<p class="bad">{message.error ?? 'This answer failed.'}</p>{/if}
     {#if message?.stats?.cut_off}<p class="quiet">The answer reached its length limit. Ask ORBIT to continue.</p>{/if}
     {#if sources.length && text}
-      <ol class="sources" aria-label="Sources">{#each sources as s, i (s.url)}<li><a href={s.url} target="_blank" rel="noopener noreferrer"><b>{i + 1}</b>{s.title || s.url}</a></li>{/each}</ol>
+      <ol class="sources" aria-label="Sources">{#each sources as s, i (s.url)}<li><a href={s.url} target="_blank" rel="noopener noreferrer" onclick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); reader.go({ url: s.url }); }}><b>{i + 1}</b>{s.title || s.url}</a></li>{/each}</ol>
     {/if}
     {#if used.length}
       <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} from memory</summary>

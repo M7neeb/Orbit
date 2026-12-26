@@ -3,7 +3,7 @@ import { api, ApiError, lines } from './api';
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
 export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string };
-export type Draft = { from: string; to: string; subject: string; text: string };
+export type Draft = { from: string; to: string; subject: string; text: string; account?: string | null; reply_to?: number | null };
 export type Ask = { id: string; kind: string; text?: string; draft?: Draft; state: 'open' | 'answered' | 'gone' };
 export type Source = { title: string; url: string };
 type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
@@ -100,14 +100,14 @@ class Chat {
     }
   }
 
-  async send(): Promise<void> {
-    const text = this.draft.trim();
+  /** Sends what is typed, or `ready` from another screen; then the typed text stays as it is. */
+  async send(ready?: string): Promise<void> {
+    const text = (ready ?? this.draft).trim();
     if (!text || this.live) return;
-    const edit = this.editing, before = this.messages;
+    const edit = ready === undefined ? this.editing : null, before = this.messages;
     if (edit !== null) this.messages = before.slice(0, before.findIndex((m) => m.id === edit));
     this.messages = [...this.messages, { id: 0, role: 'user', content: text }];
-    this.draft = '';
-    this.editing = null;
+    if (ready === undefined) [this.draft, this.editing] = ['', null];
     const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }) });
     if (refused === null) return;
     // Nothing was sent: what was typed must not be lost.
@@ -145,13 +145,13 @@ class Chat {
   }
 
   /** Yes or no to something ORBIT asked first. Returns what to offer next, such as stopping a planned shutdown. */
-  async decide(ask: Ask, yes: boolean): Promise<{ cancelPower: boolean; image: string }> {
+  async decide(ask: Ask, yes: boolean): Promise<{ taken: boolean; cancelPower: boolean; image: string }> {
     const id = this.id;
-    let next = { cancelPower: false, image: '' };
+    let next = { taken: false, cancelPower: false, image: '' };
     this.problem = '';
     try {
       const done = await api<{ pc?: { cancel_power?: boolean; image?: string } }>(ask.kind === 'pc' ? '/api/pc/confirm' : '/api/ask', { id: ask.id, yes });
-      next = { cancelPower: done.pc?.cancel_power ?? false, image: done.pc?.image ?? '' };
+      next = { taken: true, cancelPower: done.pc?.cancel_power ?? false, image: done.pc?.image ?? '' };
       ask.state = 'answered';
     } catch (error) {
       this.problem = says(error);

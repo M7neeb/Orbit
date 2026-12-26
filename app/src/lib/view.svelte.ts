@@ -1,5 +1,5 @@
 /** Which screen is open, and what in it. It lives in the address, so a reload and the back button work. */
-const SCREENS = ['brain', 'chat', 'calendar', 'tasks', 'notes'] as const;
+const SCREENS = ['brain', 'chat', 'calendar', 'tasks', 'notes', 'mail', 'web'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** These two show the open chat; every other screen has its own things to open. */
 export const showsChat = (screen: Screen) => screen === 'brain' || screen === 'chat';
@@ -36,7 +36,14 @@ class View {
     this.screen = screen;
     this.item = showsChat(screen) ? null : item;
     const hash = `#/${screen}${item ? '/' + encodeURIComponent(item) : ''}`;
-    if (location.hash !== hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+    if (location.hash === hash) return;
+    if (replace) history.replaceState(history.state, '', hash);
+    else history.pushState({ inside: true }, '', hash);
+  }
+  /** One step back; an address that was opened directly has nothing of ORBIT behind it. */
+  back(): void {
+    if (history.state?.inside) history.back();
+    else this.go(this.screen, null, true);
   }
 }
 export const view = new View();

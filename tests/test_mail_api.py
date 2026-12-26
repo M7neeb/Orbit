@@ -114,6 +114,8 @@ def test_chat_draft_is_sent_once_and_only_where_asked(orbit, tmp_path, box):
         status, done = api("/api/ask", {"id": draft["id"], "yes": True})
         assert status == 200 and done["response"] == "Gesendet an Lisa Berg <lisa@example.org>."
         assert api("/api/ask", {"id": draft["id"], "yes": True})[0] == 409
+        assert api(f"/api/mail/draft/{draft['id']}")[1] == {"state": "sent"}
+        assert ask(api, f"/api/mail/draft/{draft['id']}", host=PHONE, cookie=cookie)[1] == {"state": "gone"}, "only where it was asked"
         assert len(box.box.sent) == 1 and box.box.sent[0]["to"] == ["lisa@example.org"]
         assert [name for name, _ in box.box.appended] == ['Sent Messages']
 
