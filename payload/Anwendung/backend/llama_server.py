@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,9 @@ PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
 ALL_IN_ONE = "llama.exe" if WINDOWS else "llama"
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 # A 20 GB model comes from disk on the first start.
+# What a model has read of ORBIT's instructions, about 300 MB each. Two, because a chat may have other tools than the next.
+SHELF_KEEPS = 2
+SHELF_ROOM = 5 * 1024 ** 3
 LOAD_TIMEOUT_S = 600
 OLLAMA_MODEL_LAYER = "application/vnd.ollama.image.model"
 
@@ -153,9 +157,9 @@ def setups(threads: Optional[int]) -> list[Setup]:
     ]
 
 
-def arguments(model: str, port: int, context: int, setup: Setup) -> list[str]:
+def arguments(model: str, port: int, context: int, setup: Setup, shelf: Path) -> list[str]:
     return ["--model", model, "--host", "127.0.0.1", "--port", str(port), "--ctx-size", str(context), "--parallel", "1",
-            "--no-webui", "--jinja", *setup.options]
+            "--no-webui", "--jinja", "--slot-save-path", str(shelf), *setup.options]
 
 
 def _free_port() -> int:
@@ -217,6 +221,8 @@ class Server:
     loaded_context: int = 0
     asked_context: int = 0
     key: str = ""
+    # Started, and nobody has asked anything yet.
+    fresh: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _job: object = None
 
@@ -225,6 +231,59 @@ class Server:
 
     def connection(self) -> engine.Connection:
         return engine.Connection("openai", f"http://127.0.0.1:{self.port}", self.key)
+
+    @property
+    def shelf(self) -> Path:
+        return self.log_path.parents[1] / "Zwischenspeicher" / "llama"
+
+    def shelf_name(self, start: str) -> str:
+        """Another model, program, setup or text needs a file of its own: the state of one is noise to the other."""
+        def stamp(path: Path) -> list:
+            found = path.stat()
+            return [str(path), found.st_size, found.st_mtime_ns]
+        parts = [stamp(self.program), stamp(Path(self.model or "")), self.loaded_context, self.setup and self.setup.options, start]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:24] + ".bin"
+
+    async def _slot(self, action: str, name: str) -> bool:
+        try:
+            async with httpx.AsyncClient(timeout=60.0, trust_env=False, verify=net.tls()) as client:
+                answer = await client.post(f"http://127.0.0.1:{self.port}/slots/0?action={action}", json={"filename": name},
+                                           headers={"Authorization": f"Bearer {self.key}"})
+            return answer.status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    async def recall(self, start: str) -> bool:
+        """Puts back what an earlier run has read of `start`. Reading it again takes a big model half a minute."""
+        if not (self.fresh and self.alive()):
+            return False
+        self.fresh = False
+        try:
+            path = self.shelf / self.shelf_name(start)
+            if not path.is_file():
+                return False
+            if await self._slot("restore", path.name):
+                os.utime(path)
+                return True
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+    async def remember(self, start: str) -> None:
+        """Keeps what was just read. Only right after `start` itself: a question must never land in the file."""
+        try:
+            path = self.shelf / self.shelf_name(start)
+            if path.is_file() or shutil.disk_usage(self.shelf).free < SHELF_ROOM:
+                return
+            half = path.with_suffix(".half")
+            if await self._slot("save", half.name) and half.is_file():
+                half.replace(path)
+            half.unlink(missing_ok=True)
+            for old in sorted(self.shelf.glob("*.bin"), key=lambda p: p.stat().st_mtime, reverse=True)[SHELF_KEEPS:]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass  # It is only slower without.
 
     def last_error(self) -> str:
         try:
@@ -245,10 +304,11 @@ class Server:
                 raise engine.EngineError(f"The model file is gone: {model}", "refused")
             self.port, self.key = _free_port(), secrets.token_urlsafe(24)
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.shelf.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("wb") as out:
                 try:
                     self.process = subprocess.Popen(
-                        [*command(self.program), *arguments(model, self.port, self.context, setup)], stdout=out, stderr=subprocess.STDOUT,
+                        [*command(self.program), *arguments(model, self.port, self.context, setup, self.shelf)], stdout=out, stderr=subprocess.STDOUT,
                         stdin=subprocess.DEVNULL, env={**os.environ, "LLAMA_API_KEY": self.key},
                         creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
                 except OSError as exc:
@@ -257,6 +317,7 @@ class Server:
             self.model, self.setup, self.asked_context = model, setup, self.context
             try:
                 await self._wait_until_loaded()
+                self.fresh = True
             except BaseException:
                 await self._stop()
                 raise

@@ -317,14 +317,20 @@ ENGINE_STATUS = {"offline": 503, "refused": 502, "too_long": 413, "broken_off": 
 
 
 async def model_events(messages: list[dict], *, model: Optional[str] = None, max_tokens: int = NUM_PREDICT_CHAT, temperature: float = 0.65,
-                       think: Optional[bool] = False, tools: Optional[list[dict]] = None, json_mode: bool = False) -> AsyncIterator[dict]:
-    """The only way to the model. Everything in ORBIT that asks it shares MODEL_LOCK."""
+                       think: Optional[bool] = False, tools: Optional[list[dict]] = None, json_mode: bool = False,
+                       remember: bool = False) -> AsyncIterator[dict]:
+    """The only way to the model. Everything in ORBIT that asks it shares MODEL_LOCK. `remember` keeps the
+    beginning on disk for the next start; only for a run that asks nothing."""
     async with MODEL_LOCK:
         yield {"type": "loading"}
         async with models.ready(model) as target:
+            own = models.server() if models.kind() == "llama" else None
+            known = own is not None and await own.recall(models.beginning(messages, tools))
             async for event in engine.stream(target.connection, messages, model=target.model, context=target.context, max_tokens=max_tokens,
                                              temperature=temperature, think=think, tools=tools, json_mode=json_mode):
                 yield event
+            if own is not None and remember and not known:
+                await own.remember(models.beginning(messages, tools))
             if target.connection.kind == "ollama":
                 await assert_single_model(target.model)
 

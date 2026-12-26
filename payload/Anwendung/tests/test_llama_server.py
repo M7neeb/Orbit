@@ -110,7 +110,7 @@ class FindTest(Folder):
             self.assertEqual([m.name for m in ls.find_models(ls.usual_folders(self.dir / "home"))], ["Qwen4-35B"])
 
     def test_only_this_pc_can_reach_it(self):
-        args = ls.arguments("m.gguf", 5000, 16384, ls.Setup("x", ("--threads", "5")))
+        args = ls.arguments("m.gguf", 5000, 16384, ls.Setup("x", ("--threads", "5")), self.dir)
         self.assertEqual(args[args.index("--host") + 1], "127.0.0.1")
         self.assertIn("--no-webui", args)
         self.assertNotIn("--api-key", args)

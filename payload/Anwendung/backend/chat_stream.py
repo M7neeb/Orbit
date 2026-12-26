@@ -29,7 +29,7 @@ COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stat
            ("brains", "TEXT"))
 SYSTEM = (
     "You are ORBIT, the personal assistant of the person you are talking to. You run on their own PC. "
-    "Answer in the language they write in, clearly and to the point. Say so when you do not know something. "
+    "Answer in the language they write in, clearly and to the point. Say so when you do not know something. Begin with the answer itself, never with thoughts about the question. "
     "The notes in front of a message come from ORBIT, not from the user. "
     "Never claim you did something on the PC, in the calendar or anywhere else unless a tool result shows it."
 )
@@ -301,7 +301,7 @@ async def warm_up(chat: str, origin: str) -> None:
             usable = [t for t in usable if not t.name.startswith("brain_")]
     messages = [{"role": "system", "content": SYSTEM + (WITH_TOOLS if usable else "")}, {"role": "user", "content": "<notes>"}]
     try:
-        async for _ in orbit.model_events(messages, max_tokens=1, tools=[t.schema() for t in usable] or None):
+        async for _ in orbit.model_events(messages, max_tokens=1, tools=[t.schema() for t in usable] or None, remember=True):
             pass
     except (engine.EngineError, HTTPException) as exc:
         # The question that follows meets the same trouble and says so.

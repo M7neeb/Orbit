@@ -58,6 +58,42 @@ def test_the_model_gets_ready_while_somebody_types(orbit, data, llama):
         assert [m["content"] for m in api("/api/history?conversation_id=a")[1]["messages"]][0] == "What is up?", "nothing of it stands in the chat"
 
 
+def test_what_the_model_has_read_outlives_a_restart(orbit, data, llama):
+    slots, shelf = llama.folder / "slots", data / "Zwischenspeicher" / "llama"
+
+    def did():
+        return slots.read_text().split() if slots.exists() else []
+
+    def warm_and_ask(api):
+        assert api("/api/chat/warm", {"conversation_id": "a"}) == (200, {"warming": True})
+        assert say(orbit, api, "What is up?", chat="a").status == "done"
+
+    with server(orbit, data) as api:
+        llama.use(api)
+        warm_and_ask(api)
+        assert did() == ["save"]
+    kept = list(shelf.iterdir())
+    assert len(kept) == 1 and kept[0].suffix == ".bin"
+    with server(orbit, data) as api:
+        warm_and_ask(api)
+        assert did() == ["save", "restore"], "put back, not read and saved again"
+    kept[0].write_bytes(b"half a file")
+    with server(orbit, data) as api:
+        warm_and_ask(api)
+        assert did() == ["save", "restore", "restore", "save"], "a broken file is thrown away and made again"
+    llama.model.write_bytes(b"another model")
+    with server(orbit, data) as api:
+        warm_and_ask(api)
+        assert did()[4:] == ["save"], "the state of one model is never given to another"
+
+
+def test_a_question_without_warming_up_is_not_kept(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        assert say(orbit, api, "My secret", chat="a").status == "done"
+    assert not list((data / "Zwischenspeicher" / "llama").iterdir())
+
+
 def test_warming_up_a_model_that_is_gone_stays_quiet(orbit, data, llama):
     with server(orbit, data) as api:
         llama.use(api)

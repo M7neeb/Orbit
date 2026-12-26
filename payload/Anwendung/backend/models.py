@@ -131,6 +131,11 @@ def awake() -> bool:
     return STATE["server"] is not None and STATE["server"].alive()
 
 
+def beginning(messages: list[dict], tools: Optional[list[dict]]) -> str:
+    """What stands before every question of a chat: the instructions and the tools."""
+    return json.dumps([messages[0]["content"] if messages and messages[0]["role"] == "system" else "", tools or []])
+
+
 async def rest_when_unused() -> None:
     """Gives the graphics card and the memory back after half an hour without a question."""
     running = STATE["server"]

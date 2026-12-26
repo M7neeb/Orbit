@@ -45,6 +45,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         now = state()
+        if self.path.startswith("/slots/0?action="):
+            action, path = self.path.split("=")[1], Path(option("--slot-save-path"), body["filename"])
+            with STATE.with_name("slots").open("a", encoding="utf-8") as fh:
+                fh.write(action + "\n")
+            good = path.name == body["filename"] and (action == "save" or path.read_bytes() == b"what was read")
+            if action == "save":
+                path.write_bytes(b"what was read")
+            self.send_response(200 if good else 400)
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         words = sum(len(str(m.get("content") or "").split()) for m in body["messages"])
         with STATE.with_name("asked").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"key_ok": self.headers.get("Authorization") == "Bearer " + os.environ["LLAMA_API_KEY"], **body}) + "\n")
