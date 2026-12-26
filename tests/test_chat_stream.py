@@ -169,7 +169,7 @@ def test_a_long_chat_drops_the_oldest_and_never_the_question(orbit, data, llama)
 
 
 def test_two_chats_answer_one_after_the_other(orbit, data, llama):
-    llama.steer(pieces=["a", "b"], pause=0.3)
+    llama.steer(pieces=["a", "b"], pause=1.5)
     with server(orbit, data) as api:
         llama.use(api)
         one = Watch(api, {"message": "One", "conversation_id": "one"})

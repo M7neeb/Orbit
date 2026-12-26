@@ -22,7 +22,8 @@ from . import engine
 
 WINDOWS = sys.platform == "win32"
 PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
-# llama.cpp's own installer brings one program for everything; "llama serve" is its server.
+# llama.cpp's own installer brings one program for everything. Its "serve" hands the work to a shared service
+# that ignores the model it is given; "serve-child" is the plain server.
 ALL_IN_ONE = "llama.exe" if WINDOWS else "llama"
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 # A 20 GB model comes from disk on the first start.
@@ -80,7 +81,7 @@ def find_program(own_folder: Path, chosen: Optional[str] = None) -> Optional[Pat
 
 
 def command(program: Path) -> list[str]:
-    return [str(program), "serve"] if program.name.lower() == ALL_IN_ONE else [str(program)]
+    return [str(program), "serve-child"] if program.name.lower() == ALL_IN_ONE else [str(program)]
 
 
 def drives() -> list[Path]:

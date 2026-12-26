@@ -101,7 +101,7 @@ class FindTest(Folder):
         alone = write(self.dir / "Microsoft/WindowsApps" / ls.ALL_IN_ONE)
         self.assertEqual(self.look(), alone)
         self.assertEqual(self.look(self.dir / "bin" / ls.ALL_IN_ONE), self.dir / "bin" / ls.ALL_IN_ONE)
-        self.assertEqual(ls.command(alone), [str(alone), "serve"])
+        self.assertEqual(ls.command(alone), [str(alone), "serve-child"])
         self.assertEqual(ls.command(self.dir / ls.PROGRAM), [str(self.dir / ls.PROGRAM)])
 
     def test_model_folders_on_every_disk(self):
