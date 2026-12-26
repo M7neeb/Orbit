@@ -92,7 +92,7 @@
   }
 </script>
 
-<Work title="Calendar" problem={plan.problem} onretry={() => plan.load()}>
+<Work title="Calendar" problem={plan.problem} onretry={() => plan.retry()}>
   {#snippet tools()}
     <button class="icon" aria-label="Month before" onclick={() => go(inMonth(day, addMonths(month, -1)))}><Icon name="left" /></button>
     <h2 aria-live="polite">{at(month + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2>

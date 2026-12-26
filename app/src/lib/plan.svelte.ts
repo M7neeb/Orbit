@@ -1,5 +1,6 @@
 import { api } from './api';
 import { add, iso } from './dates';
+import { Trouble } from './trouble.svelte';
 
 export type Project = { id: number; name: string; description: string; due_date: string | null; archived_at: string | null; open_tasks: number; notes: number };
 export type Task = { id: number; title: string; project_id: number | null; due_date: string | null; due_time: string | null; remind_at: string | null; done_at: string | null };
@@ -10,9 +11,8 @@ export type Appointment = {
 export type Note = { id: number; title: string; body: string; project_id: number | null; updated_at: string };
 export type Data = { projects: Project[]; tasks: Task[]; events: Appointment[]; notes: Note[]; today: string };
 
-class Plan {
+class Plan extends Trouble {
   data = $state.raw<Data | null>(null);
-  problem = $state('');
   /** Goes up when something here was changed, so the brain can follow. */
   changed = $state(0);
   private since = '';
@@ -35,10 +35,16 @@ class Plan {
       const data = await api<Data>('/api/plan' + (this.since ? `?since=${this.since}` : ''));
       if (mine !== this.asked) return;
       this.data = data;
-      this.problem = '';
+      this.unread = '';
     } catch (error) {
-      if (mine === this.asked) this.problem = says(error);
+      if (mine === this.asked) this.unread = says(error);
     }
+  }
+
+  /** For "Try again": the old reason goes too. */
+  retry(): Promise<void> {
+    this.problem = '';
+    return this.load();
   }
 
   /** Makes sure the days from `day` on are there. */
@@ -58,11 +64,10 @@ class Plan {
     try {
       done = await api<T>('/api/plan/' + path, body, method);
     } catch (error) {
-      // An older answer must not wipe the reason.
-      this.asked++;
       this.problem = says(error);
       return null;
     }
+    this.problem = '';
     await this.load();
     this.changed++;
     return done;

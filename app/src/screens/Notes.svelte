@@ -49,7 +49,7 @@
   const focus = (box: HTMLElement) => untrack(() => { if (notes.draft?.id === null) box.focus(); });
 </script>
 
-<Work title="Notes" problem={notes.problem || plan.problem} onretry={() => (notes.problem ? notes.save() : plan.load())} fixed>
+<Work title="Notes" problem={notes.problem || plan.problem} onretry={() => (notes.problem ? notes.save() : plan.retry())} fixed>
   {#snippet tools()}<button class="tool" onclick={() => { gone = false; view.go('notes', 'new'); }}><Icon name="plus" />New note</button>{/snippet}
 
   <div class={['two', { open: notes.draft }]}>

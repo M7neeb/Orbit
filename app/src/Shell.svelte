@@ -61,7 +61,7 @@
   $effect(() => {
     chat.changed;
     if (showsChat(view.screen)) return;
-    void untrack(() => plan.load());
+    void untrack(() => plan.retry());
     const again = setInterval(() => { if (!document.hidden) void plan.load(); }, LOOK_AGAIN);
     return () => clearInterval(again);
   });

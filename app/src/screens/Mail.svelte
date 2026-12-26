@@ -64,7 +64,7 @@
   }
 </script>
 
-<Work title="Mail" problem={inbox.problem} onretry={inbox.writing?.sending && writing ? () => finish(() => inbox.settle()) : inbox.question || writing ? undefined : () => inbox.load()} fixed>
+<Work title="Mail" problem={inbox.problem} onretry={inbox.writing?.sending && writing ? () => finish(() => inbox.settle()) : inbox.question || writing ? undefined : () => inbox.retry()} fixed>
   {#snippet tools()}
     {#if inbox.accounts.length}
       <button class="tool" disabled={inbox.fetching} onclick={() => inbox.fetch()}><Icon name="again" />{inbox.fetching ? 'Looking' : 'Look for new mail'}</button>

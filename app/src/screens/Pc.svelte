@@ -34,7 +34,7 @@
   const shown = $derived((log.data?.entries ?? []).slice(0, all ? 100 : 12));
 </script>
 
-<Work title="PC" problem={control.problem || log.problem} onretry={() => { void control.load(); void log.load(); }}>
+<Work title="PC" problem={control.problem || log.problem} onretry={() => { void control.retry(); void log.retry(); }}>
   <div class="page">
     <section>
       <h2>Tell ORBIT what to do</h2>

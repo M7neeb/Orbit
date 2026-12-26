@@ -93,7 +93,7 @@
   }
 </script>
 
-<Work title="Tasks" problem={plan.problem} onretry={() => plan.load()}>
+<Work title="Tasks" problem={plan.problem} onretry={() => plan.retry()}>
   {#snippet tools()}
     <button class="link" aria-pressed={part === 'open'} onclick={() => { part = 'open'; close(); }}>To do</button>
     <button class="link" aria-pressed={part === 'done'} onclick={() => { part = 'done'; close(); }}>Done</button>

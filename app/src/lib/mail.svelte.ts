@@ -1,5 +1,6 @@
 import { api, ApiError } from './api';
 import type { Ask, Draft } from './chat.svelte';
+import { Trouble } from './trouble.svelte';
 
 export type Mail = { id: number; account: string; from_name: string; from_addr: string; subject: string; snippet: string; date: string; seen: boolean; bulk: boolean; attachments: string[] };
 export type FullMail = Mail & { text: string; to: string[] };
@@ -19,7 +20,7 @@ const kept = (): Writing | null => {
 /** A name with a comma or a bracket in it needs quotes in front of the address. */
 const label = (name: string, addr: string) => (!name ? addr : /[,;:<>@()[\]"\\]/.test(name) ? `"${name.replace(/[\\"]/g, (c) => '\\' + c)}" <${addr}>` : `${name} <${addr}>`);
 
-class Inbox {
+class Inbox extends Trouble {
   mails = $state.raw<Mail[] | null>(null);
   accounts = $state.raw<Account[]>([]);
   words = $state('');
@@ -29,7 +30,6 @@ class Inbox {
   writing = $state<Writing | null>(kept());
   /** The finished mail, before it goes out. */
   question = $state.raw<Question | null>(null);
-  problem = $state('');
   sent = $state('');
   busy = $state(false);
   fetching = $state(false);
@@ -49,10 +49,16 @@ class Inbox {
       if (mine !== this.asked) return;
       this.mails = found.mails;
       this.accounts = found.accounts;
-      this.problem = '';
+      this.unread = '';
     } catch (error) {
-      if (mine === this.asked) this.problem = says(error);
+      if (mine === this.asked) this.unread = says(error);
     }
+  }
+
+  /** For "Try again": the old reason goes too. */
+  retry(): Promise<void> {
+    this.problem = '';
+    return this.load();
   }
 
   /** Asks the mail providers for new mail. */
@@ -62,7 +68,7 @@ class Inbox {
     try {
       await api('/api/mail/refresh', {});
     } catch (error) {
-      this.problem = says(error);
+      this.unread = says(error);
       return;
     } finally {
       this.fetching = false;
@@ -78,6 +84,7 @@ class Inbox {
     }
     if (this.open?.id === id) return true;
     this.open = null;
+    this.problem = '';
     try {
       const mail = await api<FullMail>(`/api/mail/${id}`);
       if (mine !== this.wanted) return true;
@@ -94,7 +101,7 @@ class Inbox {
     if (this.busy) return;
     this.dropQuestion();
     this.writing = { to: '', subject: '', text: '', reply_to: null, account: null, ...start };
-    this.sent = '';
+    this.sent = this.problem = '';
     this.keep();
   }
   answer(m: FullMail): void {
@@ -109,6 +116,7 @@ class Inbox {
   discard(): void {
     this.dropQuestion();
     this.writing = null;
+    this.problem = '';
     this.keep();
   }
 

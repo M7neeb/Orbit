@@ -80,7 +80,7 @@
   </li>
 {/snippet}
 
-<Work title="Memory" problem={memory.problem || searching} onretry={() => { searching = ''; again++; void memory.load(); }}>
+<Work title="Memory" problem={memory.problem || searching} onretry={() => { searching = ''; again++; void memory.retry(); }}>
   {#snippet tools()}<button class="link" onclick={() => view.go('settings', 'memory')}>Settings</button>{/snippet}
   <div class="page">
     <input class="in" type="search" bind:value={search} placeholder="Search facts and old chats" aria-label="Search facts and old chats" maxlength="300">
