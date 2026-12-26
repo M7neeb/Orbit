@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { folds, size, Timeline, volume, type BrainData } from '../src/lib/brain/growth';
 
 const make = (notes: number, extra: Partial<BrainData> = {}): BrainData => ({
-  groups: [{ id: 'notes', name: 'Notes', count: notes }, { id: 'chats', name: 'Chats', count: 0 }],
+  bodies: [{ id: 'own', name: 'ORBIT', color: 'white', shape: 'brain', totals: { notes, links: 0, parts: notes * 2 } }],
+  groups: [{ id: 'notes', name: 'Notes', count: notes, body: 'own' }, { id: 'chats', name: 'Chats', count: 0, body: 'own' }],
   nodes: Array.from({ length: notes }, (_, i) => ({ id: `notes:${i}`, group: 'notes', title: `${i}`, born: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`, parts: [['2026-01-28', 2]] })),
   links: [], totals: { notes, links: 0, parts: notes * 2 }, days: [], ...extra,
 });

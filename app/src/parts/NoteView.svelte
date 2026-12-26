@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { readNote, type Note } from '../lib/brains.svelte';
+  import { plainNote, readNote, type Note } from '../lib/brains.svelte';
   import Text from './Text.svelte';
   let { id }: { id: string } = $props();
   let note = $state.raw<Note | null>(null);
@@ -10,8 +10,7 @@
     readNote(id).then((n) => { if (!gone) note = n; }, (error) => { if (!gone) problem = error instanceof Error ? error.message : String(error); });
     return () => { gone = true; };
   });
-  // Properties at the top of an Obsidian note are for Obsidian.
-  const text = $derived((note?.text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, name, said) => said ?? name));
+  const text = $derived(plainNote(note?.text ?? ''));
 </script>
 
 {#if problem}<p class="bad" role="alert">{problem}</p>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
-  import { lookOf } from '../lib/brain/scene';
+  import { lookOf } from '../lib/brain/looks';
   import { add, addMonths, at, inMonth, long, say, week, weeks } from '../lib/dates';
   import { plan, type Appointment } from '../lib/plan.svelte';
   import { reveal } from '../lib/reveal';

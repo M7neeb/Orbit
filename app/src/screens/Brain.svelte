@@ -1,11 +1,16 @@
 <script lang="ts">
   import { brain } from '../lib/brain/brain.svelte';
-  import { lookOf } from '../lib/brain/scene';
+  import { colorOf } from '../lib/brain/looks';
   import type { ShapeName } from '../lib/brain/shapes';
+  import { brains } from '../lib/brains.svelte';
   import { chat } from '../lib/chat.svelte';
   import { placeOf, view } from '../lib/view.svelte';
+  import { untrack } from 'svelte';
+  import BrainPanel from '../parts/BrainPanel.svelte';
   import Composer from '../parts/Composer.svelte';
   import Icon from '../parts/Icon.svelte';
+  import NewBrain from '../parts/NewBrain.svelte';
+  import NotePanel from '../parts/NotePanel.svelte';
   import Today from '../parts/Today.svelte';
   import Turn from '../parts/Turn.svelte';
   let { answer = $bindable(false) }: { answer: boolean } = $props();
@@ -27,8 +32,20 @@
   const empty = $derived(brain.data !== null && brain.data.totals.notes === 0);
   const when = $derived(!report || report.age >= 1 ? 'Today' : day(report.day, { day: 'numeric', month: 'short', year: 'numeric' }));
 
+  const body = $derived(brain.body);
+  /** A brain that was added has a panel of its own; next to ORBIT's own stands the day. */
+  const added = $derived(brain.many && body !== null && body.id !== 'own' ? body : null);
+  $effect(() => { untrack(() => void brains.follow()); });
+
   function close() {
-    if (node) { brain.picked = null; brain.scene?.pick(null); } else answer = false;
+    if (brain.making) brain.making = false;
+    else if (node) brain.go(null);
+    else if (answer) answer = false;
+    else if (brain.open) brain.enter(null);
+  }
+  function enter(id: string | null) {
+    answer = false;
+    brain.enter(id);
   }
   function openChat(id: string) {
     brain.picked = null;
@@ -39,16 +56,30 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && !(e.target instanceof HTMLTextAreaElement)) close(); }} />
 
-<div class="shapes" role="group" aria-label="Shape">
-  {#each shapes as [id, name] (id)}<button class="link" aria-pressed={brain.shape === id} onclick={() => { brain.shape = id; }}>{name}</button>{/each}
-</div>
+<div class="veil left"></div><div class="veil right"></div><div class="veil top"></div>
+<nav class="brains" aria-label="Brains">
+  {#if brain.many}
+    <button class="link" aria-pressed={brain.open === null} onclick={() => enter(null)}>All</button>
+    {#each brain.bodies as b (b.id)}<button class="link" aria-pressed={brain.open === b.id} onclick={() => enter(b.id)}><i style:background={colorOf(b.color).css}></i>{b.name}</button>{/each}
+  {/if}
+  <button class="link" aria-pressed={brain.making} onclick={() => { answer = false; brain.go(null); brain.making = true; }}><Icon name="plus" />New brain</button>
+</nav>
+{#if body}
+  <div class="shapes" role="group" aria-label="Shape">
+    {#each shapes as [id, name] (id)}<button class="link" aria-pressed={body.shape === id} onclick={() => brain.look(body.id, { shape: id })}>{name}</button>{/each}
+  </div>
+{/if}
+{#if brain.away && !brain.making}<button class="link whole" onclick={() => { brain.picked = null; brain.scene?.reset(); }}>Show all of it</button>{/if}
 
-{#if node}
+{#if brain.making}
+  <section class="panel" aria-label="New brain">
+    <button class="close" aria-label="Close" onclick={close}><Icon name="close" /></button>
+    <NewBrain />
+  </section>
+{:else if node}
   <section class="panel" aria-label="Selected">
     <button class="close" aria-label="Close" onclick={close}><Icon name="close" /></button>
-    <h2>{node.title}</h2>
-    <p class="quiet"><i style:background={lookOf(node.group).css}></i>{brain.data?.groups.find((g) => g.id === node.group)?.name}, since {day(node.born, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-    {#if place}<button class="b" onclick={() => { const [screen, item] = place; close(); if (screen === 'chat') openChat(item); else view.go(screen, item); }}>{place[2]}</button>{/if}
+    <NotePanel {node} onopen={() => { const [screen, item] = place!; close(); if (screen === 'chat') openChat(item); else view.go(screen, item); }} />
   </section>
 {:else if answer && question}
   <section class="panel" aria-label="Answer">
@@ -61,6 +92,10 @@
   </section>
 {/if}
 
+{#if added && !brain.making && !node && !(answer && question)}
+  <section class="panel brain-open" aria-label="Open brain"><BrainPanel body={added} /></section>
+{/if}
+
 {#if empty}
   <div class="empty"><i></i><h1>Nothing in here yet</h1><p>Every chat, note, task and project becomes a point of light. Ask something to make the first one.</p></div>
 {:else if brain.noDrawing}
@@ -68,10 +103,10 @@
 {/if}
 {#if brain.problem}<p class="trouble bad" role="alert">{brain.problem} <button class="link" onclick={() => brain.load()}>Try again</button></p>{/if}
 
-{#if !node && !(answer && question)}<Today />{/if}
+{#if !node && !added && !brain.making && !(answer && question)}<Today />{/if}
 
 {#if report && !empty}
-  <div class={["time", { covered: answer || node }]}>
+  <div class={["time", { covered: answer || node || added || brain.making }]}>
     <div>
       <b>{when}</b>
       {#if !still}<button class="link" onclick={() => (report.playing ? brain.scene?.pause() : brain.scene?.play())}>{report.playing ? 'Pause' : report.age < 1 && report.age > 0 ? 'Continue' : 'Watch it grow'}</button>{/if}
@@ -85,16 +120,23 @@
 <div class="ask"><Composer onsend={() => { brain.picked = null; brain.scene?.pick(null); answer = true; }} /></div>
 
 <style>
-  .shapes, .panel, .time, .ask, .empty, .trouble { position: fixed; z-index: 2; }
+  .shapes, .brains, .whole, .panel, .time, .ask, .empty, .trouble { position: fixed; z-index: 2; }
   .shapes { right: 28px; top: calc(20px + var(--safe-top)); display: flex; gap: 4px; }
-  .shapes button { height: 40px; padding: 0 12px; }
-  .shapes [aria-pressed='true'] { text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 1.5px; }
+  .shapes button, .brains button { height: 40px; padding: 0 12px; flex: none; }
+  .brains { left: 252px; right: 420px; top: calc(20px + var(--safe-top)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .brains button { display: flex; align-items: center; gap: 8px; }
+  .brains i { width: 9px; height: 9px; border-radius: 50%; }
+  .brains :global(svg) { width: 16px; height: 16px; }
+  .whole { left: 264px; top: calc(62px + var(--safe-top)); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--edge); }
+  /* The menu and the panels stay readable when dots run underneath them. */
+  .veil { position: fixed; z-index: 1; top: 0; bottom: 0; pointer-events: none; }
+  .veil.left { left: 0; width: 330px; background: linear-gradient(90deg, rgba(0, 0, 0, .9) 50%, transparent); }
+  .veil.top { left: 0; right: 0; bottom: auto; height: 96px; background: linear-gradient(rgba(0, 0, 0, .86) 40%, transparent); }
+  .veil.right { right: 0; width: 420px; background: linear-gradient(270deg, rgba(0, 0, 0, .86) 45%, transparent); }
+  .shapes [aria-pressed='true'], .brains [aria-pressed='true'] { text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 1.5px; }
   .panel { right: 36px; top: 84px; width: 420px; max-height: calc(100vh - 250px); overflow: auto; display: grid; gap: 18px; padding: 4px 8px 12px 0; background: rgba(0, 0, 0, .72); box-shadow: 0 2px 34px 26px rgba(0, 0, 0, .72); animation: in .45s var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(10px); } }
-  .panel h2 { font-size: 23px; line-height: 1.25; font-weight: 500; text-wrap: balance; padding-right: 40px; overflow-wrap: anywhere; }
-  .panel .quiet { display: flex; align-items: center; gap: 10px; }
-  .panel .quiet i { width: 9px; height: 9px; border-radius: 50%; }
-  .panel .b { justify-self: start; }
+  .panel.brain-open { width: 340px; }
   .panel :global(.mine) { padding-right: 40px; }
   .row { display: flex; gap: 18px; align-items: center; }
   .close { position: absolute; right: 0; top: 0; width: 40px; height: 40px; display: grid; place-items: center; color: var(--mute); z-index: 1; }
@@ -119,13 +161,21 @@
     .ask { left: 252px; right: 20px; width: auto; min-width: 0; transform: none; }
     .time { bottom: auto; top: 66px; right: 20px; }
     .time.covered { display: none; }
+    .panel.brain-open { width: 300px; }
+    .brains { right: 350px; }
   }
   @media (max-width: 760px) {
+    .veil.left, .veil.right { display: none; }
+    .veil.top { height: calc(132px + var(--safe-top)); }
+    .brains { left: 6px; right: 0; top: calc(50px + var(--safe-top)); gap: 0; }
+    .brains button { height: 44px; padding: 0 10px; font-size: 14px; }
+    .whole { left: auto; right: 16px; top: calc(94px + var(--safe-top)); min-height: 44px; font-size: 14px; }
+    .panel.brain-open { width: auto; }
     .shapes { right: 6px; top: calc(8px + var(--safe-top)); gap: 0; }
     .shapes button { padding: 0 8px; font-size: 14px; height: 44px; }
     .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 84px + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
+    .panel:has(~ .ask :global(.line)) { bottom: calc(var(--bar) + var(--safe-bottom) + 132px + var(--keys)); }
     .panel:has(~ .ask :global(.meter)) { bottom: calc(var(--bar) + var(--safe-bottom) + 140px + var(--keys)); }
-    .panel h2 { font-size: 20px; }
     .ask { left: 16px; right: 16px; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); }
     :global(.typing) .ask { bottom: calc(var(--keys) + 10px); }
     :global(.typing) .time { display: none; }

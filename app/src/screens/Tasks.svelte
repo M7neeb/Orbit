@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { lookOf } from '../lib/brain/scene';
+  import { lookOf } from '../lib/brain/looks';
   import { GROUPS, groupOf, say } from '../lib/dates';
   import { plan, type Project, type Task } from '../lib/plan.svelte';
   import { reveal } from '../lib/reveal';

@@ -53,7 +53,7 @@ def ready(page):
 
 
 def nav(page, name):
-    bar = page.get_by_role("navigation")
+    bar = page.get_by_role("navigation", name="Menu")
     more = bar.get_by_role("button", name="More", exact=True)
     if more.count() and not bar.get_by_role("button", name=name).count():
         more.click()
@@ -296,7 +296,7 @@ def test_the_brain_follows_the_content(orbit, data, llama):
         for note in range(1, 7):
             api(f"/api/plan/notes/{note}", method="DELETE")
         page.reload()
-        page.wait_for_function("orbitScene.state().notes === 2")
+        page.wait_for_function("window.orbitScene?.state().notes === 2")
         assert errors == []
 
 

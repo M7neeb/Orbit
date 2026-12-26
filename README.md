@@ -12,7 +12,7 @@ in the language you write in.
 - **Chat** with a local model that uses tools by itself: it searches the web, reads notes and mail, adds
   tasks and appointments, and works on the PC. Type `/` for commands: `/compact` sums up a long chat,
   `/brains` chooses what this chat may read, `/model` changes the model and its context
-- **Brains:** connect folders of notes or code. Each chat uses only the ones you pick
+- **Brains:** make several, and put folders of notes, projects and repos into each. Each chat uses only the ones you pick
 - **Memory:** ORBIT notes what stays important from your chats and uses it later. The memory screen
   lists every fact, with search, edit and delete
 - **Tasks, projects, notes and appointments,** in their own screens or by saying so in the chat

@@ -1,9 +1,12 @@
 /** How big the brain is and what it held on any day. Pure numbers, no drawing. */
+import type { ShapeName } from './shapes';
 
-export type Group = { id: string; name: string; count: number };
+/** One brain: what ORBIT remembers itself, or one that was added. */
+export type Body = { id: string; name: string; color: string; shape: ShapeName; totals: Totals };
+export type Group = { id: string; name: string; count: number; body: string };
 export type Node = { id: string; group: string; title: string; born: string; parts: [string, number][] };
 export type Totals = { notes: number; links: number; parts: number };
-export type BrainData = { groups: Group[]; nodes: Node[]; links: [string, string][]; totals: Totals; days: [string, number, number, number][] };
+export type BrainData = { bodies: Body[]; groups: Group[]; nodes: Node[]; links: [string, string][]; totals: Totals; days: [string, number, number, number][] };
 export type Moment = Totals & { per: number[] };
 
 /** A note counts 1, four links count 1, fifty paragraphs count 1. About 3,000 fills the normal size. */
@@ -93,6 +96,18 @@ export class Timeline {
     for (const l of this.links) if (l.at <= age && l.at >= from) now.links++;
     for (const p of this.parts) if (p.at <= age && p.at >= from) now.parts += p.count;
     return { ...now, per };
+  }
+
+  /** The same for each brain on its own. */
+  bodiesAt(age: number): Totals[] {
+    if (age >= 1) return this.data.bodies.map((b) => b.totals);
+    const out = this.data.bodies.map((): Totals => ({ notes: 0, links: 0, parts: 0 }));
+    const home = this.data.groups.map((g) => Math.max(0, this.data.bodies.findIndex((b) => b.id === g.body)));
+    if (age > 0) this.hidden.forEach((n, g) => { out[home[g]].notes += n; });
+    this.born.forEach((at, i) => { if (at <= age) out[home[this.group[i]]].notes++; });
+    for (const l of this.links) if (l.at <= age) out[home[this.group[l.a]]].links++;
+    for (const p of this.parts) if (p.at <= age) out[home[this.group[p.node]]].parts += p.count;
+    return out;
   }
 }
 

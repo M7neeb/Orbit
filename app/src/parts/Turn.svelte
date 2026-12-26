@@ -1,6 +1,6 @@
 <script lang="ts">
   import { brain } from '../lib/brain/brain.svelte';
-  import { lookOf } from '../lib/brain/scene';
+  import { lookOf } from '../lib/brain/looks';
   import { chat, type Live, type Message, type Used } from '../lib/chat.svelte';
   import { reader } from '../lib/reader.svelte';
   import { view } from '../lib/view.svelte';
@@ -63,7 +63,7 @@
     {#if used.length}
       <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} {used.some((u) => u.id.startsWith('notes:')) ? 'from memory and notes' : 'from memory'}</summary>
         <ul>{#each used as u (u.id)}
-          <li><button style:--c={lookOf(u.id.split(':')[0]).css} onclick={() => show(u.id)}><i></i>{u.title}</button></li>
+          <li><button style:--c={brain.nodes.has(u.id) ? brain.color(u.id) : lookOf(u.id.split(':')[0]).css} onclick={() => show(u.id)}><i></i>{u.title}</button></li>
         {/each}</ul>
       </details>
     {/if}

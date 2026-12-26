@@ -4,7 +4,8 @@
   import { news } from './lib/news.svelte';
   import { importOld } from './lib/old';
   import { sky } from './lib/weather.svelte';
-  import { lookOf, type Frame } from './lib/brain/scene';
+  import { colorOf } from './lib/brain/looks';
+  import type { Frame } from './lib/brain/scene';
   import { device } from './lib/device.svelte';
   import { chat } from './lib/chat.svelte';
   import { plan } from './lib/plan.svelte';
@@ -39,10 +40,12 @@
   /** No model has ever been chosen: the settings then begin with a welcome. */
   let first = $state(false);
   const small = $derived(width <= 760);
-  const covered = $derived(answer || brain.picked !== null);
+  const covered = $derived(answer || brain.picked !== null || brain.making);
+  /** A brain that was added is open: its panel stands where the day does. */
+  const added = $derived(brain.many && brain.open !== null && brain.open !== 'own');
 
   const place = $derived.by<Frame>(() => {
-    if (small) return { x: 0, y: 0.52, far: 6.6, left: 8, right: width - 8, top: 62, bottom: view.screen === 'brain' ? height * 0.45 : 0 };
+    if (small) return { x: 0, y: 0.52, far: 6.6, left: 8, right: width - 8, top: 100, bottom: view.screen === 'brain' ? height * 0.45 : 0 };
     if (view.screen !== 'brain') {
       const panel = view.screen === 'chat' ? Math.max(420, Math.min(780, width * 0.54)) : Math.max(520, Math.min(1240, width * 0.68));
       const right = width - panel, room = right - 232;
@@ -50,8 +53,8 @@
     }
     const panel = covered ? (width <= 1180 ? 360 : 456) : 0;
     // Your day stands on the right. In a narrow window the brain moves into the room beside it.
-    const beside = panel || (width <= 1180 ? 292 : 0);
-    return { x: beside ? (232 + width - beside) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - (panel || 292) - 20, top: 64, bottom: height - 160 };
+    const beside = panel || (width <= 1180 ? (added ? 340 : 292) : added ? 390 : 0);
+    return { x: beside ? (232 + width - beside) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - (panel || (added ? 390 : 292)) - 20, top: 64, bottom: height - 160 };
   });
   const frame = $derived<Frame>({ ...place, behind: view.screen !== 'brain' });
 
@@ -147,15 +150,20 @@
       <div class="rest" role="group" aria-label="More"><button onclick={() => { more = false; finding = true; }}><Icon name="search" />Search</button>{#each menu.slice(FIRST) as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} />{name}</button>{/each}</div>
     {/if}
     {#if brain.data && brain.data.totals.notes}
-      <div class={["held", { working: view.screen !== 'brain', covered }]}>
-        <p>What ORBIT holds</p>
+      <div class={["held", { all: brain.many && !brain.open, working: view.screen !== 'brain', covered: covered || added }]}>
+        {#if brain.many && !brain.open}
+          <p>What ORBIT holds</p>
+          {#each brain.bodies as b (b.id)}<button aria-label={`Open ${b.name}`} style:--c={colorOf(b.color).css} onclick={() => { brain.enter(b.id); view.go('brain', chat.messages.length ? chat.id : null); }}><i></i><span>{b.name}</span><em>{b.totals.notes.toLocaleString('en-GB')}</em></button>{/each}
+        {:else}
+        <p>{brain.many ? `In ${brain.body?.name}` : 'What ORBIT holds'}</p>
         {#each brain.data.groups as g, i (g.id)}
-          {#if g.count}
-            <button aria-pressed={!brain.hidden[g.id]} title="Show or hide in the picture" style:--c={lookOf(g.id).css} onclick={() => { brain.hidden[g.id] = !brain.hidden[g.id]; }}>
+          {#if g.count && g.body === brain.body?.id}
+            <button aria-pressed={!brain.hidden[g.id]} title="Show or hide in the picture" style:--c={brain.regions.get(g.id)?.css} onclick={() => { brain.hidden[g.id] = !brain.hidden[g.id]; }}>
               <i></i><span>{g.name}</span><em>{(brain.report?.now.per[i] ?? g.count).toLocaleString('en-GB')}</em>
             </button>
           {/if}
         {/each}
+        {/if}
       </div>
     {/if}
   </aside>
@@ -187,7 +195,7 @@
   @media (max-height: 960px) { .news .held { display: none; } }
   @media (max-width: 760px) {
     aside { width: auto; right: 0; bottom: auto; padding: calc(16px + var(--safe-top)) 16px 0; }
-    .logo { margin: 0; }
+    .logo { margin: 0; align-self: flex-start; }
     .shell:has(:global(.chat)) .logo, .shell:has(:global(.work)) .logo { display: none; }
     aside { overflow: visible; }
     .shell { --bar: calc(var(--nav) + var(--news)); }
@@ -199,7 +207,8 @@
     .rest button { display: flex; align-items: center; gap: 14px; width: 100%; height: 50px; color: var(--soft); font-weight: 500; }
     .rest [aria-current] { color: var(--ink); }
     .held { position: fixed; left: 0; right: 0; top: 46vh; margin: 0; display: flex; overflow-x: auto; gap: 20px; padding: 0 16px; scrollbar-width: none; }
-    .held.working, .held.covered { display: none; }
+    /* The row at the top already says it. */
+    .held.working, .held.covered, .held.all { display: none; }
     .held p, .held em { display: none; }
     .held button { width: auto; display: flex; gap: 8px; flex: none; height: 44px; }
   }

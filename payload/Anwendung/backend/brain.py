@@ -1,6 +1,7 @@
 """What the brain on the home screen is made of: only things ORBIT really holds, with the day each one was made."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import date, datetime
@@ -15,6 +16,8 @@ GROUPS = ({"id": "chats", "name": "Chats"}, {"id": "facts", "name": "Memory"}, {
           {"id": "plans", "name": "Tasks and dates"}, {"id": "projects", "name": "Projects"})
 # More dots than this only cost graphics power; the counts next to the brain stay complete.
 MOST_NODES = 20_000
+# The newest answers that used a note tie their chat to it.
+MOST_TIES = 2_000
 
 
 def init(con: sqlite3.Connection) -> None:
@@ -65,20 +68,35 @@ def collect(con: sqlite3.Connection) -> dict:
     for row in con.execute("SELECT id,title,created_at FROM plan_events WHERE calendar IS NULL"):
         add("plans", f"e{row['id']}", row["title"], row["created_at"])
 
-    more, pairs = brains.dots(con)
+    bodies, regions, more, pairs = brains.dots(con)
     nodes += more
     links += pairs
+    ties = {}
+    for row in con.execute("SELECT conversation_id,used FROM messages WHERE used LIKE '%notes:b%' ORDER BY id DESC LIMIT ?", (MOST_TIES,)):
+        ties.update({(f"chats:{row['conversation_id']}", item["id"]): None for item in json.loads(row["used"]) if item["id"].startswith("notes:b")})
+    links += ties
     known = {n["id"] for n in nodes}
     links = [pair for pair in links if pair[0] in known and pair[1] in known]
     totals = {"notes": len(nodes), "links": len(links), "parts": sum(n for node in nodes for _, n in node["parts"])}
-    counts = {g["id"]: 0 for g in GROUPS}
+    shape = orbit.settings.get("own_shape")
+    bodies = [{"id": "own", "name": "ORBIT", "color": "white", "shape": shape if shape in brains.SHAPES else "brain"}, *bodies]
+    groups = [*({**g, "body": "own"} for g in GROUPS), *regions]
+    counts = {g["id"]: 0 for g in groups}
+    home = {g["id"]: g["body"] for g in groups}
+    sizes = {b["id"]: {"notes": 0, "links": 0, "parts": 0} for b in bodies}
+    of = {}
     for node in nodes:
         counts[node["group"]] += 1
+        of[node["id"]] = size = sizes[home[node["group"]]]
+        size["notes"] += 1
+        size["parts"] += sum(n for _, n in node["parts"])
+    for a, _ in links:
+        of[a]["links"] += 1
     if len(nodes) > MOST_NODES:
         nodes = sorted(nodes, key=lambda n: n["born"], reverse=True)[:MOST_NODES]
         known = {n["id"] for n in nodes}
         links = [pair for pair in links if pair[0] in known and pair[1] in known]
-    return {"groups": [{**g, "count": counts[g["id"]]} for g in GROUPS], "nodes": sorted(nodes, key=lambda n: (n["born"], n["id"])),
+    return {"bodies": [{**b, "totals": sizes[b["id"]]} for b in bodies], "groups": [{**g, "count": counts[g["id"]]} for g in groups], "nodes": sorted(nodes, key=lambda n: (n["born"], n["id"])),
             "links": links, "totals": totals}
 
 

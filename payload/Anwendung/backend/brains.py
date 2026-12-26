@@ -1,4 +1,6 @@
-"""Brains and repos: folders of the user's own files that a chat may read. ORBIT never writes to them.
+"""Brains and the folders in them: vaults, notes and repos of the user that a chat may read. ORBIT never writes to them.
+
+A brain (table minds) has a name, a colour and any number of folders (table brains, which is older than the brains around it).
 
 What is found in them is kept in a file of its own, next to the database. It can be made again at any time, and this way
 the text of the notes is not in the backups, which may lie in a folder that is copied to the internet."""
@@ -14,6 +16,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Iterator, Optional
@@ -44,6 +47,11 @@ LIKELY = 0.5
 # From here on two texts are about the same thing.
 ALIKE = 0.6
 MAX_VECTORS = 20_000
+COLORS = ("green", "cyan", "amber", "pink", "coral", "blue", "lime", "sand")
+SHAPES = ("brain", "planet", "galaxy", "hole")
+MAX_MINDS = 15
+# What is read out of the files. A higher number reads the code again after an update.
+READS = 2
 STOP = set("the and for are was were you your with what when where which who how why this that these those from have has had can could should would does did not but about into "
            "please tell show give find know der die das und ist ich mir mich mein meine meinen dass habe hat hast ein eine einen einer nicht mit für von auf bin sind wie was wer wann "
            "warum welche welcher den dem des zum zur über bitte sag zeig gib kannst steht noch auch".split())
@@ -60,8 +68,22 @@ MAKING = threading.Lock()
 def init(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS brains (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL UNIQUE, "
                 "offline INTEGER NOT NULL DEFAULT 1, auto INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS minds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, color TEXT NOT NULL, shape TEXT NOT NULL DEFAULT 'brain', "
+                "auto INTEGER NOT NULL DEFAULT 1, offline INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)")
+    if "mind" not in {row[1] for row in con.execute("PRAGMA table_info(brains)")}:
+        con.execute("ALTER TABLE brains ADD COLUMN mind INTEGER")
+    # Before there were brains with several folders, each folder was one.
+    for row in con.execute("SELECT id,name,auto,offline FROM brains WHERE mind IS NULL ORDER BY id").fetchall():
+        con.execute("UPDATE brains SET mind=? WHERE id=?", (new_mind(con, row[1], row[2], row[3]), row[0]))
     if "sees" not in {row[1] for row in con.execute("PRAGMA table_info(conversations)")}:
         con.execute("ALTER TABLE conversations ADD COLUMN sees TEXT")
+
+
+def new_mind(con: sqlite3.Connection, name: str, auto: int = 1, offline: int = 1, color: str = "") -> int:
+    taken = [r[0] for r in con.execute("SELECT color FROM minds")]
+    # The next colour that the fewest brains have.
+    color = color or min(COLORS, key=taken.count)
+    return con.execute("INSERT INTO minds(name,color,auto,offline,created_at) VALUES(?,?,?,?,?)", (name, color, auto, offline, orbit.now_iso())).lastrowid
 
 
 def index() -> sqlite3.Connection:
@@ -87,6 +109,10 @@ def make_index(path: Path) -> None:
         CREATE INDEX IF NOT EXISTS links_of ON links (brain, path);
         CREATE TABLE IF NOT EXISTS vectors (id INTEGER PRIMARY KEY, brain INTEGER NOT NULL, vector BLOB NOT NULL, model TEXT NOT NULL);
         CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (title, heading, text, tokenize = "unicode61 remove_diacritics 2");""")
+        if con.execute("PRAGMA user_version").fetchone()[0] < READS:
+            con.execute("UPDATE files SET mtime=0 WHERE path NOT LIKE '%.md' AND path NOT LIKE '%.markdown' AND path NOT LIKE '%.txt'")
+            con.execute(f"PRAGMA user_version={READS}")
+            con.commit()
     finally:
         con.close()
 
@@ -158,6 +184,41 @@ def pieces(text: str, code: bool) -> Iterator[tuple[str, int, str]]:
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]|\]\(([^)\s:]+\.md)(?:#[^)]*)?\)", re.I)
 
 
+SCRIPT = (".ts", ".js", ".svelte", ".tsx", ".jsx", ".mjs", ".vue", ".css", ".scss", ".json")
+FROM_FILE = re.compile(r"""(?:\bfrom|\bimport|\brequire\()\s*['"](\.{1,2}/[^'"\n]+)['"]""")
+FROM_MODULE = re.compile(r"^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[\w, \t]+)|^[ \t]*import[ \t]+([\w., \t]+)", re.M)
+INCLUDED = re.compile(r"""#include\s+"([^"\n]+)"|res://([^"'\n]+)""")
+
+
+def imports(path: str, text: str, there: set[str]) -> set[str]:
+    """The files of the repo that a file of code uses."""
+    here, found = posixpath.dirname(path), set()
+
+    def take(*places: str) -> None:
+        hit = next((p for p in map(posixpath.normpath, places) if p in there), None)
+        if hit and hit != path:
+            found.add(hit)
+
+    for name in FROM_FILE.findall(text):
+        base = posixpath.join(here, name)
+        take(base, *(base + e for e in SCRIPT), *(re.sub(r"\.m?js$", e, base) for e in (".ts", ".tsx")), *(f"{base}/index{e}" for e in SCRIPT))
+    for a, b in INCLUDED.findall(text):
+        take(*((posixpath.join(here, a), a, f"include/{a}", f"src/{a}") if a else (b,)))
+    if path.endswith(".py"):
+        above = [here]
+        while above[-1]:
+            above.append(posixpath.dirname(above[-1]))
+        for dots, module, names, plain in FROM_MODULE.findall(text):
+            roots = above[len(dots) - 1:len(dots)] if dots else above
+            for one in ([module] if not plain else [p.split(" as ")[0].strip() for p in plain.split(",")]):
+                inner = one.replace(".", "/")
+                for n in re.findall(r"\w+", names):
+                    take(*(posixpath.join(r, inner, n + ".py") for r in roots))
+                if inner:
+                    take(*(posixpath.join(r, inner + ".py") for r in roots), *(posixpath.join(r, inner, "__init__.py") for r in roots))
+    return found
+
+
 def drop_file(con: sqlite3.Connection, brain: int, path: str) -> None:
     for table, key in (("words", "rowid"), ("vectors", "id")):
         con.execute(f"DELETE FROM {table} WHERE {key} IN (SELECT id FROM parts WHERE brain=? AND path=?)", (brain, path))
@@ -182,7 +243,7 @@ def scan(brain: dict) -> None:
             for path in known.keys() - there.keys():
                 drop_file(con, number, path)
             due = [(p, s) for p, s in there.items() if known.get(p) != (s.st_mtime, s.st_size)]
-            BUSY[number] = {"done": 0, "total": len(due)}
+            BUSY[number], names = {"done": 0, "total": len(due)}, set(there)
             for path, about in due:
                 BUSY[number]["done"] += 1
                 try:
@@ -207,6 +268,8 @@ def scan(brain: dict) -> None:
                     # [[Name]] means the note of that name; a path in ](...) starts at the note itself.
                     targets = {a.strip() if a else posixpath.normpath(posixpath.join(here, b.strip().replace("%20", " "))) for a, b in LINK.findall(text)}
                     con.executemany("INSERT INTO links(brain,path,target) VALUES(?,?,?)", [(number, path, t) for t in targets])
+                elif text:
+                    con.executemany("INSERT INTO links(brain,path,target) VALUES(?,?,?)", [(number, path, t) for t in imports(path, text, names)])
                 if BUSY[number]["done"] % 100 == 0:
                     con.commit()
             con.commit()
@@ -268,6 +331,10 @@ async def add_vectors() -> None:
 # What a chat may see ----------------------------------------------------------------------------------
 def all_brains(con: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in con.execute("SELECT * FROM brains ORDER BY name COLLATE NOCASE")]
+
+
+def all_minds(con: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in con.execute("SELECT * FROM minds ORDER BY id")]
 
 
 def usual(con: sqlite3.Connection) -> dict:
@@ -477,32 +544,81 @@ def read(found: list[dict], name: str, from_line: int = 1) -> tuple[dict, str, s
 
 
 # For the brain on the home screen -----------------------------------------------------------------------
-def dots(con: sqlite3.Connection) -> tuple[list[dict], list[tuple[str, str]]]:
-    """The notes of every vault and folder, and how they are linked. Files of a repo are not notes."""
-    nodes, pairs = [], []
-    found = [b for b in all_brains(con) if b["kind"] != "repo"]
-    if not found:
-        return nodes, pairs
+def divide(files: list[tuple[int, str, str]], most: int) -> list[tuple[str, str, list[int]]]:
+    """Cuts a brain into regions by its folders: key, name and which files. A folder that holds a large part of it is cut further."""
+    regions = {}
+    for at, (source, name, _) in enumerate(files):
+        regions.setdefault((source, ""), (name, []))[1].append(at)
+    alone = len(regions) == 1
+
+    def cut(key: tuple[int, str], name: str, own: list[int]) -> dict:
+        parts: dict = {}
+        for at in own:
+            rest = files[at][2][len(key[1]):]
+            folder = rest.split("/", 1)[0] if "/" in rest else ""
+            inner = (key[0], key[1] + folder + "/") if folder else key
+            parts.setdefault(inner, (folder or ("Top level" if not key[1] and alone else name), []))[1].append(at)
+        return parts
+
+    done = set()
+    while todo := [k for k, (_, own) in regions.items() if k not in done and (len(own) > 0.3 * len(files) or alone and len(regions) == 1)]:
+        key = max(todo, key=lambda k: len(regions[k][1]))
+        done.add(key)
+        parts = cut(key, *regions[key])
+        if parts.keys() != {key}:
+            del regions[key]
+            regions.update(parts)
+    order = sorted(regions.items(), key=lambda r: -len(r[1][1]))
+    kept, small = (order, []) if len(order) <= most else (order[:most - 1], order[most - 1:])
+    out: list[tuple[str, str, list[int]]] = []
+    taken: set[str] = set()
+    times = Counter(name for _, (name, _) in kept)
+    for (source, prefix), (name, own) in kept:
+        # Two repos often have a folder of the same name, and one repo can have it twice.
+        whose, whole = files[own[0]][1], prefix.strip("/")
+        said = next(n for n in (name if times[name] == 1 else f"{whose} {name}", f"{whose} {whole}", f"{whose} {whole} {source}") if n not in taken)
+        taken.add(said)
+        out.append((f"{source}:{prefix}", said, own))
+    return out + ([("other", "Other", [at for _, (_, own) in small for at in own])] if small else [])
+
+
+def dots(con: sqlite3.Connection) -> tuple[list[dict], list[dict], list[dict], list[tuple[str, str]]]:
+    """Every brain with its regions, its files, and how they are linked."""
+    minds, folders = all_minds(con), all_brains(con)
+    bodies, groups, nodes, pairs = [], [], [], []
+    if not minds:
+        return bodies, groups, nodes, pairs
+    most = max(2, min(8, 56 // len(minds)))
     notes = index()
     try:
-        for b in found:
-            by_name: dict[str, str] = {}
-            for r in notes.execute("SELECT f.path,f.title,f.born,(SELECT COUNT(*) FROM parts p WHERE p.brain=f.brain AND p.path=f.path) AS parts FROM files f WHERE f.brain=? ORDER BY f.path DESC", (b["id"],)):
-                key = f"notes:b{b['id']}:{r['path']}"
-                nodes.append({"id": key, "group": "notes", "title": r["title"][:80], "born": r["born"], "parts": [(r["born"], r["parts"])] if r["parts"] else []})
-                low = r["path"].lower()
-                by_name[low.rsplit("/", 1)[-1].rsplit(".", 1)[0]] = by_name[low] = by_name[low.rsplit(".", 1)[0]] = key
-            for r in notes.execute("SELECT path,target FROM links WHERE brain=?", (b["id"],)):
-                to = r["target"].lower().strip("/")
-                target = by_name.get(to)
-                # Obsidian can write just the file name, wherever the note is.
-                if target is None and to.endswith(".md"):
-                    target = by_name.get(to.rsplit("/", 1)[-1].removesuffix(".md"))
-                if target and target != f"notes:b{b['id']}:{r['path']}":
-                    pairs.append((f"notes:b{b['id']}:{r['path']}", target))
+        for m in minds:
+            body, files, rows = f"m{m['id']}", [], []
+            bodies.append({"id": body, "name": m["name"], "color": m["color"], "shape": m["shape"]})
+            for b in (b for b in folders if b["mind"] == m["id"]):
+                by_name: dict[str, str] = {}
+                for r in notes.execute("SELECT f.path,f.title,f.born,(SELECT COUNT(*) FROM parts p WHERE p.brain=f.brain AND p.path=f.path) AS parts FROM files f WHERE f.brain=? ORDER BY f.path DESC", (b["id"],)):
+                    key = f"notes:b{b['id']}:{r['path']}"
+                    files.append((b["id"], b["name"], r["path"]))
+                    rows.append({"id": key, "title": (r["title"].rsplit("/", 1)[-1] if b["kind"] == "repo" else r["title"])[:80], "born": r["born"], "parts": [(r["born"], r["parts"])] if r["parts"] else []})
+                    low = r["path"].lower()
+                    by_name[low.rsplit("/", 1)[-1].rsplit(".", 1)[0]] = by_name[low.rsplit(".", 1)[0]] = key
+                    by_name[low] = key
+                for r in notes.execute("SELECT DISTINCT path,target FROM links WHERE brain=?", (b["id"],)):
+                    to = r["target"].lower().strip("/")
+                    target = by_name.get(to)
+                    # Obsidian can write just the file name, wherever the note is.
+                    if target is None and to.endswith(".md"):
+                        target = by_name.get(to.rsplit("/", 1)[-1].removesuffix(".md"))
+                    if target and target != f"notes:b{b['id']}:{r['path']}":
+                        pairs.append((f"notes:b{b['id']}:{r['path']}", target))
+            for key, name, own in divide(files, most):
+                groups.append({"id": f"{body}:{key}", "name": name, "body": body})
+                for at in own:
+                    rows[at]["group"] = f"{body}:{key}"
+            nodes += rows
     finally:
         notes.close()
-    return nodes, pairs
+    return bodies, groups, nodes, pairs
 
 
 # routes -------------------------------------------------------------------------------------------------
@@ -515,7 +631,7 @@ def public(con: sqlite3.Connection, here: bool) -> list[dict]:
     out = []
     for b in all_brains(con):
         gone = not Path(b["path"]).is_dir()
-        out.append({"id": b["id"], "name": b["name"], "kind": b["kind"], "offline": bool(b["offline"]), "auto": bool(b["auto"]), "files": counts.get(b["id"], 0),
+        out.append({"id": b["id"], "name": b["name"], "kind": b["kind"], "offline": bool(b["offline"]), "auto": bool(b["auto"]), "mind": b["mind"], "files": counts.get(b["id"], 0),
                     "reading": BUSY.get(b["id"]), "problem": "This folder is not there right now." if gone else None, "path": b["path"] if here else None})
     return out
 
@@ -534,17 +650,27 @@ def answer(request: Request) -> dict:
     with orbit.db() as con:
         found = public(con, here)
         have = {os.path.normcase(b["path"]) for b in all_brains(con)}
-        return {"brains": found, "usual": usual(con), "online": online(), "vaults": [v for v in vaults() if os.path.normcase(os.path.realpath(v["path"])) not in have] if here else []}
+        minds = []
+        for m in all_minds(con):
+            own = [b for b in found if b["mind"] == m["id"]]
+            minds.append({"id": m["id"], "name": m["name"], "color": m["color"], "shape": m["shape"], "auto": any(b["auto"] for b in own) if own else bool(m["auto"]),
+                          "offline": any(b["offline"] for b in own) if own else bool(m["offline"])})
+        return {"brains": found, "minds": minds, "usual": usual(con), "online": online(), "vaults": [v for v in vaults() if os.path.normcase(os.path.realpath(v["path"])) not in have] if here else []}
 
 
 @router.get("/api/brains")
 async def brains_get(request: Request):
+    # What was written in the meantime is read while the list is already on the screen.
+    with orbit.db() as con:
+        await refresh(all_brains(con), 0)
     return await asyncio.to_thread(answer, request)
 
 
 class NewBrain(BaseModel):
     path: str = Field(min_length=1, max_length=1000)
     name: str = Field(default="", max_length=60)
+    # The brain it goes into. Without one it gets a brain of its own.
+    mind: Optional[int] = None
 
 
 @router.post("/api/brains")
@@ -560,11 +686,43 @@ async def brains_add(body: NewBrain, request: Request):
         if any(os.path.normcase(b["path"]) == os.path.normcase(str(path)) for b in have):
             raise HTTPException(status_code=409, detail="This folder is already connected.")
         name = free_name(body.name.strip() or path.name, {b["name"].lower() for b in have})
-        # A repo is for the chats about it, notes are for every chat.
-        number = con.execute("INSERT INTO brains(name,kind,path,auto,created_at) VALUES(?,?,?,?,?)", (name, kind, str(path), int(kind != "repo"), orbit.now_iso())).lastrowid
+        if body.mind is None:
+            # A repo is for the chats about it, notes are for every chat.
+            home = mind_of(con, add_mind(con, name, auto=int(kind != "repo")))
+        else:
+            home = mind_of(con, body.mind)
+        number = con.execute("INSERT INTO brains(name,kind,path,auto,offline,mind,created_at) VALUES(?,?,?,?,?,?,?)",
+                             (name, kind, str(path), home["auto"], home["offline"], home["id"], orbit.now_iso())).lastrowid
+        join_chats(con, home["id"], number)
         added = dict(con.execute("SELECT * FROM brains WHERE id=?", (number,)).fetchone())
     await refresh([added])
     return await asyncio.to_thread(answer, request)
+
+
+def mind_of(con: sqlite3.Connection, number: int) -> dict:
+    row = con.execute("SELECT * FROM minds WHERE id=?", (number,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="This brain is not there any more.")
+    own = con.execute("SELECT MAX(auto),MAX(offline) FROM brains WHERE mind=?", (number,)).fetchone()
+    return {**dict(row), **({"auto": own[0], "offline": own[1]} if own[0] is not None else {})}
+
+
+def add_mind(con: sqlite3.Connection, name: str, auto: int = 1, color: str = "") -> int:
+    have = all_minds(con)
+    if len(have) >= MAX_MINDS:
+        raise HTTPException(status_code=400, detail=f"ORBIT can hold {MAX_MINDS} brains. Put this folder into one of them.")
+    return new_mind(con, free_name(name, {"orbit", *(m["name"].lower() for m in have)}), auto, 1, color)
+
+
+def join_chats(con: sqlite3.Connection, mind: int, number: int) -> None:
+    """A chat that sees the whole brain also sees what is added to it."""
+    others = {r[0] for r in con.execute("SELECT id FROM brains WHERE mind=? AND id!=?", (mind, number))}
+    if not others:
+        return
+    for row in con.execute("SELECT id,sees FROM conversations WHERE sees IS NOT NULL").fetchall():
+        saved = json.loads(row["sees"])
+        if others <= set(saved["brains"]):
+            keep(con, row["id"], {**saved, "brains": [*saved["brains"], number]})
 
 
 def free_name(name: str, taken: set[str]) -> str:
@@ -575,6 +733,7 @@ class BrainChange(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     offline: Optional[bool] = None
     auto: Optional[bool] = None
+    mind: Optional[int] = None
 
 
 @router.put("/api/brains/{number}")
@@ -582,6 +741,11 @@ async def brains_change(number: int, body: BrainChange, request: Request):
     orbit.pc_only(request)
     new = body.model_dump(exclude_none=True)
     with orbit.db() as con:
+        if "mind" in new:
+            home = mind_of(con, new["mind"])
+            # Private notes stay private in the other brain, and a private brain makes what comes into it private.
+            row = con.execute("SELECT offline FROM brains WHERE id=?", (number,)).fetchone()
+            new.setdefault("offline", bool(home["offline"] or row and row[0]))
         if "name" in new:
             new["name"] = free_name(new["name"].strip() or "Brain", {b["name"].lower() for b in all_brains(con) if b["id"] != number})
         for key, value in new.items():
@@ -613,22 +777,133 @@ async def brains_remove(number: int, request: Request):
     return await asyncio.to_thread(answer, request)
 
 
+class NewMind(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    color: str = ""
+
+
+def shown(name: str) -> str:
+    if not name.strip():
+        raise HTTPException(status_code=400, detail="A brain needs a name.")
+    return name.strip()
+
+
+@router.post("/api/minds")
+async def minds_add(body: NewMind, request: Request):
+    orbit.pc_only(request)
+    with orbit.db() as con:
+        add_mind(con, shown(body.name), color=body.color if body.color in COLORS else "")
+    return await asyncio.to_thread(answer, request)
+
+
+class MindChange(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    color: Optional[str] = None
+    shape: Optional[str] = None
+    offline: Optional[bool] = None
+    auto: Optional[bool] = None
+
+
+@router.put("/api/minds/{number}")
+async def minds_change(number: int, body: MindChange, request: Request):
+    new = body.model_dump(exclude_none=True)
+    # How it looks may also be changed on the phone.
+    if new.keys() - {"color", "shape"}:
+        orbit.pc_only(request)
+    if new.get("color", COLORS[0]) not in COLORS or new.get("shape", SHAPES[0]) not in SHAPES:
+        raise HTTPException(status_code=400, detail="There is no such look.")
+    with orbit.db() as con:
+        mind_of(con, number)
+        if "name" in new:
+            new["name"] = free_name(shown(new["name"]), {"orbit", *(m["name"].lower() for m in all_minds(con) if m["id"] != number)})
+        for key, value in new.items():
+            con.execute(f"UPDATE minds SET {key}=? WHERE id=?", (value, number))
+            if key in ("auto", "offline"):
+                con.execute(f"UPDATE brains SET {key}=? WHERE mind=?", (value, number))
+    return await asyncio.to_thread(answer, request)
+
+
+@router.delete("/api/minds/{number}")
+async def minds_remove(number: int, request: Request):
+    """Forgets a brain and its folders. The files in them stay as they are."""
+    orbit.pc_only(request)
+    with orbit.db() as con:
+        folders = [r[0] for r in con.execute("SELECT id FROM brains WHERE mind=?", (number,))]
+        con.execute("DELETE FROM brains WHERE mind=?", (number,))
+        con.execute("DELETE FROM minds WHERE id=?", (number,))
+    for folder in folders:
+        await asyncio.to_thread(drop, folder)
+    return await asyncio.to_thread(answer, request)
+
+
+# Folders to choose from, so nobody has to type a path.
+LOOK_S, MOST_FOUND = 1.5, 40
+
+
+def inside_of(folder: Path) -> list[Path]:
+    try:
+        return sorted((f for f in folder.iterdir() if f.is_dir() and not f.name.startswith((".", "$")) and f.name.lower() not in desk.SKIP | desk.CLOSED), key=lambda f: f.name.lower())
+    except OSError:
+        return []
+
+
+def projects() -> list[dict]:
+    """Repos and vaults in the usual places, the one worked on last first."""
+    home, end = Path.home(), time.monotonic() + LOOK_S
+    line, found = [(home / n, 0) for n in ("Desktop", "Documents", "OneDrive/Desktop", "OneDrive/Documents", "source/repos")] + [(home, 0)], {}
+    while line and time.monotonic() < end and len(found) < MOST_FOUND:
+        folder, deep = line.pop(0)
+        for inner in inside_of(folder):
+            if (kind := kind_of(inner)) != "folder":
+                found.setdefault(os.path.normcase(inner), {"name": inner.name, "path": str(inner), "kind": kind, "at": (inner / (".git" if kind == "repo" else ".obsidian")).stat().st_mtime})
+            elif deep < 2:
+                line.append((inner, deep + 1))
+    return [{k: f[k] for k in ("name", "path", "kind")} for f in sorted(found.values(), key=lambda f: -f["at"])]
+
+
+@router.get("/api/folders")
+async def folders_get(request: Request, path: str = ""):
+    """What is in a folder of this PC, only the names of the folders in it."""
+    orbit.pc_only(request)
+
+    def look() -> dict:
+        with orbit.db() as con:
+            have = {os.path.normcase(b["path"]) for b in all_brains(con)}
+        if not path:
+            home = Path.home()
+            starts = [p for p in (home / "Desktop", home / "Documents", home / "OneDrive", home) if p.is_dir()]
+            drives = [Path(f"{d}:\\") for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if os.name == "nt" and os.path.isdir(f"{d}:\\")]
+            return {"path": "", "up": None, "folders": [{"name": p.name or str(p), "path": str(p), "kind": "folder"} for p in starts + drives],
+                    "found": [f for f in projects() if os.path.normcase(f["path"]) not in have]}
+        folder = Path(path)
+        if not folder.is_absolute() or desk.on_network(path) or not folder.is_dir():
+            raise HTTPException(status_code=404, detail="This folder does not exist.")
+        up = str(folder.parent) if folder.parent != folder else ""
+        return {"path": str(folder), "up": up, "folders": [{"name": f.name, "path": str(f), "kind": kind_of(f)} for f in inside_of(folder)[:500]], "found": []}
+
+    return await asyncio.to_thread(look)
+
+
 class Usual(BaseModel):
-    own: bool
+    own: Optional[bool] = None
+    shape: Optional[str] = None
 
 
 @router.post("/api/brains/usual")
 async def brains_usual(body: Usual, request: Request):
-    orbit.settings["own_auto"] = body.own
+    if body.own is not None:
+        orbit.settings["own_auto"] = body.own
+    if body.shape in SHAPES:
+        orbit.settings["own_shape"] = body.shape
     orbit.save_settings()
     return await asyncio.to_thread(answer, request)
 
 
 @router.get("/api/brains/search")
-async def brains_search(q: str = Query(min_length=1, max_length=300)):
-    """For the user, so it looks into every brain."""
+async def brains_search(q: str = Query(min_length=1, max_length=300), mind: Optional[int] = None):
+    """For the user, so it looks into every brain, or into the one that is open."""
     with orbit.db() as con:
-        found = all_brains(con)
+        found = [b for b in all_brains(con) if mind in (None, b["mind"])]
     names, vector = {b["id"]: b["name"] for b in found}, await orbit.embed_one(q)
     await refresh(found, 0.5)
     hits = await asyncio.to_thread(search, q, list(names), vector, 12, 0.3)

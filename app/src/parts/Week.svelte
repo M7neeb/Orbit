@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { lookOf } from '../lib/brain/scene';
+  import { lookOf } from '../lib/brain/looks';
   import { at, long, say } from '../lib/dates';
   import { hours, minutes, side } from '../lib/day';
   import type { Appointment, Task } from '../lib/plan.svelte';
