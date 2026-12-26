@@ -3,7 +3,7 @@
   import { lookOf } from '../lib/brain/scene';
   import type { ShapeName } from '../lib/brain/shapes';
   import { chat } from '../lib/chat.svelte';
-  import { view } from '../lib/view.svelte';
+  import { view, type Screen } from '../lib/view.svelte';
   import Composer from '../parts/Composer.svelte';
   import Icon from '../parts/Icon.svelte';
   import Turn from '../parts/Turn.svelte';
@@ -16,6 +16,14 @@
 
   const report = $derived(brain.report);
   const node = $derived(brain.node);
+  // Where the thing behind a dot is shown.
+  const place = $derived.by((): [Screen, string, string] | null => {
+    const [group, key] = node?.id.split(/:(.*)/) ?? [];
+    if (group === 'notes') return ['notes', key, 'Open note'];
+    if (group === 'projects') return ['tasks', 'p' + key, 'Show its tasks'];
+    if (group === 'plans') return key[0] === 't' ? ['tasks', key.slice(1), 'Open task'] : ['calendar', key, 'Open appointment'];
+    return null;
+  });
   const question = $derived(chat.messages.findLast((m) => m.role === 'user') ?? null);
   const reply = $derived(chat.live ? null : chat.messages.at(-1)?.role === 'assistant' ? chat.messages.at(-1)! : null);
   const empty = $derived(brain.data !== null && brain.data.totals.notes === 0);
@@ -43,7 +51,8 @@
     <button class="close" aria-label="Close" onclick={close}><Icon name="close" /></button>
     <h2>{node.title}</h2>
     <p class="quiet"><i style:background={lookOf(node.group).css}></i>{brain.data?.groups.find((g) => g.id === node.group)?.name}, since {day(node.born, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-    {#if node.group === 'chats'}<button class="b" onclick={() => openChat(node.id.slice(6))}>Open chat</button>{/if}
+    {#if node.group === 'chats'}<button class="b" onclick={() => openChat(node.id.slice(6))}>Open chat</button>
+    {:else if place}<button class="b" onclick={() => { const [screen, item] = place; close(); view.go(screen, item); }}>{place[2]}</button>{/if}
   </section>
 {:else if answer && question}
   <section class="panel" aria-label="Answer">

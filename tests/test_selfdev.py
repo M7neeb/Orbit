@@ -48,7 +48,7 @@ def test_kept_change_is_tested_committed_and_reported(orbit, selfdev):
     assert orbit.api("/api/dev/start", {"steps": 1})[0] == 200
     state = wait(lambda: (s := run_state(orbit))["run"]["status"].startswith("paused") and s, 240, "the cycle")
     cycle = state["cycles"][0]
-    assert cycle["status"] == "accepted", cycle
+    assert cycle["status"] == "accepted", f"{cycle['test_report']}\n{cycle['error']}"
     assert "Tests: bestanden" in cycle["test_report"] and "Startprobe: bestanden" in cycle["test_report"], cycle["test_report"]
     assert (orbit.root / NOTE).read_text(encoding="utf-8") == "# Notiz\n"
     assert (orbit.root / "Werkstatt" / "payload" / NOTE).exists()

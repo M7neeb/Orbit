@@ -161,6 +161,19 @@ def test_panel_delete_asks_and_cancel_keeps_it(orbit, tmp_path, dav):
         assert titled(api, "Elternabend") and fake_events(orbit)
 
 
+def test_a_screen_that_asked_itself_deletes_at_once(orbit, tmp_path, dav):
+    orbit.fake({"caldav": {"events": {"home": {"a.ics": ics("a", stamp(tomorrow(), 14), "Zahnarzt")}, "shared": {"f.ics": ics("f", stamp(tomorrow(), 18), "Essen")}}}})
+    with server(orbit, tmp_path) as api:
+        connect(api, dav)
+        sync(api)
+        shared, mine = titled(api, "Essen")[0], titled(api, "Zahnarzt")[0]
+        assert api(f"/api/plan/events/{shared['id']}?sure=true", method="DELETE")[0] == 409, "someone else's calendar stays as it is"
+        assert api(f"/api/plan/events/{mine['id']}?sure=true", method="DELETE")[0] == 200
+        assert titled(api, "Zahnarzt") == []
+        sync(api)
+        assert titled(api, "Zahnarzt") == [] and len(titled(api, "Essen")) == 1, "gone from iCloud as well"
+
+
 def test_read_only_and_series_are_not_changed(orbit, tmp_path, dav):
     orbit.fake({"caldav": {"events": {"shared": {"f.ics": ics("f", stamp(tomorrow(), 18), "Familienessen")},
                                       "home": {"t.ics": ics("t", stamp(tomorrow(), 16), "Training", "RRULE:FREQ=WEEKLY;COUNT=10")}}}})

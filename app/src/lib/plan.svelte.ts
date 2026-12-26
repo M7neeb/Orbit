@@ -1,0 +1,67 @@
+import { api } from './api';
+import { add, iso } from './dates';
+
+export type Project = { id: number; name: string; description: string; due_date: string | null; archived_at: string | null; open_tasks: number; notes: number };
+export type Task = { id: number; title: string; project_id: number | null; due_date: string | null; due_time: string | null; done_at: string | null };
+export type Appointment = {
+  id: number; title: string; date: string; time: string | null; end_time: string | null; place: string; remind_before: number | null;
+  calendar: string | null; calendar_name: string | null; color: string | null; editable: boolean; recurring: number; status: string | null; info: string | null;
+};
+export type Note = { id: number; title: string; body: string; project_id: number | null; updated_at: string };
+type Data = { projects: Project[]; tasks: Task[]; events: Appointment[]; notes: Note[]; today: string };
+
+class Plan {
+  data = $state.raw<Data | null>(null);
+  problem = $state('');
+  /** Goes up when something here was changed, so the brain can follow. */
+  changed = $state(0);
+  private since = '';
+  private asked = 0;
+
+  get today(): string { return this.data?.today ?? iso(new Date()); }
+  get projects(): Project[] { return this.data?.projects ?? []; }
+  project(id: number | null): Project | undefined { return this.projects.find((p) => p.id === id); }
+
+  /** Without a day ORBIT sends the last 30 days and everything ahead. */
+  async load(since = this.since): Promise<void> {
+    this.since = since;
+    const mine = ++this.asked;
+    try {
+      const data = await api<Data>('/api/plan' + (this.since ? `?since=${this.since}` : ''));
+      if (mine !== this.asked) return;
+      this.data = data;
+      this.problem = '';
+    } catch (error) {
+      if (mine === this.asked) this.problem = says(error);
+    }
+  }
+
+  /** Makes sure the days from `day` on are there. */
+  reach(day: string): void {
+    if (day < (this.since || add(this.today, -30))) void this.load(day);
+  }
+
+  /** Puts a saved note in place at once, so an older list cannot bring the text before it back. */
+  put(note: Note): void {
+    this.asked++;
+    if (this.data) this.data = { ...this.data, notes: [note, ...this.data.notes.filter((n) => n.id !== note.id)] };
+  }
+
+  /** Changes one thing and reads everything again. Returns null when ORBIT refused; the reason is then in `problem`. */
+  async change<T = unknown>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T | null> {
+    let done: T;
+    try {
+      done = await api<T>('/api/plan/' + path, body, method);
+    } catch (error) {
+      // An older answer must not wipe the reason.
+      this.asked++;
+      this.problem = says(error);
+      return null;
+    }
+    await this.load();
+    this.changed++;
+    return done;
+  }
+}
+const says = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const plan = new Plan();

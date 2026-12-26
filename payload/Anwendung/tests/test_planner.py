@@ -63,6 +63,50 @@ def cmd(text):
     return planner.parse_command(text, NOW)
 
 
+class English(unittest.TestCase):
+    def test_days(self):
+        for text, day in {"Dentist tomorrow": "2026-12-04", "Dentist today": "2026-12-03", "Dentist the day after tomorrow": "2026-12-05",
+                          "Dentist on Monday": "2026-12-07", "Dentist next Tuesday": "2026-12-08", "Dentist by Friday": "2026-12-04",
+                          "Dentist on fri": "2026-12-04", "Dentist Thursday": "2026-12-10", "Dentist in 3 days": "2026-12-06",
+                          "Dentist in two weeks": "2026-12-17", "Dentist in a week": "2026-12-10", "Dentist next week": "2026-12-07",
+                          "Dentist this weekend": "2026-12-05", "Dentist by the end of the week": "2026-12-04",
+                          "Dentist on 5 January": "2027-01-05", "Dentist Jan 5th": "2027-01-05", "Dentist on the 5th of January 2028": "2028-01-05",
+                          "Dentist Dec 24": "2026-12-24", "Dentist 2027-02-03": "2027-02-03", "Dentist on 5/1": "2027-01-05",
+                          "Dentist 24/12/2026": "2026-12-24", "Dentist until May 2": "2027-05-02", "Dentist sept 9": "2027-09-09"}.items():
+            with self.subTest(text):
+                self.assertEqual(when(text), (day, None, "Dentist"))
+
+    def test_times(self):
+        for text, found in {"Call mum at 5pm": ("2026-12-03", "17:00"), "Call mum tomorrow at 9": ("2026-12-04", "09:00"),
+                            "Call mum 3:30 pm": ("2026-12-03", "15:30"), "Call mum 16:45": ("2026-12-03", "16:45"), "Call mum at 14:00": ("2026-12-04", "14:00"),
+                            "Call mum tomorrow at noon": ("2026-12-04", "12:00"), "Call mum tomorrow at 12am": ("2026-12-04", "00:00"),
+                            "Call mum tomorrow evening": ("2026-12-04", "19:00"), "Call mum on Monday morning": ("2026-12-07", "08:00"),
+                            "Call mum tonight": ("2026-12-03", "19:00"), "Call mum tonight at 8": ("2026-12-03", "20:00"),
+                            "Call mum tomorrow at 7 in the evening": ("2026-12-04", "19:00"), "Call mum in 20 minutes": ("2026-12-03", "15:20"),
+                            "Call mum in an hour": ("2026-12-03", "16:00"), "Call mum on Friday at 10 o'clock": ("2026-12-04", "10:00"),
+                            "Call mum May 5pm": ("2026-12-03", "17:00"), "Call mum tomorrow 5 am": ("2026-12-04", "05:00"), "Call mum 5 am tomorrow": ("2026-12-04", "05:00"),
+                            "Call mum tomorrow at 8 at night": ("2026-12-04", "20:00"), "Call mum tomorrow at 2 at night": ("2026-12-04", "02:00")}.items():
+            with self.subTest(text):
+                self.assertEqual(when(text), (*found, "Call mum May" if " May " in text else "Call mum"))
+        self.assertEqual(when("Meet Ali at 3 with Sara tomorrow"), ("2026-12-04", "03:00", "Meet Ali with Sara"))
+
+    def test_words_that_only_look_like_dates(self):
+        for text in ("Buy an evening dress", "Log in", "Turn the heating on", "Read 1/2 of the book", "Watch the sun", "Look at 20% off", "March for peace",
+                     "Update to 3.5", "Ask May about it", "Clean the kitchen at home", "Look at 3 options", "Look at 2", "Buy shares at 15 euros",
+                     "Kapitel 2 am Laptop lesen", "Video bei 01:30 schneiden", "Review chapter 3 of May report", "Teil 1 am PC bearbeiten", "Bus 5 am Bahnhof nehmen"):
+            with self.subTest(text):
+                self.assertEqual(when(text), (None, None, text))
+        self.assertEqual(when("Log in tomorrow")[2], "Log in")
+
+    def test_projects(self):
+        self.assertEqual(planner.take_project("Fix search for project ReelVault tomorrow at 5pm")[0], "ReelVault")
+        self.assertEqual(planner.take_project("Fix search in the project Black Souls")[0], "Black Souls")
+
+    def test_german_evening_hours(self):
+        self.assertEqual(when("morgen um 8 abends Kino"), ("2026-12-04", "20:00", "Kino"))
+        self.assertEqual(when("um 12 am Montag Essen"), ("2026-12-07", "12:00", "Essen"))
+
+
 class Commands(unittest.TestCase):
     def test_tasks(self):
         self.assertEqual(cmd("Neue Aufgabe: Referat fertig machen bis Freitag"),

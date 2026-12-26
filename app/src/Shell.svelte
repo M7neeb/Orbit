@@ -1,25 +1,32 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { brain } from './lib/brain/brain.svelte';
   import { lookOf, type Frame } from './lib/brain/scene';
   import { chat } from './lib/chat.svelte';
-  import { view, type Screen } from './lib/view.svelte';
+  import { plan } from './lib/plan.svelte';
+  import { showsChat, view, type Screen } from './lib/view.svelte';
   import Field from './parts/Field.svelte';
   import Icon, { type IconName } from './parts/Icon.svelte';
   import Brain from './screens/Brain.svelte';
+  import Calendar from './screens/Calendar.svelte';
   import Chat from './screens/Chat.svelte';
+  import Notes from './screens/Notes.svelte';
+  import Tasks from './screens/Tasks.svelte';
 
-  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat']];
+  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes']];
+  // Half a minute is soon enough for what the phone or Telegram adds.
+  const LOOK_AGAIN = 30_000;
   let width = $state(innerWidth), height = $state(innerHeight), keys = $state(0);
   let answer = $state(false);
   const small = $derived(width <= 760);
   const covered = $derived(answer || brain.picked !== null);
 
   const frame = $derived.by<Frame>(() => {
-    if (small) return { x: 0, y: 0.52, far: 6.6, left: 8, right: width - 8, top: 62, bottom: view.screen === 'chat' ? 0 : height * 0.45 };
-    if (view.screen === 'chat') {
-      const right = width - Math.max(420, Math.min(780, width * 0.54)), room = right - 232;
-      return { x: (232 + right) / width - 1, y: 0.04, far: Math.max(3.75, (3.75 * 1.15 * height * 0.56) / Math.max(120, room)), left: 240, right, top: 60, bottom: height - 40 };
+    if (small) return { x: 0, y: 0.52, far: 6.6, left: 8, right: width - 8, top: 62, bottom: view.screen === 'brain' ? height * 0.45 : 0 };
+    if (view.screen !== 'brain') {
+      const panel = view.screen === 'chat' ? Math.max(420, Math.min(780, width * 0.54)) : Math.max(520, Math.min(1240, width * 0.68));
+      const right = width - panel, room = right - 232;
+      return { x: (232 + right) / width - 1, y: 0.04, far: Math.max(3.75, (3.75 * 1.15 * height * 0.56) / Math.max(120, room)), left: 240, right, top: 60, bottom: height - 40, quiet: view.screen !== 'chat' };
     }
     const panel = covered ? (width <= 1180 ? 360 : 456) : 0;
     return { x: panel ? (232 + width - panel) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - panel - 20, top: 64, bottom: height - 160 };
@@ -28,9 +35,16 @@
   // The address remembers which chat is open.
   $effect(() => {
     const id = chat.messages.length ? chat.id : null;
-    if (!chat.loading) view.go(view.screen, id, true);
+    if (!chat.loading && showsChat(view.screen)) view.go(view.screen, id, true);
   });
-  $effect(() => { chat.changed; void brain.load(); });
+  $effect(() => { chat.changed; plan.changed; void brain.load(); });
+  $effect(() => {
+    chat.changed;
+    if (showsChat(view.screen)) return;
+    void untrack(() => plan.load());
+    const again = setInterval(() => { if (!document.hidden) void plan.load(); }, LOOK_AGAIN);
+    return () => clearInterval(again);
+  });
 
   onMount(() => {
     void chat.refresh();
@@ -44,6 +58,7 @@
       if (document.hidden) return;
       void chat.refresh();
       void brain.load();
+      if (!showsChat(view.screen)) void plan.load();
     };
     document.addEventListener('visibilitychange', shown);
     // The iPhone lays its keyboard over the page instead of making the page smaller.
@@ -63,11 +78,15 @@
       brain.picked = null;
       brain.scene?.pick(null);
     }
-    view.go(screen, chat.messages.length ? chat.id : null);
+    if (screen === view.screen && !showsChat(screen)) return;
+    view.go(screen, showsChat(screen) && chat.messages.length ? chat.id : null);
   }
 </script>
 
-<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} onkeydown={(e) => {
+  const to = e.altKey && !e.ctrlKey && !e.metaKey ? menu[+e.key - 1] : undefined;
+  if (to) { e.preventDefault(); go(to[0]); }
+}} />
 
 <Field {frame} />
 <div class={["shell", { typing: keys > 100 }]} style:--keys="{keys}px">
@@ -77,7 +96,7 @@
       {#each menu as [id, name, icon] (id)}<button aria-current={view.screen === id ? 'page' : undefined} onclick={() => go(id)}><Icon name={icon} /><span>{name}</span></button>{/each}
     </nav>
     {#if brain.data && brain.data.totals.notes}
-      <div class={["held", { chatting: view.screen === 'chat', covered }]}>
+      <div class={["held", { working: view.screen !== 'brain', covered }]}>
         <p>What ORBIT holds</p>
         {#each brain.data.groups as g, i (g.id)}
           {#if g.count}
@@ -89,7 +108,7 @@
       </div>
     {/if}
   </aside>
-  {#if view.screen === 'brain'}<Brain bind:answer />{:else}<Chat />{/if}
+  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else}<Notes />{/if}
 </div>
 
 <style>
@@ -112,13 +131,13 @@
   @media (max-width: 760px) {
     aside { width: auto; right: 0; bottom: auto; padding: calc(16px + var(--safe-top)) 16px 0; }
     .logo { margin: 0; }
-    .shell:has(:global(.chat)) .logo { display: none; }
+    .shell:has(:global(.chat)) .logo, .shell:has(:global(.work)) .logo { display: none; }
     nav { position: fixed; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around; margin: 0; background: #000; border-top: 1px solid var(--line); height: calc(var(--bar) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); align-items: center; }
-    nav button { flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 72px; font-size: 12px; padding: 4px 10px; }
+    nav button { flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 64px; font-size: 12px; padding: 4px 6px; }
     nav [aria-current] span { text-decoration: none; }
-    .typing nav, .chatting, .held.covered { display: none; }
+    .typing nav { display: none; }
     .held { position: fixed; left: 0; right: 0; top: 46vh; margin: 0; display: flex; overflow-x: auto; gap: 20px; padding: 0 16px; scrollbar-width: none; }
-    .held.chatting, .held.covered { display: none; }
+    .held.working, .held.covered { display: none; }
     .held p, .held em { display: none; }
     .held button { width: auto; display: flex; gap: 8px; flex: none; height: 44px; }
   }

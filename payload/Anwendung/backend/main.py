@@ -1503,15 +1503,16 @@ def add_event(con, title: str, day: str, *, time_=None, place="", remind_before=
     return cur.lastrowid
 
 
-def add_note(con, body: str, *, title: str = "", project_id=None) -> int:
+def add_note(con, body: str, *, title: str = "", project_id=None, key: Optional[str] = None) -> int:
     stamp = now_iso()
-    title = title or body.strip().split("\n", 1)[0][:60]
-    cur = con.execute("INSERT INTO plan_notes(title,body,project_id,created_at,updated_at) VALUES(?,?,?,?,?)", (title, body, project_id, stamp, stamp))
+    if not key:  # with a key it is still being written, and its first line may be half a word
+        title = title or body.strip().split("\n", 1)[0][:60]
+    cur = con.execute("INSERT INTO plan_notes(title,body,project_id,created_at,updated_at,key) VALUES(?,?,?,?,?,?)", (title, body, project_id, stamp, stamp, key))
     return cur.lastrowid
 
 
-def plan_snapshot(con) -> dict:
-    since = (local_now() - timedelta(days=30)).date().isoformat()
+def plan_snapshot(con, since: Optional[str] = None) -> dict:
+    since = min(since or "9", (local_now() - timedelta(days=30)).date().isoformat())
     projects = [dict(r) for r in con.execute(
         "SELECT p.*, (SELECT COUNT(*) FROM plan_tasks t WHERE t.project_id=p.id AND t.done_at IS NULL) AS open_tasks, "
         "(SELECT COUNT(*) FROM plan_notes n WHERE n.project_id=p.id) AS notes FROM plan_projects p ORDER BY p.archived_at IS NOT NULL, p.name COLLATE NOCASE")]
@@ -1524,9 +1525,10 @@ def plan_snapshot(con) -> dict:
 
 
 @app.get("/api/plan")
-async def plan_all():
+async def plan_all(since: Optional[str] = None):
+    since = check_date(since)
     with db() as con:
-        return plan_snapshot(con)
+        return plan_snapshot(con, since)
 
 
 class TaskBody(BaseModel):
@@ -1639,7 +1641,7 @@ async def plan_event_edit(event_id: int, body: EventBody):
 
 
 @app.delete("/api/plan/events/{event_id}")
-async def plan_event_delete(event_id: int, request: Request):
+async def plan_event_delete(event_id: int, request: Request, sure: bool = False):
     with db() as con:
         row = con.execute("SELECT * FROM plan_events WHERE id=?", (event_id,)).fetchone()
         if row is None:
@@ -1650,6 +1652,12 @@ async def plan_event_delete(event_id: int, request: Request):
     refusal = outside_refusal(row)
     if refusal:
         raise HTTPException(status_code=409, detail=refusal)
+    if sure:  # the screen has asked, and said that the other devices lose it too
+        done = await delete_outside_event({"event_id": event_id}, True)
+        with db() as con:
+            if con.execute("SELECT 1 FROM plan_events WHERE id=?", (event_id,)).fetchone():
+                raise HTTPException(status_code=502, detail=done["response"])
+        return {"ok": True}
     # Deleting from iCloud also deletes it on the iPhone: ask first.
     asked = delete_ask(row, origin_of(request), "main")
     raise HTTPException(status_code=409, detail={"message": asked["response"], "ask": asked["ask"]})
@@ -1659,12 +1667,17 @@ class NoteBody(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
     body: Optional[str] = Field(default=None, max_length=100_000)
     project_id: Optional[int] = None
+    key: Optional[str] = Field(default=None, min_length=8, max_length=40)
+    seen: Optional[str] = Field(default=None, max_length=40)  # updated_at of the version that was changed
 
 
 @app.post("/api/plan/notes")
 async def plan_note_add(body: NoteBody):
     with db() as con:
-        note_id = add_note(con, body.body or "", title=(body.title or "").strip(), project_id=check_project(con, body.project_id))
+        known = con.execute("SELECT * FROM plan_notes WHERE key=?", (body.key,)).fetchone() if body.key else None
+        if known:
+            return dict(known)
+        note_id = add_note(con, body.body or "", title=(body.title or "").strip(), project_id=check_project(con, body.project_id), key=body.key)
         return dict(con.execute("SELECT * FROM plan_notes WHERE id=?", (note_id,)).fetchone())
 
 
@@ -1682,6 +1695,10 @@ async def plan_note_edit(note_id: int, body: NoteBody):
             new["body"] = body.body or ""
         if "project_id" in fields:
             new["project_id"] = check_project(con, body.project_id)
+        if all(new[k] == row[k] for k in ("title", "body", "project_id")):
+            return dict(row)
+        if body.seen and body.seen != row["updated_at"]:
+            raise HTTPException(status_code=409, detail="Diese Notiz wurde inzwischen woanders geändert.")
         con.execute("UPDATE plan_notes SET title=?,body=?,project_id=?,updated_at=? WHERE id=?", (new["title"], new["body"], new["project_id"], now_iso(), note_id))
         return dict(con.execute("SELECT * FROM plan_notes WHERE id=?", (note_id,)).fetchone())
 

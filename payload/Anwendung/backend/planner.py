@@ -1,4 +1,4 @@
-"""ORBIT's own planner: tasks, projects, notes and appointments, and reading them out of German sentences.
+"""ORBIT's own planner: tasks, projects, notes and appointments, and reading them out of German and English sentences.
 
 Everything here is plain functions; main.py owns the database connection and the API. Dates and times
 are the PC's local time, stored as "YYYY-MM-DD" and "HH:MM".
@@ -23,6 +23,17 @@ DAY_PARTS = {"früh": "08:00", "morgens": "08:00", "vormittags": "10:00", "mitta
              "nachmittags": "15:00", "abends": "19:00", "am abend": "19:00", "nachts": "22:00"}
 NUMBER_WORDS = {"einem": 1, "einer": 1, "einen": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5,
                 "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10}
+
+# English. The short forms only count after a word like "on", because "sat" and "sun" are words of their own.
+_EN_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_EN_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+_EN_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_EN_PARTS = {"morning": "08:00", "afternoon": "15:00", "evening": "19:00", "night": "22:00"}
+_EN_WD = "|".join(_EN_DAYS)
+_EN_WD_SHORT = r"mon|tues?|wed|thu(?:rs?)?|fri|sat|sun"
+_EN_MO = "|".join(f"{m[:3]}(?:{m[3:]})?" if len(m) > 3 else m for m in _EN_MONTHS).replace("sep(?:", "sept?(?:")
+_EN_NUM = r"\d+|" + "|".join(_EN_NUMBERS)
+_EN_PRE = r"(?:(?:on|by|until|till|due|from|before)\s+)?"
 
 _WD = "|".join(WEEKDAYS)
 _MO = "|".join(MONTHS)
@@ -52,6 +63,10 @@ def init(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS plan_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', "
                 "body TEXT NOT NULL DEFAULT '', project_id INTEGER REFERENCES plan_projects(id) ON DELETE SET NULL, "
                 "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    # The page names a new note itself, so sending it twice still makes only one.
+    if "key" not in {row[1] for row in con.execute("PRAGMA table_info(plan_notes)")}:
+        con.execute("ALTER TABLE plan_notes ADD COLUMN key TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_notes_key ON plan_notes(key) WHERE key IS NOT NULL")
     # The PC toast uses reminded_at; phones and Telegram each keep their own record per reminder time.
     con.execute("CREATE TABLE IF NOT EXISTS plan_sent (kind TEXT NOT NULL, item_id INTEGER NOT NULL, channel TEXT NOT NULL, "
                 "at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (kind, item_id, channel, at))")
@@ -104,11 +119,14 @@ def _date_rule(pattern: str):
     return wrap
 
 
+def _later(now: dt.datetime, minutes: int) -> tuple[dt.date, Optional[str]]:
+    at = dt.datetime.fromtimestamp(now.timestamp() + minutes * 60)  # real time, also in the night the clocks change
+    return at.date(), _hhmm(at.hour, at.minute)
+
+
 @_date_rule(r"\bin\s+(?P<n>" + _NUM + r")\s+(?P<u>minuten?|stunden?)\b")
 def _in_clock(m, now):
-    delta = dt.timedelta(minutes=_number(m["n"].lower())) if m["u"].lower().startswith("min") else dt.timedelta(hours=_number(m["n"].lower()))
-    at = now + delta
-    return at.date(), _hhmm(at.hour, at.minute)
+    return _later(now, _number(m["n"].lower()) * (1 if m["u"].lower().startswith("min") else 60))
 
 
 @_date_rule(r"\bübermorgen\b")
@@ -164,6 +182,104 @@ def _weekday(m, now):
     return _next_weekday(now.date(), WEEKDAYS.index(m["wd"].lower())), None
 
 
+@_date_rule(r"\bin\s+(?P<n>" + _EN_NUM + r")\s+(?P<u>min(?:ute)?s?|hours?)\b")
+def _en_in_clock(m, now):
+    return _later(now, _en_number(m["n"]) * (1 if m["u"].lower().startswith("min") else 60))
+
+
+@_date_rule(r"\b" + _EN_PRE + r"(?:the\s+)?day\s+after\s+tomorrow\b")
+def _en_overmorrow(m, now):
+    return now.date() + dt.timedelta(days=2), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"tomorrow\b")
+def _en_tomorrow(m, now):
+    return now.date() + dt.timedelta(days=1), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"today\b")
+def _en_today(m, now):
+    return now.date(), None
+
+
+@_date_rule(r"\bin\s+(?P<n>" + _EN_NUM + r")\s+(?P<u>days?|weeks?)\b")
+def _en_in_days(m, now):
+    return now.date() + dt.timedelta(days=_en_number(m["n"]) * (7 if m["u"].lower().startswith("week") else 1)), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"next\s+week\b")
+def _en_next_week(m, now):
+    return _next_week(m, now)
+
+
+@_date_rule(r"\b(?:(?:by|at|until|before)\s+)?(?:the\s+)?end\s+of\s+(?:the|this)\s+week\b")
+def _en_end_of_week(m, now):
+    return _end_of_week(m, now)
+
+
+@_date_rule(r"\b(?:(?:on|at|by|this)\s+)(?:the\s+)?weekend\b")
+def _en_weekend(m, now):
+    return _weekend(m, now)
+
+
+@_date_rule(r"\b" + _EN_PRE + r"(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})\b")
+def _iso(m, now):
+    return _year_for(now.date(), int(m["mo"]), int(m["d"]), m["y"]), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"(?:the\s+)?(?P<d>\d{1,2})(?:(?:st|nd|rd|th)\s+(?:of\s+)?|\s+)(?P<mo>" + _EN_MO + r")\b\.?(?:,?\s+(?P<y>\d{4})\b)?")
+def _en_day_month(m, now):
+    return _year_for(now.date(), _en_month(m["mo"]), int(m["d"]), m["y"]), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"(?P<mo>" + _EN_MO + r")\.?\s+(?P<d>\d{1,2})(?:st|nd|rd|th)?\b(?!:)(?:,?\s+(?P<y>\d{4})\b)?")
+def _en_month_day(m, now):
+    return _en_day_month(m, now)
+
+
+# Day first, as in the rest of Europe. Without "on" or a year, "1/2" may well be a half.
+@_date_rule(r"\b(?:on|by|until|due)\s+(?P<d>\d{1,2})/(?P<mo>\d{1,2})(?:/(?P<y>\d{2,4}))?\b|\b(?P<d2>\d{1,2})/(?P<mo2>\d{1,2})/(?P<y2>\d{4})\b")
+def _en_slashes(m, now):
+    return _year_for(now.date(), int(m["mo"] or m["mo2"]), int(m["d"] or m["d2"]), m["y"] or m["y2"]), None
+
+
+@_date_rule(r"\b" + _EN_PRE + r"(?:(?:next|this|coming)\s+)?(?P<wd>" + _EN_WD + r")\b|\b(?:on|by|until|till|due|next|this)\s+(?P<wd2>" + _EN_WD_SHORT + r")\b")
+def _en_weekday(m, now):
+    word = (m["wd"] or m["wd2"]).lower()
+    return _next_weekday(now.date(), next(i for i, d in enumerate(_EN_DAYS) if d.startswith(word[:3]))), None
+
+
+def _en_number(word: str) -> int:
+    return int(word) if word.isdigit() else _EN_NUMBERS[word.lower()]
+
+
+def _en_month(word: str) -> int:
+    return next(i for i, name in enumerate(_EN_MONTHS, 1) if name.startswith(word.lower()[:3]))
+
+
+# What can follow a time. "2 am Laptop" is German and "at 3 options" is not a time at all.
+_EN_AFTER = r"(?=\s*(?:$|[,.;:!?)]|(?:in\s+the|on|with|and|for|to|about|this|next|at\s+night|every)\b))"
+_EN_TIME = re.compile(r"\b(?:at|by|from)\s+(?P<h0>\d{1,2})(?:[:.](?P<m0>\d{2}))?\s*(?P<half0>am|pm|a\.m\.|p\.m\.)(?!\w)"
+                      r"|\b(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?(?:(?P<half>am|pm|a\.m\.|p\.m\.)(?!\w)|\s+(?P<half1>pm|a\.m\.|p\.m\.)(?!\w)|\s+(?P<half2>am)\b" + _EN_AFTER + r")"
+                      r"|(?<!look )(?<!looking )\bat\s+(?P<h2>\d{1,2})(?:[:.](?P<m2>\d{2})\b|\s*o'?clock\b|\b(?![%/])" + _EN_AFTER + r")|(?<![\d:])(?<!\bbei )(?<!\bab )(?<!\bvon )(?<!\bminute )(?<!\bto )(?P<h3>\d{1,2}):(?P<m3>\d{2})(?![\d:])"
+                      r"|\b(?:(?:at|by)\s+)?(?P<word>noon|midnight)\b", re.I)
+_EN_DAY_PART = re.compile(r"\b(?:in\s+the|this)\s+(?P<p>morning|afternoon|evening)\b|\b(?P<n>at\s+night|tonight)\b", re.I)
+# "tomorrow evening", but not the evening in "buy an evening dress".
+_EN_JOINED = re.compile(r"\b(tomorrow|" + _EN_WD + r")\s+(morning|afternoon|evening)\b|\b(tomorrow|" + _EN_WD + r")\s+night\b", re.I)
+
+
+def _en_clock(m: re.Match) -> Optional[str]:
+    if m["word"]:
+        return "12:00" if m["word"].lower() == "noon" else "00:00"
+    hour, minute = int(m["h0"] or m["h"] or m["h2"] or m["h3"]), int(m["m0"] or m["m"] or m["m2"] or m["m3"] or 0)
+    half = m["half0"] or m["half"] or m["half1"] or m["half2"]
+    if half:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half.lower().startswith("p") else 0)
+    return _hhmm(hour, minute)
+
+
 _TIME = re.compile(r"\b(?:um\s+)?(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?\s*uhr\b|\bum\s+(?P<h2>\d{1,2})(?:[:.](?P<m2>\d{2}))?\b", re.I)
 _DAY_PART = re.compile(r"\b(" + "|".join(sorted(DAY_PARTS, key=len, reverse=True)) + r")\b", re.I)
 
@@ -185,10 +301,10 @@ def spell(text: str) -> str:
 
 
 def parse_when(text: str, now: dt.datetime, day_for_time: Optional[dt.date] = None) -> tuple[Optional[dt.date], Optional[str], str]:
-    """Find a date and a time in German text. Returns (date, "HH:MM", text without them).
+    """Find a date and a time in German or English text. Returns (date, "HH:MM", text without them).
 
     day_for_time is the day a bare time belongs to (the day picked in the calendar)."""
-    text = spell(text)
+    text = _EN_JOINED.sub(lambda m: f"{m[1]} in the {m[2]}" if m[1] else f"{m[3]} at night", spell(text))
     rest, day, clock = text, None, None
     for pattern, rule in _DATE_RULES:
         m = pattern.search(rest)
@@ -207,10 +323,24 @@ def parse_when(text: str, now: dt.datetime, day_for_time: Optional[dt.date] = No
             clock = _hhmm(int(hour), int(minute))
             if clock:
                 rest = rest[:m.start()] + " " + rest[m.end():]
+    if clock is None:
+        m = _EN_TIME.search(rest)
+        clock = _en_clock(m) if m else None
+        if clock:
+            rest = rest[:m.start()] + " " + rest[m.end():]
     m = _DAY_PART.search(rest)
-    if m:
+    en = None if m else _EN_DAY_PART.search(rest)
+    if m or en:
+        part = m[1].lower() if m else (en["p"] or ("evening" if en["n"].lower() == "tonight" else "night")).lower()
         if clock is None:
-            clock = DAY_PARTS[m[1].lower()]
+            clock = DAY_PARTS[part] if m else _EN_PARTS[part]
+        elif part in {"nachmittags", "abends", "am abend", "afternoon", "evening"} and 1 <= int(clock[:2]) < 12:
+            clock = f"{int(clock[:2]) + 12}{clock[2:]}"  # "at 8 in the evening"
+        elif part == "night" and 6 <= int(clock[:2]) < 12:
+            clock = f"{int(clock[:2]) + 12}{clock[2:]}"
+        if en and en["n"] and en["n"].lower() == "tonight" and day is None:
+            day = now.date()
+        m = m or en
         rest = rest[:m.start()] + " " + rest[m.end():]
     if clock and day is None and day_for_time:
         day = day_for_time
@@ -234,7 +364,8 @@ def clean_title(text: str) -> str:
     return text[:1].upper() + text[1:] if text else ""
 
 
-_PROJECT_IN = re.compile(r"\s*\(?\b(?:für|im|zum|ins|in\s+das|zu|zum|beim)\s+(?:das\s+|dem\s+)?projekt\s+(?P<p>[^,.;:()]+?)\)?(?=$|[,.;:]|\s+(?:am|um|bis|heute|morgen|übermorgen)\b)", re.I)
+_PROJECT_IN = re.compile(r"\s*\(?\b(?:für|im|zum|ins|in\s+das|zu|zum|beim|for|in|to)\s+(?:das\s+|dem\s+|the\s+)?proje[kc]t\s+(?P<p>[^,.;:()]+?)\)?"
+                         r"(?=$|[,.;:]|\s+(?:am|um|bis|heute|morgen|übermorgen|on|at|by|until|today|tomorrow|tonight)\b)", re.I)
 
 
 _ANY_TIME = dt.datetime(2000, 1, 3, 12, 0)

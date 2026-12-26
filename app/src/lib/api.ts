@@ -3,12 +3,15 @@ export class ApiError extends Error {
 }
 export const OFFLINE = 'ORBIT does not answer. Is the PC on and ORBIT running?';
 
-async function send(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<Response> {
+async function send(path: string, body?: unknown, method?: string, signal?: AbortSignal, keepalive = false): Promise<Response> {
   let response: Response;
+  const text = body === undefined ? undefined : JSON.stringify(body);
   try {
     response = await fetch(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'), signal, credentials: 'same-origin', cache: 'no-store',
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: text,
+      // Browsers finish such a request after the page is gone, but refuse more than 64 kB of them.
+      keepalive: keepalive && (text?.length ?? 0) < 20_000,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -20,7 +23,7 @@ async function send(path: string, body?: unknown, method?: string, signal?: Abor
   throw new ApiError(typeof detail === 'string' ? detail : `ORBIT could not do that (error ${response.status}).`, response.status);
 }
 
-export const api = async <T>(path: string, body?: unknown, method?: string): Promise<T> => (await send(path, body, method)).json();
+export const api = async <T>(path: string, body?: unknown, method?: string, keepalive = false): Promise<T> => (await send(path, body, method, undefined, keepalive)).json();
 
 /** Reads one JSON object per line. The server sends something at least every ten seconds, so silence means the line is dead. */
 export async function* lines<T>(path: string, body: unknown, signal: AbortSignal, silence = 30_000): AsyncGenerator<T> {

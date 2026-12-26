@@ -22,6 +22,8 @@ export type Frame = {
   far: number;
   /** Labels stay inside this part of the window, in pixels. */
   left: number; right: number; top: number; bottom: number;
+  /** Rings without names, where there is no room for names. */
+  quiet?: boolean;
 };
 export type Options = { onReport: (r: Report) => void; onPick: (id: string | null) => void };
 
@@ -609,14 +611,17 @@ export class Scene {
           let ly = Math.max(last + 48, y + (y < midY ? -34 : 34));
           if (alpha < 0.02 || !inside(x, ly)) return;
           last = ly;
-          const reach = small ? 20 : 46, end = x + side * reach;
-          const w = this.tag(end + side * 4, ly, group.name, small ? '' : this.now.per[g].toLocaleString('en-GB'), color, alpha, side);
-          d.strokeStyle = 'rgba(255,255,255,.75)';
-          d.beginPath();
-          d.moveTo(x + side * 8, y + (ly - y) * 0.25);
-          d.lineTo(x + side * reach * 0.6, ly);
-          d.lineTo(end + side * (w + 4), ly);
-          d.stroke();
+          if (area.quiet) d.globalAlpha = alpha;
+          else {
+            const reach = small ? 20 : 46, end = x + side * reach;
+            const w = this.tag(end + side * 4, ly, group.name, small ? '' : this.now.per[g].toLocaleString('en-GB'), color, alpha, side);
+            d.strokeStyle = 'rgba(255,255,255,.75)';
+            d.beginPath();
+            d.moveTo(x + side * 8, y + (ly - y) * 0.25);
+            d.lineTo(x + side * reach * 0.6, ly);
+            d.lineTo(end + side * (w + 4), ly);
+            d.stroke();
+          }
           d.strokeStyle = color; d.fillStyle = '#000'; d.lineWidth = 2;
           d.beginPath(); d.arc(x, y, small ? 5 : 7, 0, TAU); d.fill(); d.stroke();
           d.lineWidth = 1; d.fillStyle = color;
