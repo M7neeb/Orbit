@@ -25,6 +25,8 @@ export function weeks(month: string): string[][] {
   for (let day = start; day.slice(0, 7) <= month; day = add(day, 7)) out.push(Array.from({ length: 7 }, (_, i) => add(day, i)));
   return out;
 }
+/** The seven days around `day`, from Monday. */
+export const week = (day: string) => Array.from({ length: 7 }, (_, i) => add(day, i - ((at(day).getDay() + 6) % 7)));
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split('-').map(Number), d = new Date(y, m - 1 + n, 1, 12);
   return iso(d).slice(0, 7);

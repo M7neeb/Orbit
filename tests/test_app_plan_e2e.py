@@ -145,6 +145,56 @@ def test_calendar(orbit, tmp_path, size):  # noqa: F811
         assert not errors, errors
 
 
+def test_the_week(orbit, tmp_path, size):  # noqa: F811
+    wide = size[0] > 760
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        monday = TODAY - dt.timedelta(days=TODAY.weekday())
+        first, later = monday.isoformat(), (monday + dt.timedelta(days=8)).isoformat()
+        for title, date, time in (("Maths", first, "08:00"), ("Physics", first, "08:30"), ("Holiday", first, None), ("Football", later, "18:00")):
+            api("/api/plan/events", {"title": title, "date": date, "time": time})
+        api("/api/plan/tasks", {"title": "Hand in essay", "due_date": first})
+        page, errors = open_page(pw, api.url, size)
+        nav(page, "Calendar")
+        page.get_by_role("button", name="Week", exact=True).click()
+        week = page.locator(".week").first
+        for title in ("Maths", "Physics", "Holiday", "Hand in essay"):
+            week.get_by_role("button", name=title).wait_for()
+        assert week.get_by_text("Football").count() == 0
+        no_overflow(page)
+        if wide:
+            a, b = (week.get_by_role("button", name=t).bounding_box() for t in ("Maths", "Physics"))
+            assert a["x"] + a["width"] <= b["x"] + 1 and a["y"] < b["y"], "side by side, the later one lower"
+
+        page.get_by_role("button", name="Week after").click()
+        week.get_by_role("button", name="Football").wait_for()
+        page.reload()
+        week.get_by_role("button", name="Football").wait_for()
+        assert page.get_by_role("button", name="Week", exact=True).get_attribute("aria-pressed") == "true", "it comes back the way it was left"
+
+        week.get_by_role("button", name="Football").click()
+        assert page.get_by_label("Title", exact=True).input_value() == "Football"
+        assert page.url.endswith(later)
+        page.get_by_role("button", name="Cancel").click()
+
+        if wide:
+            # An empty hour of the next day.
+            week.locator(".day").nth(2).click(position={"x": 20, "y": 5})
+            box = page.get_by_label("New appointment", exact=True)
+            hour = box.input_value().strip().removeprefix("at ")
+            assert box.evaluate("el => el === document.activeElement && el.selectionStart === 0")
+            assert page.get_by_role("button", name="Add", exact=True).is_disabled(), "it has no name yet"
+            page.keyboard.type("Dentist")
+            page.keyboard.press("Enter")
+            week.get_by_role("button", name="Dentist").wait_for()
+            made = next(e for e in plan(api, "events") if e["title"] == "Dentist")
+            assert (made["date"], made["time"]) == ((monday + dt.timedelta(days=9)).isoformat(), hour)
+
+        page.get_by_role("button", name="Month", exact=True).click()
+        page.get_by_role("grid", name="Days").wait_for()
+        page.get_by_role("button", name="Today", exact=True).click()
+        assert errors == []
+
+
 def test_notes(orbit, tmp_path, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url, size)

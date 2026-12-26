@@ -6,6 +6,7 @@
 - The app is in English. ORBIT answers in the language you write in.
 - ORBIT does things by itself while it answers: it looks up the web, reads your notes, adds tasks and appointments, drafts mails and works on the PC. Anything risky asks you first.
 - The start screen shows your day: appointments, tasks to tick off and new mail.
+- The calendar has a week view. A click on an empty hour starts an appointment there.
 - Work on the PC goes further: files and folders, commands and other programs, with undo.
 - Brains: connect folders of notes or code, and choose for each chat which ones ORBIT may read.
 - Commands in the chat: type / to see them. /compact sums up a long chat, /brains and /model change what this chat uses.

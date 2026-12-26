@@ -1,12 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { lookOf } from '../lib/brain/scene';
-  import { add, addMonths, at, inMonth, long, say, weeks } from '../lib/dates';
+  import { add, addMonths, at, inMonth, long, say, week, weeks } from '../lib/dates';
   import { plan, type Appointment } from '../lib/plan.svelte';
   import { reveal } from '../lib/reveal';
   import { view } from '../lib/view.svelte';
   import Icon from '../parts/Icon.svelte';
   import Sure from '../parts/Sure.svelte';
+  import Week from '../parts/Week.svelte';
   import Work from '../parts/Work.svelte';
 
   const LEADS: [number, string][] = [[0, 'When it starts'], [10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']];
@@ -26,10 +27,40 @@
   const where = (place: string) => `https://www.openstreetmap.org/search?query=${encodeURIComponent(place.trim())}`;
   let form = $state({ title: '', date: '', time: '', place: '', lead: '' });
   let grid = $state<HTMLElement>();
+  let field = $state<HTMLInputElement>();
+  let mode = $state<'month' | 'week'>('month');
+  try { if (localStorage.getItem('orbit.calendar') === 'week') mode = 'week'; } catch { /* then it starts with the month */ }
+  function look(to: 'month' | 'week') {
+    mode = to;
+    try { localStorage.setItem('orbit.calendar', to); } catch { /* only for now, then */ }
+  }
 
   const day = $derived(isDay(view.item) ? view.item : plan.today);
   const month = $derived(day.slice(0, 7));
   const rows = $derived(weeks(month));
+  const seven = $derived(week(day));
+  const title = $derived.by(() => {
+    if (mode === 'month') return at(month + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    const [a, b] = [seven[0], seven[6]], name = (d: string) => at(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return `${a.slice(0, 7) === b.slice(0, 7) ? +a.slice(8) : name(a)} to ${name(b)} ${b.slice(0, 4) === plan.today.slice(0, 4) ? '' : b.slice(0, 4)}`.trim();
+  });
+  const step = (n: number) => go(mode === 'week' ? add(day, n * 7) : inMonth(day, addMonths(month, n)));
+  /** A tap on an empty hour: the time is there already, only the name is missing. */
+  const nameless = $derived(/^(at \d\d:\d\d)?$/.test(quick.trim()));
+  function free(d: string, time: string) {
+    go(d);
+    quick = ` at ${time}`;
+    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(0, 0); });
+  }
+  /** In a narrow window the day stands below the week. */
+  function pick(d: string) {
+    go(d);
+    if (matchMedia('(max-width: 1180px)').matches) field?.scrollIntoView({ block: 'center' });
+  }
+  function open(e: Appointment) {
+    go(e.date);
+    if (e.editable) edit(e);
+  }
   const by = $derived(byDay(plan.data?.events ?? [], (e) => e.date));
   const due = $derived(byDay((plan.data?.tasks ?? []).filter((t) => t.due_date && !t.done_at), (t) => t.due_date!));
   const events = $derived(by.get(day) ?? []);
@@ -63,7 +94,7 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (!quick.trim() || busy) return;
+    if (nameless || busy) return;
     busy = true;
     const text = quick, from = view.item;
     const made = await plan.change<Appointment & { note?: string }>('POST', 'quick', { kind: 'event', text, default_date: day });
@@ -94,13 +125,16 @@
 
 <Work title="Calendar" problem={plan.problem} onretry={() => plan.retry()}>
   {#snippet tools()}
-    <button class="icon" aria-label="Month before" onclick={() => go(inMonth(day, addMonths(month, -1)))}><Icon name="left" /></button>
-    <h2 aria-live="polite">{at(month + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2>
-    <button class="icon" aria-label="Month after" onclick={() => go(inMonth(day, addMonths(month, 1)))}><Icon name="right" /></button>
+    <button class="link" aria-pressed={mode === 'month'} onclick={() => look('month')}>Month</button>
+    <button class="link" aria-pressed={mode === 'week'} onclick={() => look('week')}>Week</button>
+    <span class="turn"><button class="icon" aria-label={mode === 'week' ? 'Week before' : 'Month before'} onclick={() => step(-1)}><Icon name="left" /></button>
+    <h2 aria-live="polite">{title}</h2>
+    <button class="icon" aria-label={mode === 'week' ? 'Week after' : 'Month after'} onclick={() => step(1)}><Icon name="right" /></button></span>
     <button class="link" disabled={day === plan.today} onclick={() => go(plan.today)}>Today</button>
   {/snippet}
 
   <div class="two">
+    {#if mode === 'week'}<div class="hold"><Week days={seven} {by} {due} {day} today={plan.today} onpick={pick} onopen={open} onfree={free} ontask={(t) => view.go('tasks', String(t.id))} /></div>{:else}
     <!-- svelte-ignore a11y_interactive_supports_focus (the day inside has the focus) -->
     <div class="month" role="grid" aria-label="Days" bind:this={grid} onkeydown={key}>
       <div class="week names" role="row">{#each rows[0] as d (d)}<span role="columnheader" aria-label={at(d).toLocaleDateString('en-GB', { weekday: 'long' })}>{at(d).toLocaleDateString('en-GB', { weekday: 'short' })}</span>{/each}</div>
@@ -113,16 +147,17 @@
               aria-label={long(d) + count(all.length, 'appointment') + count(todo, 'task')} onclick={() => go(d)}>
               <b>{+d.slice(8)}</b>
               <span class="dots">{#each all.slice(0, todo ? 3 : 4) as e (e.id)}<i style:--c={e.color ?? own}></i>{/each}{#if todo}<i class="todo"></i>{/if}</span>
-              <span class="names">{#each all.slice(0, 2) as e (e.id)}<em class={{ off: e.status === 'cancelled' }} style:--c={e.color ?? own}>{e.title}</em>{/each}{#if all.length > 2}<small>{all.length - 2} more</small>{/if}</span>
+              <span class="names">{#each all.slice(0, 2) as e (e.id)}<em class={{ off: e.status === 'cancelled' }} style:--c={e.color ?? own}>{#if e.time}<u>{e.time}</u> {/if}{e.title}</em>{/each}{#if all.length > 2}<small>{all.length - 2} more</small>{/if}</span>
             </button>
           {/each}
         </div>
       {/each}
     </div>
+    {/if}
 
     <div class="day">
       <h2>{long(day)}</h2>
-      <form class="quick" onsubmit={save}><input class="in" bind:value={quick} maxlength="300" placeholder="Dentist at 9:30" aria-label="New appointment" autocomplete="off"><button class="b" disabled={busy || !quick.trim()}>Add</button></form>
+      <form class="quick" onsubmit={save}><input class="in" bind:this={field} bind:value={quick} maxlength="300" placeholder="Dentist at 9:30" aria-label="New appointment" autocomplete="off"><button class="b" disabled={busy || nameless}>Add</button></form>
       {#if note}<p class="quiet" role="status">{note}</p>{/if}
       {#if events.length}
         <ul>
@@ -166,6 +201,10 @@
 
 <style>
   .map { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+  .link { min-height: 44px; }
+  .link[aria-pressed='true'] { text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 1.5px; }
+  .turn { display: flex; align-items: center; }
+  u { text-decoration: none; color: var(--mute); }
   .icon { width: 44px; height: 44px; display: grid; place-items: center; color: var(--mute); }
   .icon:hover { color: var(--ink); }
   h2 { font-size: 16px; font-weight: 500; }
@@ -194,6 +233,7 @@
     .two { min-height: 100%; align-items: stretch; }
     .month { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100dvh - 118px); min-height: 460px; }
     .week:not(.names) { flex: 1; min-height: 0; }
+    .hold { position: sticky; top: 0; display: grid; height: calc(100dvh - 118px); min-height: 460px; }
     .day { align-content: start; }
   }
   @container (min-width: 500px) {
@@ -222,6 +262,7 @@
   .entry small { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 14px; overflow-wrap: anywhere; }
   time { color: var(--soft); }
   .edit { padding: 14px 0 6px; }
+  @media (min-width: 761px) and (max-width: 1180px) { .hold { display: grid; height: 62dvh; } }
   @media (max-width: 1180px) { .two { grid-template-columns: minmax(0, 1fr); gap: 24px; } .week button { min-height: 60px; gap: 2px; } }
   @media (max-width: 760px) {
     .week button { min-height: 50px; padding: 3px 0; align-items: center; }
@@ -230,5 +271,10 @@
     .dots { padding: 0; gap: 3px; }
     .dots i { width: 6px; height: 6px; }
     :global(.work header) h2 { min-width: 8.6em; }
+    /* Month and week stand next to the title, the days and the way back to today below it. */
+    :global(.work[aria-label='Calendar'] header > div) { display: contents; }
+    :global(.work[aria-label='Calendar'] header > h1) { flex: 1; }
+    .turn { margin-left: -12px; }
+    .turn + .link { margin-left: auto; }
   }
 </style>
