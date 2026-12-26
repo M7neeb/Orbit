@@ -35,7 +35,7 @@ def test_check_accepts_the_right_password_and_names_the_wrong_one(server):
     mail_client.check(server.account(), PASSWORD)
     with pytest.raises(mail_client.MailError) as err:
         mail_client.check(server.account(), "falsch")
-    assert str(err.value) == "Anmeldung abgelehnt. Prüf die Adresse und das App-Passwort."
+    assert str(err.value) == "Sign-in refused. Check the address and the app password."
 
 
 def test_fetch_returns_new_mail_once(server):
@@ -112,7 +112,7 @@ def test_server_down(server):
     server.box.down = True
     with pytest.raises(mail_client.MailError) as err:
         mail_client.fetch(server.account(), PASSWORD, {})
-    assert str(err.value) == "Der Mailserver antwortet nicht."
+    assert str(err.value) == "The mail server does not answer."
 
 
 def test_plain_mode_only_for_this_machine(server):

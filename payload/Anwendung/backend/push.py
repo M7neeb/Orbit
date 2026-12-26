@@ -68,7 +68,7 @@ def send(con: sqlite3.Connection, folder: Path, payload: dict, device_id: Option
             if status in (404, 410):
                 con.execute("DELETE FROM push_subs WHERE id=?", (row["id"],))
             else:
-                log(f"Push an Gerät {row['device_id']} fehlgeschlagen: {status} {exc}")
+                log(f"Push to device {row['device_id']} failed: {status} {exc}")
         except Exception as exc:  # network down: try again next round
-            log(f"Push an Gerät {row['device_id']} fehlgeschlagen: {type(exc).__name__}: {exc}")
+            log(f"Push to device {row['device_id']} failed: {type(exc).__name__}: {exc}")
     return delivered

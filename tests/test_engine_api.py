@@ -6,6 +6,7 @@ import sys
 import urllib.request
 
 import pytest
+from talk import say
 from test_memory_api import server, wait
 from test_phone_api import PHONE, ask, pair
 
@@ -32,10 +33,6 @@ def lines(api, path, body):
         return [json.loads(line) for line in r]
 
 
-def chat(api, text="Hello"):
-    return api("/api/chat", {"message": text, "conversation_id": "main"})
-
-
 def test_existing_installs_stay_on_ollama(orbit, data, llama):
     with server(orbit, data) as api:
         found = api("/api/engine")[1]
@@ -45,19 +42,19 @@ def test_existing_installs_stay_on_ollama(orbit, data, llama):
 
 def test_llama_answers_after_ollama_made_room(orbit, data, llama):
     with server(orbit, data) as api:
-        assert chat(api)[0] == 200
+        assert say(orbit, api, "Hello").status == "done"
         assert list(orbit.fake()["loaded"]) == [SMALL]
         found = llama.use(api)
         assert (found["model"], found["problems"]) == ("Qwen4-35B", [])
-        status, body = chat(api, "What is up?")
-        assert status == 200 and "What is up?" in body["response"] and body["model"] == "Qwen4-35B"
+        assert "What is up?" in say(orbit, api, "What is up?").text
+        assert api("/api/history")[1]["messages"][-1]["model"] == "Qwen4-35B"
         assert orbit.fake()["loaded"] == {}, "ORBIT's Ollama model left the graphics card"
         assert llama.asked()[-1]["key_ok"] and llama.asked()[-1]["chat_template_kwargs"] == {"enable_thinking": False}
         assert api("/api/engine")[1]["llama"]["running"]
 
         # And back: llama.cpp ends before Ollama loads its model.
         assert api("/api/engine", {"connection": "ollama"})[0] == 200
-        assert chat(api)[0] == 200
+        assert say(orbit, api, "Hello").status == "done"
         assert not api("/api/engine")[1]["llama"]["running"]
 
 
@@ -65,10 +62,10 @@ def test_the_choice_survives_a_restart_and_the_model_can_be_put_away(orbit, data
     with server(orbit, data) as api:
         llama.use(api)
     with server(orbit, data) as api:
-        assert chat(api)[0] == 200
+        assert say(orbit, api, "Hello").status == "done"
         assert api("/api/engine/stop", {})[0] == 200
         assert not api("/api/engine")[1]["llama"]["running"]
-        assert chat(api)[0] == 200, "the next question starts it again"
+        assert say(orbit, api, "Hello").status == "done", "the next question starts it again"
 
 
 def test_speed_test_keeps_the_fastest_and_compares_with_ollama(orbit, data, llama):
@@ -91,8 +88,8 @@ def test_a_missing_model_file_is_explained(orbit, data, llama):
         llama.use(api)
         llama.model.unlink()
         assert [p["code"] for p in api("/api/health")[1]["problems"]] == ["model_missing"]
-        status, body = chat(api)
-        assert status == 502 and "gone" in body["detail"]
+        answer = say(orbit, api, "Hello")
+        assert answer.status == "failed" and "gone" in answer.error
         assert api("/api/engine", {"connection": "llama", "model": "C:/secret.gguf"})[0] == 404
 
 
@@ -104,7 +101,8 @@ def test_another_program_by_address(orbit, data, llama):
         status, body = api("/api/engine", {"url": orbit.ollama + "/v1/"})
         assert status == 200 and not body["online"] and body["openai"]["has_key"] is False, "the old key stays with the old address"
         assert "abc" not in (data / "settings.json").read_text(encoding="utf-8")
-        assert chat(api, "Hi there")[1]["response"] == "Other program: Hi there"
+        answer = say(orbit, api, "Hi there").text
+        assert answer.startswith("Other program: ") and answer.endswith("Hi there")
         assert "return_progress" not in orbit.fake()["api_calls"][-1]["body"]
 
 
@@ -120,13 +118,13 @@ def test_the_next_question_uses_a_changed_context(orbit, data, llama):
         llama.use(api)
         assert api("/api/engine", {"context": 5000})[0] == 400
         assert api("/api/engine", {"context": 8192})[1]["context_choice"] == 8192
-        assert chat(api)[0] == 200 and api("/api/engine")[1]["context_loaded"] == 8192
+        assert say(orbit, api, "Hello").status == "done" and api("/api/engine")[1]["context_loaded"] == 8192
         api("/api/engine", {"context": 16384})
-        assert chat(api)[0] == 200 and api("/api/engine")[1]["context_loaded"] == 16384, "the running model is loaded again"
+        assert say(orbit, api, "Hello").status == "done" and api("/api/engine")[1]["context_loaded"] == 16384, "the running model is loaded again"
         assert api("/api/engine", {"context": "auto"})[1]["context_choice"] == "auto"
     with server(orbit, data) as api:
         assert api("/api/engine", {"connection": "ollama", "context": 4096})[1]["context"] == 4096
-        assert chat(api)[0] == 200
+        assert say(orbit, api, "Hello").status == "done"
         assert orbit.fake()["chats"][-1]["num_ctx"] == 4096
 
 
@@ -157,7 +155,7 @@ def test_a_folder_without_a_model_says_so(orbit, data, llama, tmp_path):
 def test_llama_ends_with_orbit(orbit, data, llama):
     with server(orbit, data) as api:
         llama.use(api)
-        assert chat(api)[0] == 200
+        assert say(orbit, api, "Hello").status == "done"
         port = llama_port(data)
     if sys.platform != "win32":  # Windows ends ORBIT without a goodbye here; the job object test covers it.
         wait(lambda: not answers(port), 10)

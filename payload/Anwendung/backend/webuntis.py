@@ -19,7 +19,7 @@ class UntisError(Exception):
     pass
 
 
-INCOMPLETE = "Der QR-Text ist unvollständig. Kopier bitte den ganzen Text aus dem QR-Code."
+INCOMPLETE = "The QR text is incomplete. Copy the whole text from the QR code."
 
 
 def otp(key: str, at: float) -> str:
@@ -54,9 +54,9 @@ def base_url(server: str) -> str:
 
 
 TIMEOUT_S = 15.0
-DOWN = "WebUntis antwortet gerade nicht."
-REFUSED = "WebUntis lehnt die Anmeldung ab."
-PARENT_PASSWORD = "Elternkonten bitte über den QR-Code verbinden."
+DOWN = "WebUntis does not answer right now."
+REFUSED = "WebUntis refuses the sign-in."
+PARENT_PASSWORD = "Please connect parent accounts with the QR code."
 LOGIN_CODES = {-8504, -8521, -8520, -8502, -8511, -8525, -8526}
 TYPES = {1: "CLASS", 2: "TEACHER", 3: "SUBJECT", 4: "ROOM", 5: "STUDENT", 12: "LEGAL_GUARDIAN", 15: "PARENT"}
 PARENTS = {12, 15, "LEGAL_GUARDIAN", "PARENT"}
@@ -88,10 +88,10 @@ def _call(client: httpx.Client, url: str, method: str, params) -> object:
         if code in LOGIN_CODES:
             raise UntisError(REFUSED)
         if code == -8500:
-            raise UntisError("Diese Schule kennt WebUntis nicht. Prüf den Schulnamen.")
+            raise UntisError("WebUntis does not know this school. Check the name of the school.")
         if code == -8524:
-            raise UntisError("Die Uhr des PCs geht falsch. Stell sie richtig, dann klappt die Anmeldung.")
-        raise UntisError(f"WebUntis meldet einen Fehler ({code}).")
+            raise UntisError("The clock of the PC is wrong. Set it right, then the sign-in works.")
+        raise UntisError(f"WebUntis reports an error ({code}).")
     if not isinstance(data, dict) or "result" not in data:
         raise UntisError(DOWN)
     return data["result"]
@@ -117,17 +117,17 @@ def _from_periods(periods: list, master: dict) -> list[dict]:
         room = names["ROOM"].get(room_el.get("id"), {}).get("name", "")
         notes, changed = [], "IRREGULAR" in states
         if room_el and room_el.get("orgId", room_el.get("id")) != room_el.get("id"):
-            notes.append(f"Raum {room} statt {names['ROOM'].get(room_el.get('orgId'), {}).get('name', '?')}")
+            notes.append(f"Room {room} instead of {names['ROOM'].get(room_el.get('orgId'), {}).get('name', '?')}")
             changed = True
         teacher = elements.get("TEACHER") or {}
         if teacher and teacher.get("orgId", teacher.get("id")) != teacher.get("id"):
-            notes.append("Vertretung")
+            notes.append("Substitute")
             changed = True
         text = period.get("text") or {}
         notes += [str(text.get(k) or "").strip() for k in ("substitution", "info")]
         start, end = str(period["startDateTime"]), str(period.get("endDateTime") or period["startDateTime"])
         out.append({"key": str(period["id"]), "date": start[:10], "start": start[11:16], "end": end[11:16],
-                    "subject": subject.get("longName") or subject.get("name") or str(text.get("lesson") or "Stunde"), "room": room,
+                    "subject": subject.get("longName") or subject.get("name") or str(text.get("lesson") or "Lesson"), "room": room,
                     "status": "cancelled" if "CANCELLED" in states else ("changed" if changed else None), "note": _note(notes)})
     return out
 
@@ -151,7 +151,7 @@ def _fetch_key(client: httpx.Client, base: str, cfg: dict, key: str, start, end)
     else:
         target, kind, who = user.get("elemId"), user.get("elemType"), user.get("displayName") or cfg["user"]
         if _kind(kind) in {"LEGAL_GUARDIAN", "PARENT"}:
-            raise UntisError("Zu diesem Elternkonto zeigt WebUntis kein Kind.")
+            raise UntisError("WebUntis shows no child for this parent account.")
     params = {"id": target, "type": kind, "startDate": start.isoformat(), "endDate": end.isoformat(), "masterDataTimestamp": 0,
               "timetableTimestamp": 0, "timetableTimestamps": [], "auth": auth()}
     table = _call(client, url + query + "getTimetable2017", "getTimetable2017", [params])
@@ -189,13 +189,13 @@ def _fetch_password(client: httpx.Client, base: str, cfg: dict, password: str, s
         room = (lesson.get("ro") or [{}])[0]
         notes = []
         if room.get("orgname"):
-            notes.append(f"Raum {room.get('name', '')} statt {room['orgname']}")
+            notes.append(f"Room {room.get('name', '')} instead of {room['orgname']}")
         if lesson.get("code") == "irregular" and not notes:
-            notes.append("Vertretung")
+            notes.append("Substitute")
         notes += [str(lesson.get(k) or "").strip() for k in ("substText", "info")]
         code = lesson.get("code")
         lessons.append({"key": str(lesson.get("id")), "date": f"{day[:4]}-{day[4:6]}-{day[6:8]}", "start": _clock(lesson.get("startTime", 0)),
-                        "end": _clock(lesson.get("endTime", 0)), "subject": subject.get("longname") or subject.get("name") or "Stunde",
+                        "end": _clock(lesson.get("endTime", 0)), "subject": subject.get("longname") or subject.get("name") or "Lesson",
                         "room": room.get("name", ""), "status": "cancelled" if code == "cancelled" else ("changed" if code == "irregular" or room.get("orgname") else None),
                         "note": _note(notes)})
     lessons.sort(key=lambda x: (x["date"], x["start"]))
@@ -215,4 +215,4 @@ def fetch(cfg: dict, secret: str, start, end) -> dict:
         try:
             return _fetch_key(client, base, cfg, secret, start, end)
         except (ValueError, TypeError, KeyError, AttributeError):
-            raise UntisError("Unerwartete Antwort von WebUntis.") from None
+            raise UntisError("WebUntis sent an answer ORBIT did not expect.") from None

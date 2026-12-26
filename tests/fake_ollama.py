@@ -19,11 +19,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
-         "facts": [], "plan": None, "pc": None, "web": None, "web_asks": 0, "searches": [], "search_status": 200,
-         "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
+         "facts": [], "searches": [], "search_status": 200,
+         "search_results": [], "pages": {}, "weather_asks": [], "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
-         "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": [],
-         "untis": None, "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": [],
+         "untis": None, "github_zips": {}, "skill_step": None, "skill_steps": 0, "api_calls": [],
          "no_tools": False, "tool_calls": None, "last_body": None}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
@@ -86,35 +85,17 @@ async def chat(body: dict):
     state["chats"].append({"model": model, "loaded_before": sorted(state["loaded"]), "num_ctx": body.get("options", {}).get("num_ctx")})
     state["loaded"][model] = MODELS.get(model, 1)
     last = body["messages"][-1]["content"].split("</notes>\n\n")[-1]
-    prefix = "Antwort auf: "
+    prefix = "Answer to: "
     system = body["messages"][0]["content"] if body["messages"][0]["role"] == "system" else ""
     state["prompts"].append(system)
     if body.get("format") != "json":
         state["last_messages"] = [m["content"] for m in body["messages"]]
-    if body.get("format") == "json" and "ORBIT-Langzeitgedächtnis" in system:
+    if body.get("format") == "json" and "ORBIT long-term memory" in system:
         await asyncio.sleep(state["dev_delay"])
-        prefix, last = "", json.dumps({"fakten": state["facts"]})
-    elif body.get("format") == "json" and "ORBIT-Planer" in system:
-        state["plan_asks"] += 1
-        state["plan_messages"] = [m["content"] for m in body["messages"]]
-        prefix, last = "", json.dumps(state["plan"] or {"aktion": "keine"})
-    elif body.get("format") == "json" and "ORBIT-Websuche" in system:
-        state["web_asks"] += 1
-        prefix, last = "", json.dumps(state["web"] or {"suche": False})
-    elif body.get("format") == "json" and "ORBIT-Mail:" in system:
-        state["mail_asks"] += 1
-        prefix, last = "", json.dumps(state["mail_intent"] or {"aktion": "keine"})
-    elif body.get("format") == "json" and "ORBIT-Entwurf:" in system:
-        state["drafts"].append([m["content"] for m in body["messages"]])
-        prefix, last = "", json.dumps(state["draft"] or {"betreff": "Kurze Nachricht", "text": "Hallo,\n" + last.split("Wunsch: ", 1)[-1].split("\n")[0] + "\nMuneeb"})
-    elif body.get("format") == "json" and "ORBIT-Skill-Schritt" in system:
+        prefix, last = "", json.dumps({"facts": state["facts"]})
+    elif body.get("format") == "json" and "ORBIT skill step" in system:
         state["skill_steps"] += 1
         prefix, last = "", json.dumps(state["skill_step"] or {})
-    elif body.get("format") == "json" and "ORBIT-Skill:" in system:
-        state["skill_asks"] += 1
-        prefix, last = "", json.dumps(state["skill"] or {"skill": None})
-    elif body.get("format") == "json" and "PC-Aktion von ORBIT" in system:
-        prefix, last = "", json.dumps(state["pc"] or {"action": "none"})
     elif body.get("format") == "json":
         # Self-development asks for JSON: answer with what the test set up, after "thinking" a while.
         await asyncio.sleep(state["dev_delay"])
@@ -295,7 +276,7 @@ async def set_state(body: dict):
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
     if "untis" in body:
         state["untis"] = None if body["untis"] is None else {**fresh_untis(), **body["untis"]}
-    for key in ("no_tools", "tool_calls", "github_zips", "skill", "skill_step", "mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
+    for key in ("no_tools", "tool_calls", "github_zips", "skill_step", "dev_answer", "dev_delay", "facts", "embed_missing", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if "caldav" in body:
@@ -307,14 +288,11 @@ async def set_state(body: dict):
                 state["caldav"][key] = value
     if body.get("reset"):
         state["caldav"] = fresh_caldav()
-        state["mail_intent"], state["mail_asks"], state["draft"] = None, 0, None
-        state["drafts"].clear()
         state["unloads"].clear()
         state["chats"].clear()
         state["dev_answer"], state["dev_delay"] = None, 0
         state["facts"], state["embed_missing"] = [], False
-        state["plan"], state["plan_asks"], state["pc"] = None, 0, None
-        state["web"], state["web_asks"], state["search_status"] = None, 0, 200
+        state["search_status"] = 200
         state["searches"].clear()
         state["search_results"], state["pages"] = [], {}
         state["weather_asks"].clear()
@@ -326,7 +304,7 @@ async def set_state(body: dict):
         state["tg_updates"].clear()
         state["tg_calls"].clear()
         state["untis"] = None
-        state["github_zips"], state["skill"], state["skill_asks"] = {}, None, 0
+        state["github_zips"] = {}
         state["skill_step"], state["skill_steps"] = None, 0
         state["api_calls"].clear()
         state["no_tools"], state["tool_calls"] = False, None

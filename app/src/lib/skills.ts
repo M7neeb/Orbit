@@ -6,7 +6,11 @@ export type Skill = {
 export type FullSkill = Skill & { instructions: string; scripts: string[]; own: Rights; extra: { hosts: string[]; scripts: boolean } };
 export type Preview = { staging: string; name: string; description: string; source: string; perms: Rights; files: number; update: boolean; grew: boolean };
 
-const SOURCES: Record<string, string> = { Datei: 'From a file', eigen: 'Written by you', Ordner: 'From its folder' };
+const SOURCES: Record<string, string> = {
+  file: 'From a file', own: 'Written by you', folder: 'From its folder',
+  // How versions up to 0.14 saved it.
+  Datei: 'From a file', eigen: 'Written by you', Ordner: 'From its folder',
+};
 export const from = (source: string) => SOURCES[source] ?? `From ${source}`;
 export const files = (n: number) => (n === 1 ? '1 file' : `${n} files`);
 export const words = (text: string) => text.split(/[\s,;]+/).filter(Boolean);

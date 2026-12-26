@@ -481,7 +481,9 @@ def test_forgetting_and_editing_undo_the_summary(orbit, data, llama):
         first = history(api)["messages"][0]["id"]
         llama.steer(pieces=["The cat is Miro"])
         ask(api, "", compact=True)
-        api("/api/chat", {"message": "Vergiss alles über Miro", "conversation_id": "other"})
+        llama.steer(tools=[[{"name": "forget", "arguments": {"about": "Miro"}}]])
+        forget = next(e["ask"] for e in ask(api, "Forget everything about Miro", chat="other") if e["type"] == "ask")
+        assert api("/api/ask", {"id": forget["id"], "yes": True})[0] == 200
         llama.steer()
         ask(api, "What do you know?")
         assert not any("Miro" in m["content"] for m in llama.asked()[-1]["messages"])

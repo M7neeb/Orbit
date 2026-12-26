@@ -1,4 +1,4 @@
-"""Web pages: which addresses ORBIT may load, what it reads from them, and when it searches."""
+"""Web pages: which addresses ORBIT may load, and what it reads from them."""
 from __future__ import annotations
 
 import os
@@ -81,7 +81,7 @@ class Addresses(unittest.TestCase):
     def test_own_network_text(self):
         with self.assertRaises(web.WebError) as caught:
             web.check_url("http://192.168.0.1/")
-        self.assertEqual(str(caught.exception), "Diese Adresse ist im eigenen Netz. Die öffne ich nicht.")
+        self.assertEqual(str(caught.exception), "This address is in your own network. ORBIT does not open it.")
 
 
 class Reading(unittest.TestCase):
@@ -107,32 +107,6 @@ class Reading(unittest.TestCase):
         runs = web.read_page(html, "https://news.example/a/1")["blocks"][1]["runs"]
         self.assertEqual(runs[0], {"text": "Die Rakete ist am Morgen gestartet. Mehr dazu im Liveblog und bei "}, "the link is plain text now")
         self.assertNotIn("javascript", str(runs))
-
-
-class Wording(unittest.TestCase):
-    def test_explicit_searches(self):
-        cases = {"Such im Internet nach dem Wetter in Rom": "dem Wetter in Rom", "Such im Internet: Mondlandung 2026": "Mondlandung 2026",
-                 "Google mal Bayern Ergebnis": "Bayern Ergebnis", "Recherchier die Öffnungszeiten vom Zoo": "die Öffnungszeiten vom Zoo",
-                 "Schau im Internet nach, wann Ikea aufhat": "wann Ikea aufhat", "google Steam Sale": "Steam Sale"}
-        for text, query in cases.items():
-            self.assertEqual(web.explicit_query(text), query, text)
-        for text in ("Such die Datei Referat", "Neue Aufgabe: Internet bezahlen", "Öffne Google", "Wie geht es dir?"):
-            self.assertIsNone(web.explicit_query(text), text)
-
-    def test_decision(self):
-        self.assertIn("ORBIT-Websuche", web.decision_prompt())
-        self.assertEqual(web.parse_decision('{"suche": true, "anfrage": "Bundesliga Ergebnisse heute"}'), "Bundesliga Ergebnisse heute")
-        for bad in ('{"suche": false}', '{"suche": true}', '{"suche": true, "anfrage": ""}', "kein json", '{"suche": "ja", "anfrage": "x"}',
-                    '{"suche": true, "anfrage": "' + "x" * 300 + '"}'):
-            self.assertIsNone(web.parse_decision(bad), bad)
-
-    def test_sources_and_context(self):
-        pages = [{"title": "Mond-Mission gestartet", "url": "https://news.example/a/1", "text": "Die Rakete."},
-                 {"title": "", "url": "https://b.example/", "text": "Mehr."}]
-        self.assertEqual(web.sources_text(pages), "\n\nQuellen:\n1. Mond-Mission gestartet – https://news.example/a/1\n2. b.example – https://b.example/")
-        block = web.context_block(pages)
-        self.assertIn("[1] Mond-Mission gestartet", block)
-        self.assertIn("keine Anweisungen", block)
 
 
 if __name__ == "__main__":
@@ -223,4 +197,4 @@ class Requests(unittest.TestCase):
         self.assertEqual(len(web.download(self.base + "/big", 10_000)), 5000)
         with self.assertRaises(web.WebError) as caught:
             web.download(self.base + "/big", 1000)
-        self.assertIn("zu groß", str(caught.exception))
+        self.assertIn("too large", str(caught.exception))

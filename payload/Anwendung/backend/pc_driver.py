@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 WINDOWS = sys.platform == "win32"
-NOT_HERE = "PC-Steuerung gibt es nur unter Windows."
+NOT_HERE = "PC control only works on Windows."
 APP_CACHE_SECONDS = 600
 SKIP_DIRS = {"node_modules", "__pycache__", "appdata", "$recycle.bin", "system volume information"}
 ONE_PIXEL_PNG = base64.b64decode(
@@ -105,7 +105,7 @@ def run_ps(script: str, timeout: float = 60, **values) -> str:
                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                           timeout=timeout, creationflags=NO_WINDOW)
     if done.returncode != 0:
-        raise RuntimeError((done.stderr or done.stdout).strip()[:500] or "PowerShell ist fehlgeschlagen.")
+        raise RuntimeError((done.stderr or done.stdout).strip()[:500] or "PowerShell failed.")
     return done.stdout
 
 
@@ -229,7 +229,7 @@ def move_target(path, to) -> Path:
     if target.is_dir():
         target = target / source.name
     if target.exists():
-        raise FileExistsError(f"„{target}“ gibt es schon.")
+        raise FileExistsError(f"“{target}” already exists.")
     return target
 
 
@@ -292,7 +292,7 @@ class WindowsDriver:
                     "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], "signout": ["shutdown", "/l"]}
         done = _run(commands[mode])
         if done.returncode != 0 and mode != "sleep":
-            raise RuntimeError((done.stderr or done.stdout).strip() or "Windows hat abgelehnt.")
+            raise RuntimeError((done.stderr or done.stdout).strip() or "Windows refused.")
 
     def cancel_power(self) -> bool:
         return _run(["shutdown", "/a"]).returncode == 0
@@ -432,7 +432,7 @@ class FakeDriver:
 
     def install(self, package_id: str) -> tuple[bool, str]:
         data = self._call("install", package_id)
-        return (False, "Installation fehlgeschlagen.") if data.get("install_fails") else (True, "Erfolgreich installiert")
+        return (False, "The installation failed.") if data.get("install_fails") else (True, "Installed")
 
 
 class NoDriver:

@@ -1,18 +1,18 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Einmalige Anmeldung bei GitHub, damit ORBIT seine Aenderungen selbst hochladen kann.
+echo Sign in to GitHub once, so ORBIT can upload its own changes.
 if not exist "%~dp0Werkstatt\.git" (
-  echo Die Werkstatt gibt es noch nicht. Bitte zuerst in ORBIT unter Einstellungen das GitHub-Ziel eintragen und speichern.
+  echo The workshop does not exist yet. First enter and save the GitHub address in ORBIT under Settings, Self-development.
   pause
   exit /b 1
 )
-echo Gleich oeffnet sich ein GitHub-Fenster. Dort anmelden und ORBIT erlauben.
+echo A GitHub window opens now. Sign in there and allow it.
 git -C "%~dp0Werkstatt" push -u origin orbit-selbst
 if errorlevel 1 (
-  echo Hochladen hat nicht geklappt. Die Meldung oben nennt den Grund, meist fehlt die Schreibberechtigung fuer das GitHub-Ziel.
+  echo The upload did not work. The message above says why; most often the account may not write to this repository.
 ) else (
-  echo Fertig. ORBIT laedt seine gepruefte Arbeit ab jetzt selbst hoch.
+  echo Done. From now on ORBIT uploads its tested changes by itself.
 )
 pause
 endlocal

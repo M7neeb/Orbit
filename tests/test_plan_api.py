@@ -4,7 +4,8 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
-from test_memory_api import chat_prompt, server
+from talk import known, say
+from test_memory_api import server
 
 
 @pytest.fixture(autouse=True)
@@ -14,83 +15,32 @@ def clean(orbit):
     orbit.fake({"reset": True, "loaded": []})
 
 
-def say(api, text, conversation="p"):
-    status, body = api("/api/chat", {"message": text, "conversation_id": conversation})
-    assert status == 200, body
-    return body["response"]
-
-
 def plan(api):
     return api("/api/plan")[1]
 
 
 def test_chat_fills_the_planner_and_it_survives_a_restart(orbit, tmp_path):
+    tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
     with server(orbit, tmp_path) as api:
-        assert say(api, "Neues Projekt: Courseify") == "Projekt angelegt: Courseify"
-        reply = say(api, "Neue Aufgabe: Logo machen für Projekt Courseify bis Freitag")
-        assert reply.startswith("Aufgabe gespeichert: Logo machen · Projekt Courseify · fällig")
-        assert "Termin eingetragen: Zahnarzt" in say(api, "Termin am 12.12. um 10 Uhr Zahnarzt")
-        assert say(api, "Notiz für Projekt Mathe: Kapitel 4 wiederholen") == "Notiz gespeichert · Projekt Mathe (neu angelegt)."
-        assert "Ich erinnere dich" in say(api, "Erinner mich morgen um 15 Uhr an das Referat")
-        assert orbit.fake()["plan_asks"] == 0, "clear commands need no model"
+        said = say(orbit, api, "Plan this", ("project_add", {"name": "Courseify"}), ("task_add", {"title": "Logo", "project": "courseify", "date": tomorrow}),
+                   ("task_add", {"title": "Essay", "date": tomorrow, "time": "15:00", "remind": True}), ("calendar_add", {"title": "Dentist", "date": tomorrow, "time": "10:00"}),
+                   ("note_save", {"text": "Repeat chapter 4", "project": "Maths"}))
+        assert [s["state"] for s in said.steps] == ["done"] * 5, said.steps
     with server(orbit, tmp_path) as api:
         p = plan(api)
-        assert sorted(x["name"] for x in p["projects"]) == ["Courseify", "Mathe"]
+        assert sorted(x["name"] for x in p["projects"]) == ["Courseify", "Maths"]
         courseify = next(x for x in p["projects"] if x["name"] == "Courseify")
         assert courseify["open_tasks"] == 1
         titles = {t["title"]: t for t in p["tasks"]}
-        assert titles["Logo machen"]["project_id"] == courseify["id"] and titles["Logo machen"]["due_date"]
-        tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
-        assert (titles["Referat"]["due_date"], titles["Referat"]["remind_at"]) == (tomorrow, f"{tomorrow}T15:00")
-        assert [(e["title"], e["time"]) for e in p["events"]] == [("Zahnarzt", "10:00")]
-        assert p["notes"][0]["body"] == "Kapitel 4 wiederholen"
-
-
-def test_finish_move_delete_and_list_by_chat(orbit, tmp_path):
-    with server(orbit, tmp_path) as api:
-        say(api, "Aufgabe: Milch kaufen heute")
-        say(api, "Aufgabe: Referat Geschichte morgen")
-        say(api, "Termin morgen um 9 Uhr Zahnarzt")
-        listed = say(api, "Was steht in den nächsten Tagen an?")
-        assert "Zahnarzt" in listed and "Milch kaufen" in listed and "Referat Geschichte" in listed
-        assert say(api, "Milch kaufen ist erledigt") == "Erledigt: Milch kaufen. Noch 1 offen."
-        assert "Ich finde keine offene Aufgabe" in say(api, "Fußball ist erledigt")
-        assert say(api, "Verschieb den Zahnarzt auf Montag").startswith("Verschoben: Zahnarzt → ")
-        event = plan(api)["events"][0]
-        assert event["time"] == "09:00" and dt.date.fromisoformat(event["date"]).weekday() == 0
-        assert say(api, "Lösche die Aufgabe Referat") == "Gelöscht: Aufgabe „Referat Geschichte“."
-        assert [t["title"] for t in plan(api)["tasks"] if not t["done_at"]] == []
-
-
-def test_loose_wording_goes_to_the_model(orbit, tmp_path):
-    friday = dt.date.today() + dt.timedelta(days=3)
-    orbit.fake({"plan": {"aktion": "aufgabe", "titel": "Referat fertig machen", "datum": friday.isoformat(), "uhrzeit": None, "projekt": None, "rueckfrage": None}})
-    with server(orbit, tmp_path) as api:
-        reply = say(api, "Ich muss bis Freitag noch das Referat fertig machen")
-        assert reply.startswith("Aufgabe gespeichert: Referat fertig machen")
-        assert plan(api)["tasks"][0]["due_date"] == friday.isoformat()
-        # A plain question with a planner word is answered by the chat, which knows the tasks.
-        asks = orbit.fake()["plan_asks"]
-        assert say(api, "Wann ist mein Referat fällig?").startswith("Antwort auf:")
-        assert orbit.fake()["plan_asks"] == asks
-        assert "Referat fertig machen" in chat_prompt(orbit)
-        assert "Heute ist" in chat_prompt(orbit)
-        # Ordinary chat never asks the planner model.
-        say(api, "Erzähl mir einen Witz")
-        assert orbit.fake()["plan_asks"] == asks
-
-
-def test_remind_me_about_that_reads_the_conversation(orbit, tmp_path):
-    orbit.fake({"plan": {"aktion": "aufgabe", "titel": "Mathe-Hausaufgaben", "datum": None, "uhrzeit": None, "projekt": None, "rueckfrage": None}})
-    with server(orbit, tmp_path) as api:
-        say(api, "Ich habe noch Mathe-Hausaufgaben auf")
-        reply = say(api, "Erinner mich Dienstag daran")
-        assert reply.startswith("Ich erinnere dich Dienstag") and reply.endswith("Mathe-Hausaufgaben.")
-        assert "Ich habe noch Mathe-Hausaufgaben auf" in orbit.fake()["plan_messages"]
-        orbit.fake({"plan": {"aktion": "aufgabe", "titel": "", "rueckfrage": "Woran genau soll ich dich erinnern?"}})
-        assert say(api, "Erinner mich morgen daran") == "Woran genau soll ich dich erinnern?"
-        assert len(plan(api)["tasks"]) == 1, "nothing saved when unsure"
-        assert "Wann soll ich dich" in say(api, "Erinner mich an den Müll")
+        assert (titles["Logo"]["project_id"], titles["Logo"]["due_date"]) == (courseify["id"], tomorrow)
+        assert (titles["Essay"]["due_date"], titles["Essay"]["remind_at"]) == (tomorrow, f"{tomorrow}T15:00")
+        assert [(e["title"], e["time"]) for e in p["events"]] == [("Dentist", "10:00")]
+        assert p["notes"][0]["body"] == "Repeat chapter 4"
+        listed = say(orbit, api, "What is open?", ("task_list", {})).result
+        assert "Logo" in listed and "Essay" in listed and "project Courseify" in listed
+        assert "Open tasks: 2" in known(orbit)
+        assert say(orbit, api, "The logo is done", ("task_change", {"task": "Logo", "done": True})).result == "Done: Logo."
+        assert "Logo" not in say(orbit, api, "What is open?", ("task_list", {})).result
 
 
 def test_panels_edit_and_validate(orbit, tmp_path):

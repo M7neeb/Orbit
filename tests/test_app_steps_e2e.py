@@ -1,9 +1,10 @@
-"""What ORBIT does during an answer,: its steps, its questions, found files and sources."""
+"""What ORBIT does during an answer: its steps, its questions, found files and sources."""
 from __future__ import annotations
 
 import json
 
 import pytest
+from talk import say
 from test_memory_api import server, wait
 from test_app_e2e import ask, clean, no_overflow, open_page, ready, size  # noqa: F401
 from test_app_mail_web_e2e import pages  # noqa: F401
@@ -47,7 +48,7 @@ def test_steps_questions_and_files(orbit, tmp_path, pc, size):  # noqa: F811
         no_overflow(page)
         page.reload()
         files.wait_for()
-        api("/api/chat", {"message": "Such die Datei Referat"})
+        say(orbit, api, "Find the file Referat", ("pc_files", {"action": "find", "name": "Referat"}), chat="other")
         files.get_by_role("button", name="Open Referat alt.docx").click()
         page.get_by_text("This list is old. Ask for the file again.").wait_for()
 

@@ -70,5 +70,5 @@ def check(root: Path | None = None, project_root: Path | None = None) -> str:
 if __name__ == "__main__":
     result = check()
     if result == "rolled_back":
-        print("ORBIT startete nach seiner letzten Selbstaenderung nicht. Die vorherige Fassung wurde wiederhergestellt.")
+        print("ORBIT did not start after its last change to itself. The version before it was put back.")
     sys.exit(0)

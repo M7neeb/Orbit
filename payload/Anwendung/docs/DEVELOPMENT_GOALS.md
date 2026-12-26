@@ -1,7 +1,7 @@
 # ORBIT development goals
 
-ORBIT reads this file at the start of every self-development cycle. The user interface stays German;
-this file is English so everyone working on ORBIT can read it.
+ORBIT reads this file at the start of every self-development cycle. The user interface is in
+English.
 
 ## Main goal
 ORBIT grows step by step into a personal assistant that runs entirely on the user's own PC. It plans,

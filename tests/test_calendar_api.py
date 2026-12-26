@@ -1,4 +1,4 @@
-"""Outside calendars end to end: iCloud and Google in Termine and in the chat, new appointments written to iCloud."""
+"""Outside calendars end to end: iCloud and Google on the Calendar screen and in the chat, new appointments written to iCloud."""
 from __future__ import annotations
 
 import datetime as dt
@@ -6,6 +6,7 @@ import json
 import time
 
 import pytest
+from talk import say
 from test_mail_api import PASSWORD, box, connect  # noqa: F401  (box is a fixture)
 from test_memory_api import server, wait
 
@@ -55,36 +56,12 @@ def sync(api):
     return body
 
 
-def test_icloud_calendars_show_in_termine_and_the_chat(orbit, tmp_path, dav):
-    orbit.fake({"caldav": {"events": {"home": {"a.ics": ics("a", stamp(tomorrow(), 14), "Zahnarzt", "LOCATION:Praxis")},
-                                      "shared": {"f.ics": ics("f", stamp(tomorrow(), 18), "Familienessen")}}}})
-    with server(orbit, tmp_path) as api:
-        connect(api, dav)
-        sync(api)
-        listed = api("/api/calendars")[1]
-        assert [(c["name"], c["source"], c["writable"], c["shown"]) for c in listed["calendars"]] == [
-            ("Privat", "icloud", True, True), ("Schule", "icloud", True, True), ("Familie", "icloud", False, True)]
-        assert listed["target"] == listed["calendars"][0]["id"], "new appointments go to the first iCloud calendar"
-        zahnarzt = titled(api, "Zahnarzt")
-        assert len(zahnarzt) == 1 and (zahnarzt[0]["date"], zahnarzt[0]["time"], zahnarzt[0]["place"]) == (tomorrow().isoformat(), "14:00", "Praxis")
-        assert zahnarzt[0]["calendar_name"] == "Privat" and zahnarzt[0]["color"] == "#34AADC" and zahnarzt[0]["editable"] is True
-        assert titled(api, "Familienessen")[0]["editable"] is False
-        assert "Zahnarzt" in api("/api/chat", {"message": "Was habe ich morgen?"})[1]["response"]
-
-        shown = {c["id"]: c["id"] != listed["calendars"][2]["id"] for c in listed["calendars"]}
-        assert api("/api/settings/calendars", {"shown": shown, "target": listed["target"]})[0] == 200
-        sync(api)
-        assert titled(api, "Familienessen") == [], "a hidden calendar leaves Termine"
-        sync(api)
-        assert len(titled(api, "Zahnarzt")) == 1, "syncing twice adds nothing"
-
-
 def test_new_appointment_goes_to_icloud_with_an_alarm_once(orbit, tmp_path, dav):
     with server(orbit, tmp_path) as api:
         connect(api, dav)
         sync(api)
-        reply = api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})[1]["response"]
-        assert reply.startswith("Termin eingetragen: Zahnarzt") and "Privat" in reply
+        reply = add(orbit, api)
+        assert reply.startswith("Added as id") and "Zahnarzt" in reply and "(calendar “Privat”)" in reply
         stored = list(fake_events(orbit).values())
         assert len(stored) == 1 and "TRIGGER:-PT15M" in stored[0]["ics"] and "SUMMARY:Zahnarzt" in stored[0]["ics"]
         assert len(titled(api, "Zahnarzt")) == 1
@@ -121,7 +98,7 @@ def test_deleted_on_the_iphone_disappears_and_a_failed_sync_keeps_rows(orbit, tm
         orbit.fake({"caldav": {"down": True}})
         body = sync(api)
         assert titled(api, "Elternabend"), "nothing is removed when iCloud does not answer"
-        assert body["problems"] and "iCloud antwortet gerade nicht." in json.dumps(body["problems"])
+        assert body["problems"] and "iCloud does not answer right now." in json.dumps(body["problems"])
         orbit.fake({"caldav": {"down": False, "events": {"home": {}}}})
         sync(api)
         assert titled(api, "Elternabend") == []
@@ -131,9 +108,8 @@ def test_move_and_delete_from_the_chat(orbit, tmp_path, dav):
     with server(orbit, tmp_path) as api:
         connect(api, dav)
         sync(api)
-        api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})
-        reply = api("/api/chat", {"message": "Verschieb den Zahnarzt auf übermorgen um 10 Uhr"})[1]["response"]
-        assert reply.startswith("Verschoben: Zahnarzt"), reply
+        add(orbit, api)
+        assert move(orbit, api, "Zahnarzt", time="10:00").startswith("Changed: Zahnarzt")
         day = (tomorrow() + dt.timedelta(days=1)).isoformat()
         assert (titled(api, "Zahnarzt")[0]["date"], titled(api, "Zahnarzt")[0]["time"]) == (day, "10:00")
         stored = list(fake_events(orbit).values())[0]["ics"]
@@ -141,11 +117,10 @@ def test_move_and_delete_from_the_chat(orbit, tmp_path, dav):
         sync(api)
         assert (titled(api, "Zahnarzt")[0]["date"], titled(api, "Zahnarzt")[0]["time"]) == (day, "10:00")
 
-        asked = api("/api/chat", {"message": "Lösche den Termin Zahnarzt"})[1]
-        assert asked["ask"]["kind"] == "calendar_delete" and "Zahnarzt" in asked["response"]
+        asked = say(orbit, api, "Delete the dentist", ("delete_item", {"kind": "event", "item": "Zahnarzt"})).ask
+        assert asked["kind"] == "calendar_delete" and asked["text"].startswith("Delete “Zahnarzt”") and "“Privat”" in asked["text"]
         assert len(fake_events(orbit)) == 1, "nothing deleted before the tap"
-        done = api("/api/ask", {"id": asked["ask"]["id"], "yes": True})[1]
-        assert done["response"].startswith("Gelöscht")
+        assert api("/api/ask", {"id": asked["id"], "yes": True})[1]["response"].startswith("Deleted")
         assert fake_events(orbit) == {} and titled(api, "Zahnarzt") == []
 
 
@@ -157,7 +132,7 @@ def test_panel_delete_asks_and_cancel_keeps_it(orbit, tmp_path, dav):
         row = titled(api, "Elternabend")[0]
         status, body = api(f"/api/plan/events/{row['id']}", method="DELETE")
         assert status == 409 and body["detail"]["ask"]["kind"] == "calendar_delete"
-        assert api("/api/ask", {"id": body["detail"]["ask"]["id"], "yes": False})[1]["response"] == "Abgebrochen. Der Termin bleibt."
+        assert api("/api/ask", {"id": body["detail"]["ask"]["id"], "yes": False})[1]["response"] == "Cancelled. The appointment stays."
         assert titled(api, "Elternabend") and fake_events(orbit)
 
 
@@ -181,10 +156,10 @@ def test_read_only_and_series_are_not_changed(orbit, tmp_path, dav):
         connect(api, dav)
         sync(api)
         assert len(titled(api, "Training")) >= 4
-        reply = api("/api/chat", {"message": "Verschieb das Familienessen auf übermorgen"})[1]["response"]
-        assert reply == "Diesen Termin änderst du im Kalender „Familie“.", reply
-        reply = api("/api/chat", {"message": "Verschieb das Training auf übermorgen"})[1]["response"]
-        assert "Serientermin" in reply
+        assert "You can change this appointment in the calendar “Familie”." in move(orbit, api, "Familienessen")
+        assert "“Training” repeats." in move(orbit, api, "Training")
+        gone = say(orbit, api, "Delete it", ("delete_item", {"kind": "event", "item": "Familienessen"}))
+        assert not gone.asks and gone.step["state"] == "failed"
         row = titled(api, "Familienessen")[0]
         assert api(f"/api/plan/events/{row['id']}", {"time": "19:00"}, method="PUT")[0] == 409
         assert api(f"/api/plan/events/{row['id']}", method="DELETE")[0] == 409
@@ -196,14 +171,12 @@ def test_icloud_down_when_adding_keeps_it_in_orbit(orbit, tmp_path, dav):
         connect(api, dav)
         sync(api)
         orbit.fake({"caldav": {"fail_put": True}})
-        reply = api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})[1]["response"]
-        assert "iCloud antwortet gerade nicht" in reply and "in ORBIT gespeichert" in reply
-        row = titled(api, "Zahnarzt")[0]
-        assert row["calendar"] is None
-        note = "Nur in ORBIT gespeichert: iCloud antwortet gerade nicht."
+        assert "(saved in ORBIT, iCloud does not answer right now)" in add(orbit, api)
+        assert titled(api, "Zahnarzt")[0]["calendar"] is None
+        note = "Saved only in ORBIT: iCloud does not answer right now."
         added = api("/api/plan/events", {"title": "Training", "date": tomorrow().isoformat(), "time": "17:00"})[1]
         quick = api("/api/plan/quick", {"kind": "event", "text": "Kino morgen 20 Uhr"})[1]
-        assert added["note"] == note and quick["note"] == note, "the Termine panel says so too"
+        assert added["note"] == note and quick["note"] == note, "the Calendar screen says so too"
         orbit.fake({"caldav": {"fail_put": False}})
         assert "note" not in api("/api/plan/events", {"title": "Lauf", "date": tomorrow().isoformat()})[1]
 
@@ -231,8 +204,8 @@ def test_google_calendar_through_its_ical_address(orbit, tmp_path, dav, monkeypa
 
 def test_without_icloud_appointments_stay_in_orbit(orbit, tmp_path, dav):
     with server(orbit, tmp_path) as api:
-        reply = api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})[1]["response"]
-        assert reply.startswith("Termin eingetragen: Zahnarzt") and "Privat" not in reply
+        reply = add(orbit, api)
+        assert reply.startswith("Added as id") and "calendar" not in reply
         assert titled(api, "Zahnarzt")[0]["calendar"] is None
         assert wait(lambda: api("/api/calendars")[1]["calendars"] == [])
 
@@ -271,8 +244,7 @@ def test_a_lost_answer_after_saving_makes_no_second_copy(orbit, tmp_path, dav):
         connect(api, dav)
         sync(api)
         orbit.fake({"caldav": {"lose_put_answer": True}})
-        reply = api("/api/chat", {"message": "Termin morgen um 15 Uhr Zahnarzt"})[1]["response"]
-        assert "Privat" in reply, reply
+        assert "“Privat”" in add(orbit, api)
         orbit.fake({"caldav": {"lose_put_answer": False}})
         assert len(fake_events(orbit)) == 1
         sync(api)
@@ -287,7 +259,39 @@ def test_only_the_chosen_calendar_is_changed(orbit, tmp_path, dav):
         sync(api)
         row = titled(api, "Klausur")[0]
         assert row["calendar_name"] == "Schule" and row["editable"] is False, "new appointments go to Privat, so Schule is only shown"
-        reply = api("/api/chat", {"message": "Verschieb die Klausur auf übermorgen"})[1]["response"]
-        assert reply == "Diesen Termin änderst du im Kalender „Schule“.", reply
+        assert "You can change this appointment in the calendar “Schule”." in move(orbit, api, "Klausur")
         assert api(f"/api/plan/events/{row['id']}", method="DELETE")[0] == 409
         assert "k.ics" in fake_events(orbit, "work")
+
+
+def add(orbit, api, title="Zahnarzt", day=None, clock="15:00"):
+    return say(orbit, api, f"Add {title}", ("calendar_add", {"title": title, "date": (day or tomorrow()).isoformat(), "time": clock})).result
+
+
+def move(orbit, api, title, **changes):
+    return say(orbit, api, f"Move {title}", ("calendar_change", {"event": title, "date": (tomorrow() + dt.timedelta(days=1)).isoformat(), **changes})).result
+
+
+def test_icloud_calendars_show_in_the_calendar_and_the_chat(orbit, tmp_path, dav):
+    orbit.fake({"caldav": {"events": {"home": {"a.ics": ics("a", stamp(tomorrow(), 14), "Zahnarzt", "LOCATION:Praxis")},
+                                      "shared": {"f.ics": ics("f", stamp(tomorrow(), 18), "Familienessen")}}}})
+    with server(orbit, tmp_path) as api:
+        connect(api, dav)
+        sync(api)
+        listed = api("/api/calendars")[1]
+        assert [(c["name"], c["source"], c["writable"], c["shown"]) for c in listed["calendars"]] == [
+            ("Privat", "icloud", True, True), ("Schule", "icloud", True, True), ("Familie", "icloud", False, True)]
+        assert listed["target"] == listed["calendars"][0]["id"], "new appointments go to the first iCloud calendar"
+        zahnarzt = titled(api, "Zahnarzt")
+        assert len(zahnarzt) == 1 and (zahnarzt[0]["date"], zahnarzt[0]["time"], zahnarzt[0]["place"]) == (tomorrow().isoformat(), "14:00", "Praxis")
+        assert zahnarzt[0]["calendar_name"] == "Privat" and zahnarzt[0]["color"] == "#34AADC" and zahnarzt[0]["editable"] is True
+        assert titled(api, "Familienessen")[0]["editable"] is False
+        day = tomorrow().isoformat()
+        assert "14:00: Zahnarzt, at Praxis" in say(orbit, api, "What is on tomorrow?", ("calendar_list", {"from": day, "to": day})).result
+
+        shown = {c["id"]: c["id"] != listed["calendars"][2]["id"] for c in listed["calendars"]}
+        assert api("/api/settings/calendars", {"shown": shown, "target": listed["target"]})[0] == 200
+        sync(api)
+        assert titled(api, "Familienessen") == [], "a hidden calendar leaves the screen"
+        sync(api)
+        assert len(titled(api, "Zahnarzt")) == 1, "syncing twice adds nothing"

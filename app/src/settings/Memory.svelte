@@ -14,7 +14,7 @@
   });
   async function forget(e: SubmitEvent) {
     e.preventDefault();
-    if (await memory.change('/api/memory/forget-all', { confirm: 'ALLES LÖSCHEN' }, { note: 'ORBIT has forgotten everything it had noted about you. Your chats are still there.' })) typed = '';
+    if (await memory.change('/api/memory/forget-all', { confirm: 'FORGET EVERYTHING' }, { note: 'ORBIT has forgotten everything it had noted about you. Your chats are still there.' })) typed = '';
   }
 </script>
 

@@ -9,6 +9,7 @@ import time
 import pytest
 
 from conftest import REPO, call, free_port, start
+from talk import say
 
 sys.path.insert(0, str(REPO / "payload" / "Anwendung"))
 from backend.workshop import Workshop  # noqa: E402
@@ -49,7 +50,7 @@ def test_kept_change_is_tested_committed_and_reported(orbit, selfdev):
     state = wait(lambda: (s := run_state(orbit))["run"]["status"].startswith("paused") and s, 240, "the cycle")
     cycle = state["cycles"][0]
     assert cycle["status"] == "accepted", f"{cycle['test_report']}\n{cycle['error']}"
-    assert "Tests: bestanden" in cycle["test_report"] and "Startprobe: bestanden" in cycle["test_report"], cycle["test_report"]
+    assert "Tests: passed" in cycle["test_report"] and "Trial start: passed" in cycle["test_report"], cycle["test_report"]
     assert (orbit.root / NOTE).read_text(encoding="utf-8") == "# Notiz\n"
     assert (orbit.root / "Werkstatt" / "payload" / NOTE).exists()
     kept = orbit.api("/api/dev/summary")[1]["kept"]
@@ -81,9 +82,7 @@ def test_fullscreen_game_pauses_an_idle_run(orbit, selfdev):
 def test_chatting_pauses_an_idle_run_and_gets_an_answer(orbit, selfdev):
     start_idle_run(orbit)
     orbit.idle({})  # idle time unknown: the scheduler neither starts nor stops anything
-    status, body = orbit.api("/api/chat", {"message": "Hallo", "conversation_id": "idle"})
-    assert status == 200, body
-    assert body["response"] == "Antwort auf: Hallo"
+    assert say(orbit, orbit, "Hello", chat="idle").text == "Answer to: Hello"
     assert run_state(orbit)["run"]["status"] == "paused_user_back"
 
 

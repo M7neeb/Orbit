@@ -40,16 +40,16 @@ def test_installer_writes_the_same_version():
 
 
 def test_update_script_matches_version():
-    script = f"Update_ORBIT_auf_{VERSION}.ps1"
+    script = f"Update_ORBIT_to_{VERSION}.ps1"
     assert (REPO / script).exists()
     assert script in read("UPDATE-ORBIT.bat")
-    assert len(list(REPO.glob("Update_ORBIT_auf_*.ps1"))) == 1
-    assert f"auf {VERSION}" in read(script)
+    assert len(list(REPO.glob("Update_ORBIT_to_*.ps1"))) == 1
+    assert f"to {VERSION}" in read(script)
 
 
 def test_user_docs_name_the_same_version():
     assert read("payload/README_ORBIT.txt").startswith(f"ORBIT {VERSION}")
-    assert f"ORBIT_Selbstentwicklungs_Installer_{VERSION}" in read("README_INSTALLATION.txt")
+    assert f"ORBIT_{VERSION}" in read("README_INSTALLATION.txt")
 
 
 def test_batch_files_call_scripts_that_exist():
@@ -70,7 +70,7 @@ def test_powershell_with_umlauts_has_bom(path):
 def test_release_zip_contents(tmp_path):
     zip_path = build_release.build(tmp_path)
     assert zip_path.name == f"ORBIT_{VERSION}.zip"
-    top = f"ORBIT_Selbstentwicklungs_Installer_{VERSION}/"
+    top = f"ORBIT_{VERSION}/"
     with zipfile.ZipFile(zip_path) as zf:
         names = zf.namelist()
         assert all(n.startswith(top) for n in names)
@@ -83,7 +83,7 @@ def test_release_zip_contents(tmp_path):
             assert unwanted not in rel
         assert not any(r.startswith(("tests/", "tools/", "desktop/")) or "__pycache__" in r for r in rel)
         assert not any(part.startswith(".") for r in rel for part in r.split("/")[:-1]), "hidden folder in package"
-        update_script = read(f"Update_ORBIT_auf_{VERSION}.ps1")
+        update_script = read(f"Update_ORBIT_to_{VERSION}.ps1")
         listed_files = re.findall(r"'([^'\s]+\.(?:py|bat|txt|html|md|js|webmanifest|png|woff2|css|bin))'", update_script)
         assert len(listed_files) >= 10
         listed_set = {"payload/" + f.replace("\\", "/") for f in listed_files}
@@ -118,11 +118,11 @@ def test_update_notes_come_from_the_readme():
 
     readme = read("payload/README_ORBIT.txt")
     text = make_latest_json.notes(readme, VERSION)
-    assert text.startswith("- ") and "NEU IN" not in text
-    assert make_latest_json.notes("NEU IN 0.6.1 (Fehlerbehebung)\n- a\n- b\n\nNEU IN 0.6.0\n- c\n", "0.6.1") == "- a\n- b"
+    assert text.startswith("- ") and "NEW IN" not in text
+    assert make_latest_json.notes("NEW IN 0.6.1 (bug fix)\n- a\n- b\n\nNEW IN 0.6.0\n- c\n", "0.6.1") == "- a\n- b"
     with pytest.raises(SystemExit):
         make_latest_json.notes(readme, "99.0.0")
-    entry = make_latest_json.latest("0.6.1", "ORBIT_0.6.1_x64-setup.exe", "c2ln\n", "NEU IN 0.6.1\n- a\n")
+    entry = make_latest_json.latest("0.6.1", "ORBIT_0.6.1_x64-setup.exe", "c2ln\n", "NEW IN 0.6.1\n- a\n")
     assert entry["platforms"]["windows-x86_64"] == {
         "signature": "c2ln", "url": "https://github.com/M7neeb/Orbit/releases/download/v0.6.1/ORBIT_0.6.1_x64-setup.exe"}
 
@@ -161,3 +161,33 @@ def test_built_files_match_the_checksums_in_the_page():
         assert hashlib.sha256((front / path).read_bytes()).hexdigest().startswith(mark), path
         said = subprocess.run(["git", "check-attr", "text", f"payload/Anwendung/frontend/{path}"], cwd=REPO, capture_output=True, text=True).stdout
         assert said.strip().endswith("unset"), f"git may change the line endings of {path}"
+
+
+GERMAN = re.compile(r"[äöüß]|\b(?:der|das|den|dem|eine|einen|kein|keine|nicht|und|oder|ist|sind|wird|wurde|werden|haben|bitte|ohne|nach|beim|vom|zum|noch|schon|auch|"
+                    r"wieder|gibt|kann|kannst|Einstellungen|Datei|Dateien|Fehler|bestanden|fehlgeschlagen|gespeichert|gestartet|abgebrochen|Aufgaben?|Termine?|"
+                    r"Heute|Uhr|Nutzer|Quellen|Betreff|Stundenplan|Raum|Raumwechsel|für|du|dein|ich)\b", re.I)
+# Files that read German words a person may type or that older versions of ORBIT saved.
+READS_GERMAN = {"payload/Anwendung/backend/planner.py", "payload/Anwendung/backend/brains.py", "payload/Anwendung/backend/memory.py", "app/src/lib/old.ts"}
+GERMAN_LINES = ('_TITLES = {"herrn"', 'for a, b in (("ä", "ae")', '"Müller, Hans"', '"Ubung"', "_BY_NAME = re.compile", "SOURCES_TEXT", "SOURCE_LINE", "Datei: 'From a file'")
+
+
+def test_everything_orbit_says_is_english():
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
+    shipped = [f for f in files if (REPO / f).is_file() and f not in READS_GERMAN and Path(f).suffix in {".py", ".ts", ".svelte", ".rs", ".ps1", ".bat", ".md", ".txt", ".html", ".yml"}
+               and not re.search(r"(^|/)(tests|next|extensions)/|Originalvorlage|frontend/index\.html$", f)]
+    assert len(shipped) > 100
+    found = [f"{f}:{n}: {line.strip()[:120]}" for f in shipped for n, line in enumerate(read(f).splitlines(), 1)
+             if GERMAN.search(line) and not any(allowed in line for allowed in GERMAN_LINES)]
+    assert not found, "\n".join(found)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows PowerShell")
+def test_powershell_scripts_have_no_syntax_errors():
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.ps1"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
+    paths = [str(REPO / f) for f in files if (REPO / f).is_file()]
+    assert len(paths) >= 5
+    # As a program sees them: Windows PowerShell reads a file without a mark at its start in the old Windows alphabet.
+    script = ("$bad = 0; foreach ($f in $args) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e);"
+              " foreach ($x in $e) { $bad = 1; Write-Output ($f + ':' + $x.Extent.StartLineNumber + ' ' + $x.Message) } }; exit $bad")
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", "& {" + script + "} " + " ".join(f"'{p}'" for p in paths)], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr

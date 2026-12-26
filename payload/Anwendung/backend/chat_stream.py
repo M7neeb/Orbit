@@ -497,7 +497,6 @@ async def work(run: Run) -> None:
     for step in run.steps:
         if step["state"] == "running":
             step["state"] = "failed"
-    orbit.CHAT_STATUS.pop(run.origin, None)
     try:
         kept = finish(run, status, error)
     except Exception as exc:

@@ -8,6 +8,7 @@ import json
 import http_ece
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from talk import say
 from test_memory_api import server, wait
 from test_phone_api import PHONE, ask, pair
 
@@ -90,7 +91,7 @@ def test_missed_reminders_come_as_one_summary(orbit, tmp_path):
             due_task(api, f"Aufgabe {i}", minutes_ago=120 + i)
         tick(api)
         got = wait(phone.received)
-        assert [(g["title"], g["body"]) for g in got] == [("5 Erinnerungen verpasst", "Aufgabe 4, Aufgabe 3, Aufgabe 2, und 2 weitere")]
+        assert [(g["title"], g["body"]) for g in got] == [("5 missed reminders", "Aufgabe 4, Aufgabe 3, Aufgabe 2, and 2 more")]
         assert got[0]["url"] == "/" and "kind" not in got[0]
         tick(api)
         assert len(phone.received()) == 1
@@ -135,13 +136,13 @@ def test_done_on_any_channel_closes_it_everywhere(orbit, tmp_path):
 def test_reply_push_only_to_the_phone_that_asked(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
         a, b = Phone(orbit, api, "a"), Phone(orbit, api, "b")
-        status, body, _ = ask(api, "/api/chat", {"message": "Hallo vom Handy"}, host=PHONE, cookie=a.cookie)
-        assert status == 200
+        answer = say(orbit, api, "Hello from the phone", chat="walk", cookie=a.cookie)
+        assert answer.status == "done"
         got = wait(a.received)
-        assert got[0]["tag"] == "reply" and got[0]["title"] == "ORBIT" and got[0]["body"] == body["response"][:140]
-        assert got[0]["url"] == f"/#/chat/{body['conversation_id']}", "the tap leads to the answer"
+        assert got[0]["tag"] == "reply" and got[0]["title"] == "ORBIT" and got[0]["body"] == answer.text[:140]
+        assert got[0]["url"] == "/#/chat/walk", "the tap leads to the answer"
         assert b.received() == []
-        api("/api/chat", {"message": "Hallo vom PC"})
+        say(orbit, api, "Hello from the PC")
         assert len(a.received()) == 1, "messages typed at the PC send nothing"
 
 
@@ -159,7 +160,7 @@ def test_no_reply_buzz_while_orbit_is_open_on_the_phone(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
         phone = Phone(orbit, api, "a")
         assert ask(api, "/api/phone/active", {"visible": True}, host=PHONE, cookie=phone.cookie)[0] == 200
-        ask(api, "/api/chat", {"message": "Hallo"}, host=PHONE, cookie=phone.cookie)
+        say(orbit, api, "Hello", cookie=phone.cookie)
         ask(api, "/api/phone/active", {"visible": False}, host=PHONE, cookie=phone.cookie)
-        ask(api, "/api/chat", {"message": "Noch was"}, host=PHONE, cookie=phone.cookie)
-        assert [g["body"] for g in wait(phone.received)] == ["Antwort auf: Noch was"]
+        say(orbit, api, "One more", cookie=phone.cookie)
+        assert [g["body"] for g in wait(phone.received)] == ["Answer to: One more"]

@@ -148,7 +148,7 @@ impl Backend {
                     self.adopt(&child);
                     *self.child.lock().unwrap() = Some(child);
                 }
-                Err(err) => return Some(format!("Python konnte nicht gestartet werden: {err}\n{}", self.paths.python.display())),
+                Err(err) => return Some(format!("Python could not be started: {err}\n{}", self.paths.python.display())),
             }
             // Wait without holding the lock, so stop() can kill the process meanwhile.
             loop {
@@ -178,7 +178,7 @@ impl Backend {
                     crashes += 1;
                     std::thread::sleep(Duration::from_secs(3));
                 }
-                Next::GiveUp => return Some(format!("Der ORBIT-Server ist {MAX_CRASHES}-mal hintereinander abgestürzt.\n\n{}", self.log_tail())),
+                Next::GiveUp => return Some(format!("ORBIT's server crashed {MAX_CRASHES} times in a row.\n\n{}", self.log_tail())),
             }
         }
     }

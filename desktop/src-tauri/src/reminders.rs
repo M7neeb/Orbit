@@ -13,14 +13,14 @@ use crate::backend::PORT;
 
 const POLL_EVERY: Duration = Duration::from_secs(30);
 const SNOOZE_MIN: u64 = 60;
-/// More missed reminders than this are listed as "und N weitere".
+/// More missed reminders than this are listed as "and N more".
 const LIST_MISSED: usize = 3;
 
 #[derive(Debug, PartialEq)]
 pub struct Notice {
     pub title: String,
     pub body: String,
-    /// The item behind the "Erledigt" and "In 1 Stunde" buttons; none for a summary.
+    /// The item behind the "Done" and "In 1 hour" buttons; none for a summary.
     pub item: Option<(String, i64)>,
     /// Everything this notice tells about, reported as shown once it is on screen.
     pub covers: Vec<(String, i64)>,
@@ -41,7 +41,7 @@ fn single(entry: &Value, missed: bool) -> Option<Notice> {
     let text = entry["text"].as_str().unwrap_or_default();
     Some(Notice {
         title: entry["title"].as_str()?.to_string(),
-        body: if missed { format!("Verpasst · {text}") } else { text.to_string() },
+        body: if missed { format!("Missed · {text}") } else { text.to_string() },
         // Only tasks and appointments get the buttons; the mail summary just opens ORBIT.
         item: item_of(entry).filter(|(kind, _)| matches!(kind.as_str(), "task" | "event")),
         covers: item_of(entry).into_iter().collect(),
@@ -63,10 +63,10 @@ pub fn notices(status: &Value) -> Vec<Notice> {
         n => {
             let mut names: Vec<String> = missed.iter().take(LIST_MISSED).filter_map(|e| e["title"].as_str().map(String::from)).collect();
             if n > LIST_MISSED {
-                names.push(format!("und {} weitere", n - LIST_MISSED));
+                names.push(format!("and {} more", n - LIST_MISSED));
             }
             let covers = missed.iter().filter_map(item_of).collect();
-            out.push(Notice { title: format!("{n} Erinnerungen verpasst"), body: names.join(", "), item: None, covers });
+            out.push(Notice { title: format!("{n} missed reminders"), body: names.join(", "), item: None, covers });
         }
     }
     out
@@ -118,8 +118,8 @@ fn show(app: &AppHandle, notice: &Notice) -> bool {
     if let Some(item) = &notice.item {
         toast = toast
             .scenario(Scenario::Reminder)
-            .add_button("Erledigt", &button_argument("done", item))
-            .add_button("In 1 Stunde", &button_argument("snooze", item));
+            .add_button("Done", &button_argument("done", item))
+            .add_button("In 1 hour", &button_argument("snooze", item));
     }
     let handle = app.clone();
     toast
@@ -170,43 +170,43 @@ mod tests {
     use super::*;
 
     fn entry(kind: &str, id: i64, title: &str) -> Value {
-        json!({"kind": kind, "id": id, "title": title, "text": "Fällig um 15:00 Uhr", "at": "2026-12-03T15:00"})
+        json!({"kind": kind, "id": id, "title": title, "text": "Due at 15:00", "at": "2026-12-03T15:00"})
     }
 
     #[test]
     fn one_notice_per_due_reminder_with_buttons() {
-        let status = json!({"enabled": true, "quiet": false, "due": [entry("task", 4, "Referat"), entry("event", 9, "Kino")], "missed": []});
+        let status = json!({"enabled": true, "quiet": false, "due": [entry("task", 4, "Essay"), entry("event", 9, "Cinema")], "missed": []});
         let list = notices(&status);
         assert_eq!(list.len(), 2);
-        let referat = ("task".to_string(), 4);
-        assert_eq!(list[0], Notice { title: "Referat".into(), body: "Fällig um 15:00 Uhr".into(), item: Some(referat.clone()), covers: vec![referat] });
+        let essay = ("task".to_string(), 4);
+        assert_eq!(list[0], Notice { title: "Essay".into(), body: "Due at 15:00".into(), item: Some(essay.clone()), covers: vec![essay] });
         assert_eq!(list[1].covers, vec![("event".to_string(), 9)]);
     }
 
     #[test]
     fn missed_reminders_come_as_one_summary() {
-        let missed: Vec<Value> = (1..=5).map(|i| entry("task", i, &format!("Aufgabe {i}"))).collect();
+        let missed: Vec<Value> = (1..=5).map(|i| entry("task", i, &format!("Task {i}"))).collect();
         let list = notices(&json!({"enabled": true, "quiet": false, "due": [], "missed": missed}));
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].title, "5 Erinnerungen verpasst");
-        assert_eq!(list[0].body, "Aufgabe 1, Aufgabe 2, Aufgabe 3, und 2 weitere");
+        assert_eq!(list[0].title, "5 missed reminders");
+        assert_eq!(list[0].body, "Task 1, Task 2, Task 3, and 2 more");
         assert_eq!(list[0].item, None);
         assert_eq!(list[0].covers.len(), 5, "all five count as shown, also those not named");
-        let one = notices(&json!({"enabled": true, "due": [], "missed": [entry("event", 2, "Arzt")]}));
-        assert_eq!(one[0].body, "Verpasst · Fällig um 15:00 Uhr");
+        let one = notices(&json!({"enabled": true, "due": [], "missed": [entry("event", 2, "Doctor")]}));
+        assert_eq!(one[0].body, "Missed · Due at 15:00");
         assert_eq!(one[0].item, Some(("event".into(), 2)));
     }
 
     #[test]
     fn mail_summary_has_no_buttons() {
-        let list = notices(&json!({"enabled": true, "quiet": false, "due": [entry("mail", 3, "Neue E-Mails")], "missed": []}));
-        assert_eq!(list[0].item, None, "Erledigt and In 1 Stunde make no sense for mail; a click opens ORBIT");
+        let list = notices(&json!({"enabled": true, "quiet": false, "due": [entry("mail", 3, "New mail")], "missed": []}));
+        assert_eq!(list[0].item, None, "Done and In 1 hour make no sense for mail; a click opens ORBIT");
         assert_eq!(list[0].covers, vec![("mail".to_string(), 3)]);
     }
 
     #[test]
     fn nothing_while_off_or_a_game_runs() {
-        let due = json!([entry("task", 1, "Lernen")]);
+        let due = json!([entry("task", 1, "Study")]);
         assert!(notices(&json!({"enabled": false, "quiet": false, "due": due, "missed": []})).is_empty());
         assert!(notices(&json!({"enabled": true, "quiet": true, "due": due, "missed": []})).is_empty());
         assert!(notices(&json!({"detail": "Not Found"})).is_empty(), "an older backend has no reminders");

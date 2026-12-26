@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from email.message import EmailMessage
 from typing import Iterator
 
-LOGIN_FAILED = "Anmeldung abgelehnt. Prüf die Adresse und das App-Passwort."
-NO_ANSWER = "Der Mailserver antwortet nicht."
+LOGIN_FAILED = "Sign-in refused. Check the address and the app password."
+NO_ANSWER = "The mail server does not answer."
 TIMEOUT = 20
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 NETWORK = (OSError, socket.timeout, ssl.SSLError, imaplib.IMAP4.abort, smtplib.SMTPServerDisconnected, EOFError)
@@ -28,7 +28,7 @@ def _plain(host: str) -> bool:
     if os.environ.get("ORBIT_MAIL_PLAIN") != "1":
         return False
     if host != "127.0.0.1":
-        raise MailError("Ohne Verschlüsselung geht nur ein Testserver auf diesem PC.")
+        raise MailError("Without encryption only a test server on this PC is allowed.")
     return True
 
 
@@ -84,7 +84,7 @@ def _smtp(account: dict, password: str) -> Iterator[smtplib.SMTP]:
             raise MailError(LOGIN_FAILED) from e
         yield server
     except smtplib.SMTPRecipientsRefused as e:
-        raise MailError("Der Mailserver nimmt diese Adresse nicht an: " + ", ".join(e.recipients)) from e
+        raise MailError("The mail server does not accept this address: " + ", ".join(e.recipients)) from e
     except (*NETWORK, smtplib.SMTPException) as e:
         raise MailError(NO_ANSWER) from e
     finally:

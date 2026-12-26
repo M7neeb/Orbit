@@ -63,12 +63,12 @@ class Buttons(unittest.TestCase):
             self.assertEqual(telegram.handle_update(button(data), LINKED), [("ack", "cb1")], data)
 
     def test_reminder_message_has_two_buttons(self):
-        text, markup = telegram.reminder_message({"title": "Referat", "body": "Fällig um 15:00 Uhr", "kind": "task", "id": 4})
-        self.assertEqual(text, "Referat\nFällig um 15:00 Uhr")
+        text, markup = telegram.reminder_message({"title": "Referat", "body": "Due at 15:00", "kind": "task", "id": 4})
+        self.assertEqual(text, "Referat\nDue at 15:00")
         self.assertEqual(markup, {"inline_keyboard": [[{"text": "Done", "callback_data": "done:task:4"},
                                                        {"text": "In 1 hour", "callback_data": "snooze:task:4"}]]})
-        text, markup = telegram.reminder_message({"title": "3 Erinnerungen verpasst", "body": "A, B, C"})
-        self.assertEqual((text, markup), ("3 Erinnerungen verpasst\nA, B, C", None), "a summary has no buttons")
+        text, markup = telegram.reminder_message({"title": "3 missed reminders", "body": "A, B, C"})
+        self.assertEqual((text, markup), ("3 missed reminders\nA, B, C", None), "a summary has no buttons")
 
 
 class PcButtons(unittest.TestCase):

@@ -48,7 +48,7 @@ def new_code() -> str:
 
 def call(token: str, method: str, payload: Optional[dict] = None, timeout: float = 15.0, files: Optional[dict] = None):
     if not valid_token(token):
-        raise TelegramError("ungültiger Schlüssel", unauthorized=True)
+        raise TelegramError("invalid key", unauthorized=True)
     try:
         url = f"{api_base()}/bot{token}/{method}"
         if files:
@@ -60,7 +60,7 @@ def call(token: str, method: str, payload: Optional[dict] = None, timeout: float
     except httpx.HTTPError as exc:
         raise TelegramError(f"{method}: {type(exc).__name__}") from None
     if r.status_code in (401, 404):
-        raise TelegramError(f"{method}: Schlüssel abgelehnt", unauthorized=True)
+        raise TelegramError(f"{method}: key refused", unauthorized=True)
     try:
         data = r.json()
     except ValueError:

@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 import pytest
+from talk import say
 from test_memory_api import server, wait
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -247,7 +248,8 @@ def test_the_brain_follows_the_content(orbit, data, llama):
 
 def test_used_memories_light_up(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        api("/api/chat", {"message": "Merk dir: Ich trinke gern Tee.", "conversation_id": "old"})
+        say(orbit, api, "Merk dir: Ich trinke gern Tee.", ("remember", {"fact": "Der Nutzer trinkt gern Tee."}), chat="old")
+        orbit.fake({"tool_calls": None})
         assert wait(lambda: api("/api/memory")[1]["memories"])
         page, errors = open_page(pw, api.url)
         ask(page, "Was trinke ich gern?")

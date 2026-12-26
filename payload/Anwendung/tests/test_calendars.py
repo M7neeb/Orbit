@@ -54,7 +54,7 @@ class Parse(unittest.TestCase):
     def test_outside_and_cancelled_dropped(self):
         got = self.parse(ics(event("x", "DTSTART:20270115T100000Z"), event("y", "DTSTART:20261210T100000Z", "STATUS:CANCELLED"),
                              event("z", "DTSTART:20261210T100000Z", summary="")))
-        self.assertEqual([(g["uid"], g["title"]) for g in got], [("z", "(ohne Titel)")])
+        self.assertEqual([(g["uid"], g["title"]) for g in got], [("z", "(no title)")])
 
     def test_broken_text(self):
         with self.assertRaises(calendars.CalendarError):

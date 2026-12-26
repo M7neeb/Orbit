@@ -28,10 +28,10 @@ fn pause_self_development() {
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let open = MenuItem::with_id(app, "open", "ORBIT öffnen", true, None::<&str>)?;
-    let pause = MenuItem::with_id(app, "pause", "Selbstentwicklung anhalten", true, None::<&str>)?;
-    let autostart = CheckMenuItem::with_id(app, "autostart", "Mit Windows starten", true, autostart_on, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Beenden", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open ORBIT", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", "Pause self-development", true, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &pause, &autostart, &separator, &quit])?;
 

@@ -6,15 +6,15 @@ cd /d "%~dp0Anwendung"
 "%~dp0Anwendung\.venv\Scripts\python.exe" -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 if exist "%~dp0Zwischenspeicher\ORBIT_RESTART.flag" (
   del "%~dp0Zwischenspeicher\ORBIT_RESTART.flag" >nul 2>nul
-  echo ORBIT hat eine gepruefte Code-Aktualisierung uebernommen. Backend-Neustart ...
+  echo ORBIT took over a tested change to itself. Restarting ...
   timeout /t 2 /nobreak >nul
   goto RUN
 )
 if exist "%~dp0Zwischenspeicher\ORBIT_PENDING_CHECK.json" (
-  echo ORBIT startete nach einer Selbstaenderung nicht. Neuer Versuch, danach automatische Ruecknahme ...
+  echo ORBIT did not start after a change to itself. Trying once more, then the change is taken back ...
   timeout /t 3 /nobreak >nul
   goto RUN
 )
-echo ORBIT-Backend wurde beendet. Bei einem Fehler siehe Diagnose_ORBIT.bat.
+echo ORBIT has stopped. If that was an error, run Diagnose_ORBIT.bat.
 pause
 endlocal

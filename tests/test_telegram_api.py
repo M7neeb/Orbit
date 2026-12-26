@@ -170,9 +170,9 @@ def test_snooze_from_telegram(orbit, tmp_path):
 
 def test_wrong_key_and_the_key_stays_secret(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
-        assert api("/api/telegram", {"token": "kein schluessel", "enabled": True}) == (400, {"detail": "Der Schlüssel passt nicht."})
+        assert api("/api/telegram", {"token": "kein schluessel", "enabled": True}) == (400, {"detail": "This key does not fit."})
         assert api("/api/telegram", {"token": "222222:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw", "enabled": True})[0] == 400
-        assert api("/api/telegram", {"enabled": True}) == (400, {"detail": "Erst den Schlüssel von BotFather einfügen."})
+        assert api("/api/telegram", {"enabled": True}) == (400, {"detail": "Paste the key from BotFather first."})
         assert not api("/api/telegram")[1]["enabled"]
         link(orbit, api)
         cookie = pair(api)

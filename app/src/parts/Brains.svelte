@@ -47,7 +47,7 @@
             <div class="more">
               {#if b.path}<p class="quiet">{b.path}</p>{/if}
               <Switch label="Use in new chats" on={b.auto} off={!here || brains.busy} onset={(auto) => set(b, { auto })} />
-              <Switch label="Keep offline" what="Never sent to a model on the internet" on={b.offline} off={!here || brains.busy} onset={(offline) => set(b, { offline })} />
+              <Switch label="Keep offline" what="Never sent to a model on the internet or to Telegram" on={b.offline} off={!here || brains.busy} onset={(offline) => set(b, { offline })} />
               {#if here}<Sure what={b.name} word="Disconnect" ask="Disconnect it? Your files stay as they are." off={brains.busy} onyes={() => remove(b)} />{/if}
             </div>
           {/if}

@@ -1,4 +1,4 @@
-//! "Originalseite" in the dashboard: real web pages open in ORBIT's own browser window, never in the main window.
+//! "Original page" in the dashboard: real web pages open in ORBIT's own browser window, never in the main window.
 
 use std::net::IpAddr;
 

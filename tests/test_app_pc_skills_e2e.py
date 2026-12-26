@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 from mail_world import TS
+from talk import say
 from test_memory_api import server, wait
 from test_app_e2e import nav, no_overflow, open_page, size  # noqa: F401
 from test_app_settings_e2e import section
@@ -43,7 +44,7 @@ def test_pc(orbit, tmp_path, monkeypatch, size):  # noqa: F811
         page, errors = open_page(pw, api.url, size)
         nav(page, "PC")
         page.get_by_text("Nothing yet.").wait_for()
-        api("/api/chat", {"message": "Mach einen Screenshot"})
+        say(orbit, api, "Take a screenshot", ("pc_media", {"action": "screenshot"}))
         page.get_by_text("Done", exact=True).wait_for(timeout=15_000)
         no_overflow(page)
         page.get_by_role("switch", name="Also from your phone").click()
@@ -77,12 +78,12 @@ def test_memory(orbit, tmp_path, size):  # noqa: F811
         page.get_by_text("Likes black tea", exact=True).wait_for()
         assert [f["text"] for f in api("/api/memory")[1]["memories"]] == ["Likes black tea"]
 
-        api("/api/chat", {"message": "Wann fährt der Zug nach Dortmund?", "conversation_id": "zug"})
+        say(orbit, api, "When does the train to Dortmund leave?", chat="train")
         search = page.get_by_label("Search facts, old chats and notes")
         search.fill("Dortmund")
         page.get_by_role("button", name="Dortmund").first.click()
-        page.get_by_role("heading", name="Wann fährt der Zug").wait_for()
-        assert "#/chat/zug" in page.url
+        page.get_by_role("heading", name="When does the train").wait_for()
+        assert "#/chat/train" in page.url
         page.go_back()
         page.get_by_label("Search facts, old chats and notes").fill("qqqq zzzz")
         page.get_by_text("Nothing found for").wait_for()

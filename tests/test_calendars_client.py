@@ -33,14 +33,14 @@ def test_discover_lists_event_calendars(dav):
 def test_wrong_password(dav):
     with pytest.raises(calendars.CalendarError) as err:
         calendars.discover(USER, "falsch")
-    assert str(err.value) == "iCloud lehnt die Anmeldung ab. Prüf das App-Passwort."
+    assert str(err.value) == "iCloud refuses the sign-in. Check the app password."
 
 
 def test_server_down(dav):
     dav.fake({"caldav": {"down": True}})
     with pytest.raises(calendars.CalendarError) as err:
         calendars.discover(USER, PASSWORD)
-    assert str(err.value) == "iCloud antwortet gerade nicht."
+    assert str(err.value) == "iCloud does not answer right now."
 
 
 def test_fetch_put_move_delete(dav):
@@ -93,4 +93,4 @@ def test_deleting_what_is_already_gone_is_fine(dav):
     calendars.delete_event(href, USER, PASSWORD)  # deleted on the iPhone already: nothing left to do
     with pytest.raises(calendars.GoneError) as err:
         calendars.get_event(href, USER, PASSWORD)
-    assert str(err.value) == "Diesen Termin gibt es in iCloud nicht mehr."
+    assert str(err.value) == "This appointment no longer exists in iCloud."

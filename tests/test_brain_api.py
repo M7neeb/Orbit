@@ -6,6 +6,7 @@ import time
 from datetime import date
 
 import pytest
+from talk import say
 from test_memory_api import server
 
 
@@ -37,7 +38,7 @@ def test_it_grows_and_shrinks_with_the_content(orbit, tmp_path):
         note = api("/api/plan/notes", {"title": "Release", "body": "Test on the phone.\n\nRaise the version.", "project_id": project})[1]["id"]
         assert api("/api/plan/tasks", {"title": "Fix the player", "project_id": project})[0] == 200
         assert api("/api/plan/events", {"title": "Dentist", "date": "2027-01-05"})[0] == 200
-        assert api("/api/chat", {"message": "Hello there", "conversation_id": "a"})[0] == 200
+        assert say(orbit, api, "Hello there", chat="a").status == "done"
         body = api("/api/brain")[1]
         assert counts(body) == {"chats": 1, "facts": 0, "notes": 1, "plans": 2, "projects": 1}
         assert body["totals"] == {"notes": 5, "links": 2, "parts": 4}, "two paragraphs and two chat messages"
@@ -55,11 +56,11 @@ def test_it_grows_and_shrinks_with_the_content(orbit, tmp_path):
 
 def test_a_fact_hangs_on_its_chat_and_the_past_is_kept(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
-        assert api("/api/chat", {"message": "Merk dir: Ich trinke gern Tee.", "conversation_id": "tea"})[0] == 200
+        assert say(orbit, api, "Remember that I like tea.", ("remember", {"fact": "The user likes tea."}), chat="tea").status == "done"
         with database(tmp_path) as con:
             con.execute("INSERT INTO brain_days VALUES('2026-01-01', 9, 4, 30)")
             con.execute("UPDATE conversations SET created_at='2026-02-03T23:30:00+00:00'")
-            con.execute("UPDATE messages SET created_at='kaputt' WHERE role='user'")
+            con.execute("UPDATE messages SET created_at='broken' WHERE role='user'")
         body = api("/api/brain")[1]
         assert [list(p)[1] for p in body["links"]] == ["chats:tea"]
         assert body["days"][0] == ["2026-01-01", 9, 4, 30]

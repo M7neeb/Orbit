@@ -6,12 +6,10 @@ are the PC's local time, stored as "YYYY-MM-DD" and "HH:MM".
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import sqlite3
 from typing import Optional
 
-PLAN_MARKER = "ORBIT-Planer"
 MISSED_AFTER = dt.timedelta(minutes=30)  # a reminder this late counts as missed (PC was off)
 FORGET_AFTER = dt.timedelta(days=3)  # older reminders that never fired are dropped quietly
 EVENT_LEAD_MIN = 15
@@ -38,15 +36,6 @@ _EN_PRE = r"(?:(?:on|by|until|till|due|from|before)\s+)?"
 _WD = "|".join(WEEKDAYS)
 _MO = "|".join(MONTHS)
 _NUM = r"\d+|" + "|".join(NUMBER_WORDS)
-
-LEARN_PROMPT = f"""{PLAN_MARKER}. Heute ist {{today}} ({{weekday}}), es ist {{time}} Uhr.
-Entscheide, ob die letzte Nachricht des Nutzers ORBIT bittet, etwas im Planer anzulegen oder zu ändern.
-Aktionen: "aufgabe" (etwas zu erledigen, auch Erinnerungen), "termin" (Ereignis zu einer Zeit), "notiz",
-"erledigt" (eine bestehende Aufgabe ist fertig), "keine" (normale Frage oder Unterhaltung).
-Beziehe dich auf den Gesprächsverlauf, wenn der Nutzer "daran" oder "das" sagt.
-Antworte nur mit JSON: {{{{"aktion": "...", "titel": "kurzer Titel", "datum": "YYYY-MM-DD oder null",
-"uhrzeit": "HH:MM oder null", "projekt": "Name oder null", "rueckfrage": "Frage, wenn unklar, sonst null"}}}}"""
-
 
 def init(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS plan_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -388,133 +377,6 @@ def take_project(text: str) -> tuple[Optional[str], str]:
     return name, text[:m.start()] + " " + after
 
 
-# chat commands ------------------------------------------------------------------------------------
-_PRE = r"^\s*(?:orbit[,:]?\s+)?(?:bitte\s+)?"
-_COMMANDS = [
-    ("project", re.compile(_PRE + r"(?:leg(?:e)?\s+(?:ein\s+)?|erstell(?:e)?\s+(?:ein\s+)?)?(?:neues\s+)?projekt(?:\s+an)?\s*[:,]\s*(?P<x>.+)$|" + _PRE + r"(?:leg(?:e)?|erstell(?:e)?)\s+(?:ein\s+)?(?:neues\s+)?projekt\s+(?P<y>.+?)(?:\s+an)?\W*$|" + _PRE + r"neues\s+projekt\s+(?P<z>.+)$", re.I | re.S)),
-    ("note", re.compile(_PRE + r"(?:(?:neue\s+)?notiz|notier(?:e)?(?:\s+dir)?|schreib(?:e)?\s+(?:dir\s+)?auf)\s*[:,]?\s*(?P<x>.+)$", re.I | re.S)),
-    ("event", re.compile(_PRE + r"(?:(?:neuer\s+)?termin|trag(?:e)?\s+(?:einen\s+termin\s+)?ein)\s*[:,]?\s*(?P<x>.+)$", re.I | re.S)),
-    ("remind", re.compile(_PRE + r"erinner(?:e)?\s+mich\s*(?P<x>.*)$", re.I | re.S)),
-    ("task", re.compile(_PRE + r"(?:(?:neue|eine)\s+)?(?:aufgabe|to-?do)\s*[:,]?\s*(?P<x>.+)$|" + _PRE + r"(?:füg(?:e)?|setz(?:e)?|pack(?:e)?|schreib(?:e)?)\s+(?P<y>.+?)\s+(?:auf|zu|in)\s+(?:die|meine)\s+(?:aufgaben|to-?dos?)(?:liste)?\b(?P<z>.*)$", re.I | re.S)),
-    ("done", re.compile(_PRE + r"(?P<x>.+?)\s+(?:ist|sind)\s+(?:jetzt\s+|schon\s+)?(?:erledigt|fertig|gemacht)\W*$|" + _PRE + r"(?:erledigt|abgehakt)\s*[:,]\s*(?P<y>.+)$|" + _PRE + r"hak(?:e)?\s+(?P<z>.+?)\s+ab\W*$", re.I | re.S)),
-    ("move", re.compile(_PRE + r"verschieb(?:e)?\s+(?P<x>.+?)\s+auf\s+(?P<w>.+)$", re.I | re.S)),
-    ("delete", re.compile(_PRE + r"lösch(?:e)?\s+(?:die\s+(?P<k1>aufgabe|notiz)|den\s+(?P<k2>termin)|das\s+(?P<k3>projekt))\s+(?P<x>.+)$", re.I | re.S)),
-    ("list", re.compile(_PRE + r"(?:was\s+steht|was\s+hab(?:e)?\s+ich|was\s+liegt|was\s+muss\s+ich|welche\s+(?:aufgaben|termine)|zeig(?:e)?\s+(?:mir\s+)?(?:meine\s+)?(?:aufgaben|termine|to-?dos?))\b(?P<x>.*)$", re.I | re.S)),
-]
-_HINT = re.compile(r"\b(?:erinner\w*|aufgabe\w*|termin\w*|notiz\w*|projekt\w*|to-?dos?|erledigt|verschieb\w*|abgabe|deadline)\b|\bmuss\b.*\bbis\b", re.I)
-_QUESTION = re.compile(r"^\s*(?:wann|wo|was|welche[mnrs]?|wie|wer|habe?\s+ich|gibt\s+es|ist|sind)\b.*\?\s*$", re.I | re.S)
-
-
-def parse_command(message: str, now: dt.datetime) -> Optional[dict]:
-    """A planner command in a chat message, or None for ordinary chat."""
-    text = spell(message.strip())
-    for kind, pattern in _COMMANDS:
-        m = pattern.match(text)
-        if not m:
-            continue
-        groups = {k: v for k, v in m.groupdict().items() if v is not None}
-        x = groups.get("x") or groups.get("y") or ""
-        if kind == "task" and groups.get("z"):
-            x += " " + groups["z"]
-        if kind == "project":
-            x = groups.get("x") or groups.get("y") or groups.get("z") or ""
-            name = clean_title(x)
-            return {"action": "project", "name": name} if name else None
-        if kind == "note":
-            project, body = take_project(x)
-            body = re.sub(r"^[\s:,;-]+", "", body).strip()
-            return {"action": "note", "body": body, "project": project} if body else None
-        if kind == "delete":
-            what = "task" if groups.get("k1", "").lower() == "aufgabe" else "note" if groups.get("k1") else "event" if groups.get("k2") else "project"
-            return {"action": "delete", "kind": what, "query": clean_title(x)}
-        if kind == "done":
-            x = groups.get("x") or groups.get("y") or groups.get("z") or ""
-            title = clean_title(x)
-            return {"action": "done", "query": title} if title else None
-        if kind == "move":
-            day, clock, _ = parse_when(groups["w"], now)
-            if day is None:
-                return None
-            return {"action": "move", "query": clean_title(x), "date": day.isoformat(), "time": clock}
-        if kind == "list":
-            return {"action": "list", **list_range(x, now)}
-        project, x = take_project(x)
-        day, clock, rest = parse_when(x, now)
-        title = clean_title(rest)
-        base = {"title": title, "project": project, "date": day.isoformat() if day else None, "time": clock}
-        if kind == "event":
-            return {"action": "event", **base}
-        if kind == "remind":
-            # "Erinner mich daran" without saying what: the model reads the conversation.
-            return {"action": "remind", **base, "needs_context": not title}
-        return {"action": "task", **base}
-    return None
-
-
-def needs_model(message: str) -> bool:
-    """Planner words but no clear command: let the model decide. Plain questions go to the chat."""
-    message = spell(message)
-    return bool(_HINT.search(message)) and not _QUESTION.match(message)
-
-
-def list_range(text: str, now: dt.datetime) -> dict:
-    today = now.date()
-    low = spell(text).lower()
-    if "morgen" in low and "übermorgen" not in low:
-        start = end = today + dt.timedelta(days=1)
-        label = "morgen"
-    elif "heute" in low:
-        start = end = today
-        label = "heute"
-    elif "nächste woche" in low or "kommende woche" in low:
-        start = today + dt.timedelta(days=7 - today.weekday())
-        end = start + dt.timedelta(days=6)
-        label = "nächste Woche"
-    elif "woche" in low:
-        start, end = today, today + dt.timedelta(days=6 - today.weekday())
-        label = "diese Woche"
-    else:
-        start, end = today, today + dt.timedelta(days=6)
-        label = "in den nächsten 7 Tagen"
-    return {"start": start.isoformat(), "end": end.isoformat(), "label": label}
-
-
-def parse_model_answer(answer: str) -> Optional[dict]:
-    try:
-        data = json.loads(answer)
-    except (json.JSONDecodeError, TypeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    action = str(data.get("aktion") or "keine").lower()
-    if action not in {"aufgabe", "termin", "notiz", "erledigt"}:
-        return None
-
-    def text(key, limit=200):
-        value = data.get(key)
-        return value.strip()[:limit] if isinstance(value, str) and value.strip() and value.strip().lower() != "null" else None
-
-    day, clock = text("datum", 10), text("uhrzeit", 5)
-    try:
-        day = dt.date.fromisoformat(day).isoformat() if day else None
-    except ValueError:
-        day = None
-    if clock and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", clock):
-        clock = None
-    title = clean_title(text("titel") or "")
-    found = {"action": {"aufgabe": "task", "termin": "event", "notiz": "note", "erledigt": "done"}[action],
-             "title": title, "date": day, "time": clock, "project": text("projekt", 80), "ask": text("rueckfrage", 300)}
-    if found["action"] == "note":
-        found["body"] = title
-    if found["action"] == "done":
-        found["query"] = title
-    return found
-
-
-def model_prompt(now: dt.datetime) -> str:
-    return LEARN_PROMPT.format(today=now.date().isoformat(), weekday=WEEKDAYS[now.weekday()].capitalize(), time=now.strftime("%H:%M"))
-
-
 # reminders ----------------------------------------------------------------------------------------
 def _at(day: Optional[str], clock: Optional[str]) -> Optional[dt.datetime]:
     if not day:
@@ -575,11 +437,11 @@ def due_reminders(con: sqlite3.Connection, now: dt.datetime, morning: str, lead_
 
 def reminder_text(kind: str, row) -> str:
     if kind == "event":
-        when = f"{row['time']} Uhr" if row["time"] else "heute"
-        return f"Termin {when}" + (f" · {row['place']}" if row["place"] else "")
+        when = f"at {row['time']}" if row["time"] else "today"
+        return f"Appointment {when}" + (f" · {row['place']}" if row["place"] else "")
     if row["due_time"]:
-        return f"Fällig um {row['due_time']} Uhr"
-    return "Heute fällig"
+        return f"Due at {row['due_time']}"
+    return "Due today"
 
 
 def table(kind: str) -> str:
@@ -595,7 +457,7 @@ OTHER_CHANNELS = ("push", "telegram")
 
 def close_everywhere(con: sqlite3.Connection, kind: str, item_id: int, now: dt.datetime, morning: str,
                      lead_min: int = EVENT_LEAD_MIN) -> None:
-    """"Erledigt" on any channel: no channel shows this reminder again."""
+    """"Done" on any channel: no channel shows this reminder again."""
     mark_reminded(con, kind, item_id, now)
     row = con.execute(f"SELECT * FROM {table(kind)} WHERE id=?", (item_id,)).fetchone()
     at = row and (task_reminder(row, morning) if kind == "task" else event_reminder(row, morning, lead_min))
@@ -614,22 +476,22 @@ def snooze(con: sqlite3.Connection, kind: str, item_id: int, until: dt.datetime)
     con.execute(f"UPDATE {table(kind)} SET snooze_until=?, reminded_at=NULL WHERE id=?", (until.isoformat(timespec="minutes"), item_id))
 
 
-# formatting for chat replies ----------------------------------------------------------------------
+# formatting and finding ----------------------------------------------------------------------------
 def say_date(day: Optional[str], clock: Optional[str], today: dt.date) -> str:
     if not day:
-        return "ohne Datum"
+        return "no date"
     d = dt.date.fromisoformat(day)
     if d == today:
-        word = "heute"
+        word = "today"
     elif d == today + dt.timedelta(days=1):
-        word = "morgen"
+        word = "tomorrow"
     elif d == today + dt.timedelta(days=2):
-        word = "übermorgen"
+        word = "the day after tomorrow"
     elif today < d <= today + dt.timedelta(days=6):
-        word = WEEKDAYS[d.weekday()].capitalize()
+        word = _EN_DAYS[d.weekday()].capitalize()
     else:
-        word = f"{WEEKDAYS[d.weekday()][:2].capitalize()}, {d.day}.{d.month}." + (f"{d.year}" if d.year != today.year else "")
-    return word + (f", {clock} Uhr" if clock else "")
+        word = f"{_EN_DAYS[d.weekday()][:3].capitalize()}, {d.day} {_EN_MONTHS[d.month - 1][:3].capitalize()}" + (f" {d.year}" if d.year != today.year else "")
+    return word + (f", {clock}" if clock else "")
 
 
 def best_match(rows: list, query: str, field: str = "title") -> Optional[sqlite3.Row]:
@@ -649,7 +511,8 @@ def best_match(rows: list, query: str, field: str = "title") -> Optional[sqlite3
     return best if best_score >= 0.5 else None
 
 
-_STOP = {"der", "die", "das", "den", "dem", "und", "mit", "für", "von", "ein", "eine", "einen", "mein", "meine", "termin", "aufgabe"}
+_STOP = {"der", "die", "das", "den", "dem", "und", "mit", "für", "von", "ein", "eine", "einen", "mein", "meine", "termin", "aufgabe",
+         "the", "an", "and", "with", "for", "of", "my", "to", "appointment", "task", "note", "project"}
 
 
 def _words(text: str) -> set[str]:

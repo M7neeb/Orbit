@@ -24,7 +24,7 @@ class OrbitStaticTests(unittest.TestCase):
 
     def test_core_single_model_guard_is_present(self):
         source = (APP / "backend" / "main.py").read_text(encoding="utf-8-sig")
-        for marker in ("MODEL_LOCK", "assert_single_model", "max_loaded_models", "/api/chat", "/api/dev/start"):
+        for marker in ("MODEL_LOCK", "assert_single_model", "max_loaded_models", "include_router(chat_stream.router)", "/api/dev/start"):
             self.assertIn(marker, source)
 
     def test_page_and_its_files_belong_together(self):
@@ -82,7 +82,6 @@ class OrbitStaticTests(unittest.TestCase):
                     _check_python_policy(source)
         finally:
             sys.path.pop(0)
-
 
 
 if __name__ == "__main__":

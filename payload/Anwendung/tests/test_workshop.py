@@ -73,7 +73,7 @@ class WorkshopTests(unittest.TestCase):
             head = git(ws.path, "rev-parse", "HEAD")
             self.assertEqual(cycle_rows(db)[0]["commit_hash"], head)
             self.assertEqual(result["pending"]["commit"], head)
-            self.assertIn("Tests: bestanden", cycle_rows(db)[0]["test_report"])
+            self.assertIn("Tests: passed", cycle_rows(db)[0]["test_report"])
             self.assertEqual(git(ws.path, "status", "--porcelain"), "")
             self.assertEqual(git(ws.path, "branch", "--show-current"), "orbit-selbst")
             self.assertTrue(git(ws.path, "log", "-1", "--format=%s").startswith("Cycle 1: Ping-Endpunkt"))
@@ -91,7 +91,7 @@ class WorkshopTests(unittest.TestCase):
             self.assertEqual(git(ws.path, "rev-list", "--count", "HEAD"), "1")  # only the first sync
             row = cycle_rows(db)[0]
             self.assertEqual(row["status"], "rejected")
-            self.assertIn("FEHLGESCHLAGEN", row["test_report"])
+            self.assertIn("Tests: FAILED", row["test_report"])
             self.assertIsNone(row["commit_hash"])
 
     def test_next_attempt_after_a_dropped_change_starts_clean(self):
@@ -107,11 +107,11 @@ class WorkshopTests(unittest.TestCase):
         with temp_dir() as td:
             root, app, _ = make_live(td)
             ws = Workshop(root, app, smoke=False)
-            self.assertIn("angeglichen", ws.prepare())
-            self.assertEqual(ws.prepare(), "Werkstatt ist aktuell.")
+            self.assertIn("brought in line", ws.prepare())
+            self.assertEqual(ws.prepare(), "The workshop is up to date.")
             (app / "backend" / "main.py").write_text("MODEL_LOCK = 1\n# updated\n", encoding="utf-8")
             (app / "docs" / "neu.md").write_text("x", encoding="utf-8")
-            self.assertIn("2 Dateien", ws.prepare())
+            self.assertIn("(2 files)", ws.prepare())
             self.assertEqual((ws.app / "backend" / "main.py").read_text(encoding="utf-8"), "MODEL_LOCK = 1\n# updated\n")
             (app / "docs" / "neu.md").unlink()
             ws.prepare()

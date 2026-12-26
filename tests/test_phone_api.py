@@ -38,7 +38,7 @@ def pair(api, name="iPhone"):
 
 def test_remote_needs_pairing(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
-        assert ask(api, "/api/plan", host=PHONE)[:2] == (401, {"detail": "Nicht gekoppelt"})
+        assert ask(api, "/api/plan", host=PHONE)[:2] == (401, {"detail": "Not paired"})
         assert ask(api, "/api/plan")[0] == 200, "the PC itself needs nothing"
         assert ask(api, "/api/plan", host="127.0.0.1:1", cookie=None)[0] == 200
         assert ask(api, "/", host=PHONE)[0] == 200
@@ -54,7 +54,7 @@ def test_pairing_flow_survives_a_restart(orbit, tmp_path):
         wrong = "000000" if code != "000000" else "111111"
         for _ in range(5):
             status, body, _ = ask(api, "/api/phone/pair", {"code": wrong, "name": "x"}, host=PHONE)
-            assert (status, body) == (400, {"detail": "Code falsch oder abgelaufen"})
+            assert (status, body) == (400, {"detail": "The code is wrong or no longer valid."})
         assert ask(api, "/api/phone/pair", {"code": code, "name": "x"}, host=PHONE)[0] == 400, "five wrong tries end the code"
         cookie = pair(api)
         assert ask(api, "/api/plan", host=PHONE, cookie=cookie)[0] == 200

@@ -47,7 +47,7 @@ def windows_bytes(path: Path) -> bytes:
 
 def build(out_dir: Path) -> Path:
     v = version()
-    top = f"ORBIT_Selbstentwicklungs_Installer_{v}"
+    top = f"ORBIT_{v}"
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"ORBIT_{v}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:

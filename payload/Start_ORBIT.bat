@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if not exist "Anwendung\.venv\Scripts\python.exe" (
-  echo ORBIT wurde noch nicht installiert. Bitte INSTALL-ORBIT.bat ausfuehren.
+  echo ORBIT is not installed yet. Run INSTALL-ORBIT.bat.
   pause
   exit /b 1
 )

@@ -1,11 +1,11 @@
 ﻿$ErrorActionPreference = 'Stop'
-$Host.UI.RawUI.WindowTitle = 'ORBIT - Installation und Selbstentwicklung'
+$Host.UI.RawUI.WindowTitle = 'ORBIT - Setup'
 
 function Step([string]$Text) { Write-Host "`n==> $Text" -ForegroundColor Cyan }
 function Good([string]$Text) { Write-Host "[OK] $Text" -ForegroundColor Green }
 function Note([string]$Text) { Write-Host "[INFO] $Text" -ForegroundColor Gray }
-function Warn([string]$Text) { Write-Host "[HINWEIS] $Text" -ForegroundColor Yellow }
-function Fail([string]$Text) { Write-Host "[FEHLER] $Text" -ForegroundColor Red }
+function Warn([string]$Text) { Write-Host "[NOTE] $Text" -ForegroundColor Yellow }
+function Fail([string]$Text) { Write-Host "[ERROR] $Text" -ForegroundColor Red }
 function WriteUtf8([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
 }
@@ -16,11 +16,11 @@ function RefreshUserPath {
 }
 function InstallWingetPackage([string]$Id) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw "WinGet fehlt. Bitte zuerst Python/Ollama manuell installieren und den Installer erneut starten. Paket: $Id"
+        throw "WinGet is missing. Install Python and Ollama by hand first, then start this setup again. Package: $Id"
     }
-    Step "Installiere $Id mit WinGet (Benutzerinstallation, soweit vom Paket unterstützt)"
+    Step "Installing $Id with WinGet (for this user, if the package allows it)"
     & winget install --id $Id --exact --accept-package-agreements --accept-source-agreements --silent
-    if ($LASTEXITCODE -ne 0) { throw "WinGet-Installation von $Id ist fehlgeschlagen (Exitcode $LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit code $LASTEXITCODE)." }
     RefreshUserPath
 }
 
@@ -31,30 +31,30 @@ try {
  / /_/ / /_/ / /_/ / /_/ /  __/
  \____/\____/\____/\__,_/\___/
 
-ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
+ORBIT, your own assistant on your own PC
 '@ -ForegroundColor Magenta
 
-    Step 'Installationsort wählen'
+    Step 'Choose where to install'
     $defaultRoot = if (Test-Path 'D:\') { 'D:\ORBIT' } elseif (Test-Path 'E:\') { 'E:\ORBIT' } else { Join-Path $env:USERPROFILE 'ORBIT' }
-    Write-Host "Vorgeschlagener Pfad: $defaultRoot"
-    $entered = Read-Host 'Pfad für ORBIT eingeben oder Enter für den Vorschlag'
+    Write-Host "Suggested folder: $defaultRoot"
+    $entered = Read-Host 'Enter a folder for ORBIT, or press Enter for the suggested one'
     if ([string]::IsNullOrWhiteSpace($entered)) { $root = $defaultRoot }
     else { $root = [Environment]::ExpandEnvironmentVariables($entered.Trim().Trim('"')) }
-    if (-not [IO.Path]::IsPathRooted($root)) { throw 'Bitte einen absoluten Pfad angeben, zum Beispiel E:\ORBIT.' }
+    if (-not [IO.Path]::IsPathRooted($root)) { throw 'Enter the whole path, for example E:\ORBIT.' }
     $root = [IO.Path]::GetFullPath($root)
     $driveRoot = [IO.Path]::GetPathRoot($root)
-    if (-not (Test-Path $driveRoot)) { throw "Ziellaufwerk existiert nicht: $driveRoot" }
+    if (-not (Test-Path $driveRoot)) { throw "This drive does not exist: $driveRoot" }
     if (Test-Path $root) {
         $existing = @(Get-ChildItem -LiteralPath $root -Force)
-        if ($existing.Count -gt 0) { throw "Der Zielordner ist nicht leer. Zum Schutz vorhandener Daten bitte einen neuen leeren Ordner wählen: $root" }
+        if ($existing.Count -gt 0) { throw "This folder is not empty. Choose a new, empty one, so nothing in it gets overwritten: $root" }
     }
     New-Item -ItemType Directory -Force -Path $root | Out-Null
     $probe = Join-Path $root '.orbit_write_test'
     WriteUtf8 $probe 'ok'
     Remove-Item -LiteralPath $probe -Force
-    Good "Zielordner ist beschreibbar: $root"
+    Good "ORBIT can write into this folder: $root"
 
-    Step 'Python 3.10 oder neuer prüfen'
+    Step 'Looking for Python 3.10 or newer'
     $pythonCmd = $null
     $pythonArgs = @()
     $pythonVersion = $null
@@ -87,18 +87,18 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
             $candidatePath = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
             if (Test-Path $candidatePath) { $pythonCmd = $candidatePath; $pythonArgs = @(); $pythonVersion = (& $pythonCmd --version 2>&1).ToString() }
         }
-        if (-not $pythonCmd) { throw 'Python wurde installiert, ist in dieser Sitzung aber noch nicht auffindbar. Bitte Windows-Terminal schließen, neu öffnen und INSTALL-ORBIT.bat erneut starten.' }
+        if (-not $pythonCmd) { throw 'Python is installed, but this window does not see it yet. Close it and start INSTALL-ORBIT.bat again.' }
     }
-    Good "Python gefunden: $pythonVersion"
+    Good "Found Python: $pythonVersion"
 
-    Step 'Git prüfen (für die Selbstentwicklung)'
+    Step 'Looking for Git (for self-development)'
     if (-not (Get-Command git -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'))) {
-        try { InstallWingetPackage 'Git.Git' } catch { Warn $_.Exception.Message; Warn 'Ohne Git kann ORBIT sich nicht selbst weiterentwickeln. Später: winget install Git.Git' }
-    } else { Good 'Git gefunden.' }
+        try { InstallWingetPackage 'Git.Git' } catch { Warn $_.Exception.Message; Warn 'Without Git ORBIT cannot improve itself. You can add it later: winget install Git.Git' }
+    } else { Good 'Found Git.' }
 
-    Step 'Ollama und lokale Modelle erkennen'
+    Step 'Looking for Ollama and its models'
     if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
-        try { InstallWingetPackage 'Ollama.Ollama' } catch { Warn $_.Exception.Message; Warn 'Ollama muss für Chat und Selbstentwicklung installiert und gestartet sein.' }
+        try { InstallWingetPackage 'Ollama.Ollama' } catch { Warn $_.Exception.Message; Warn 'The chat and self-development need Ollama installed and running.' }
         RefreshUserPath
         $ollamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
         if (Test-Path $ollamaExe) { $env:Path = "$(Split-Path $ollamaExe);$env:Path" }
@@ -109,11 +109,11 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
         $tags = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 6
         $models = @($tags.models | ForEach-Object { [string]$_.name } | Where-Object { $_ })
         $ollamaOnline = $true
-        Good "Ollama erreichbar; $($models.Count) Modell(e) erkannt."
+        Good "Ollama is running. Models found: $($models.Count)"
     } catch {
         $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue
         if ($ollamaExe) {
-            Note 'Ollama-API antwortet noch nicht. Starte Ollama und prüfe erneut.'
+            Note 'Ollama does not answer yet. Starting it and trying again.'
             try { Start-Process -FilePath $ollamaExe.Source -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue } catch {}
             for ($attempt=0; $attempt -lt 12; $attempt++) {
                 Start-Sleep -Seconds 2
@@ -125,8 +125,8 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
                 } catch {}
             }
         }
-        if ($ollamaOnline) { Good "Ollama gestartet; $($models.Count) Modell(e) erkannt." }
-        else { Warn 'Ollama ist nicht erreichbar. ORBIT wird installiert; Chat und Selbstentwicklung benötigen Ollama und mindestens ein lokales Modell.' }
+        if ($ollamaOnline) { Good "Ollama started. Models found: $($models.Count)" }
+        else { Warn 'Ollama cannot be reached. ORBIT gets installed anyway, but the chat needs Ollama and at least one model.' }
     }
 
     $defaultModel = $null
@@ -134,20 +134,20 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
         $preferred = @($models | Where-Object { $_ -match '(?i)gemma.*heretic|heretic.*gemma' })
         if ($preferred.Count -eq 0) { $preferred = @($models | Where-Object { $_ -match '(?i)gemma' }) }
         $choices = if ($preferred.Count -gt 0) { $preferred } else { $models }
-        Write-Host "`nVerfügbare Modelle:" -ForegroundColor Gray
+        Write-Host "`nYour models:" -ForegroundColor Gray
         for ($i=0; $i -lt $models.Count; $i++) {
             $mark = if ($choices -contains $models[$i]) { ' *' } else { '' }
             Write-Host ("  [{0}] {1}{2}" -f ($i+1), $models[$i], $mark)
         }
         $suggestion = if ($choices.Count -eq 1) { [array]::IndexOf($models, $choices[0]) + 1 } else { '' }
-        $pick = Read-Host "Nummer des ORBIT-Standardmodells wählen (Enter = später im Dashboard; Gemma-Vorschlag: $suggestion)"
+        $pick = Read-Host "Number of the model ORBIT should use (Enter = choose later in the settings; suggested: $suggestion)"
         if ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $models.Count) { $defaultModel = $models[[int]$pick - 1] }
         elseif ($choices.Count -eq 1) { $defaultModel = $choices[0] }
     }
 
-    Step 'ORBIT-Dateien kopieren'
+    Step 'Copying ORBIT'
     $payload = Join-Path $PSScriptRoot 'payload'
-    if (-not (Test-Path (Join-Path $payload 'Anwendung\backend\main.py'))) { throw 'Installer-Payload fehlt oder ist unvollständig. ZIP vollständig entpacken und INSTALL-ORBIT.bat erneut starten.' }
+    if (-not (Test-Path (Join-Path $payload 'Anwendung\backend\main.py'))) { throw 'Files are missing. Unpack the whole ZIP and start INSTALL-ORBIT.bat again.' }
     Copy-Item -Path (Join-Path $payload '*') -Destination $root -Recurse -Force
 
     $directories = @(
@@ -156,9 +156,9 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
       'Projekte_Fertig','Backups_und_Versionen\Datenbank','Backups_und_Versionen\Anwendung','Backups_und_Versionen\Projekte','Backups_und_Versionen\Selbstentwicklung','Protokolle','KI_Modelle\Modellinformationen','Wissensdokumente\Dokumentationen','Wissensdokumente\Programmierung','Wissensdokumente\Recherche','System_und_Erweiterungen'
     )
     foreach ($d in $directories) { New-Item -ItemType Directory -Force -Path (Join-Path $root $d) | Out-Null }
-    Good 'Anwendung, Originaldesign, Selbstentwicklungs-Kern und Projektordner kopiert.'
+    Good 'Copied ORBIT and made its folders.'
 
-    Step 'Konfiguration schreiben'
+    Step 'Writing the settings'
     $config = [ordered]@{
         app_name = 'ORBIT'
         app_version = '0.14.0'
@@ -186,44 +186,43 @@ ORBIT - Local AI + kontrollierte autonome Selbstentwicklung
     $settingsPath = Join-Path $settingsDir 'settings.json'
     WriteUtf8 $settingsPath ($config | ConvertTo-Json -Depth 6)
 
-    Step 'Virtuelle Python-Umgebung erstellen'
+    Step 'Setting up Python for ORBIT'
     $venv = Join-Path $root 'Anwendung\.venv'
     if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe'))) {
         & $pythonCmd @pythonArgs -m venv $venv
-        if ($LASTEXITCODE -ne 0) { throw 'Python-Umgebung konnte nicht erstellt werden.' }
+        if ($LASTEXITCODE -ne 0) { throw 'The Python environment could not be created.' }
     }
     $venvPython = Join-Path $venv 'Scripts\python.exe'
     & $venvPython -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) { throw 'pip-Update fehlgeschlagen.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Updating pip failed.' }
     & $venvPython -m pip install -r (Join-Path $root 'Anwendung\requirements.txt')
-    if ($LASTEXITCODE -ne 0) { throw 'Python-Abhängigkeiten konnten nicht installiert werden. Internetverbindung prüfen und Installer erneut starten.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The Python packages could not be installed. Check the internet connection and start the setup again.' }
 
-    Step 'Syntax- und Grundtests ausführen'
+    Step 'Testing ORBIT'
     & $venvPython -m compileall -q (Join-Path $root 'Anwendung\backend')
-    if ($LASTEXITCODE -ne 0) { throw 'Python-Syntaxprüfung fehlgeschlagen.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The Python files have an error.' }
     Push-Location (Join-Path $root 'Anwendung')
     try {
         & $venvPython -m unittest discover -s tests -v
-        if ($LASTEXITCODE -ne 0) { throw 'ORBIT-Grundtests fehlgeschlagen.' }
-        & $venvPython -c 'from backend.main import app; print("FastAPI-App importiert:", app.title)'
-        if ($LASTEXITCODE -ne 0) { throw 'Backend konnte nicht importiert werden.' }
+        if ($LASTEXITCODE -ne 0) { throw "ORBIT's tests failed." }
+        & $venvPython -c 'from backend.main import app; print("Loaded", app.title)'
+        if ($LASTEXITCODE -ne 0) { throw "ORBIT's server does not load." }
     } finally { Pop-Location }
 
-    Step 'Installation abschließen'
-    Write-Host "`nORBIT wurde installiert nach: $root" -ForegroundColor Green
-    Write-Host 'Start:      Start_ORBIT.bat' -ForegroundColor Cyan
-    Write-Host 'Diagnose:   Diagnose_ORBIT.bat' -ForegroundColor Cyan
-    Write-Host 'Stoppen:    Stop_ORBIT.bat' -ForegroundColor Cyan
-    Write-Host 'Entwicklung: Im ORBIT-Chat „Entwickle dich selbst“ schreiben.' -ForegroundColor Cyan
-    if (-not $defaultModel) { Warn 'Noch kein Standardmodell gesetzt. Starte Ollama und wähle im Dashboard ein installiertes Modell aus.' }
-    $startNow = Read-Host 'ORBIT jetzt starten? (J/N)'
+    Step 'Finishing'
+    Write-Host "`nORBIT is installed in: $root" -ForegroundColor Green
+    Write-Host 'Start:     Start_ORBIT.bat' -ForegroundColor Cyan
+    Write-Host 'Problems:  Diagnose_ORBIT.bat' -ForegroundColor Cyan
+    Write-Host 'Stop:      Stop_ORBIT.bat' -ForegroundColor Cyan
+    if (-not $defaultModel) { Warn 'No model is chosen yet. Start Ollama and pick one in ORBIT under Settings, Model.' }
+    $startNow = Read-Host 'Start ORBIT now? (Y/N)'
     if ($startNow -match '^[JjYy]') { Start-Process -FilePath (Join-Path $root 'Start_ORBIT.bat') }
-    Write-Host "`nFertig. Lies bei Bedarf: $root\README_ORBIT.txt" -ForegroundColor Green
-    Read-Host 'Enter zum Schließen'
+    Write-Host "`nDone. More about ORBIT: $root\README_ORBIT.txt" -ForegroundColor Green
+    Read-Host 'Press Enter to close'
 }
 catch {
     Fail $_.Exception.Message
-    Write-Host 'Es wurden keine bestehenden Ollama-Modellgewichte gelöscht oder verschoben.' -ForegroundColor Yellow
-    Read-Host 'Enter zum Schließen'
+    Write-Host 'Your Ollama models were not touched.' -ForegroundColor Yellow
+    Read-Host 'Press Enter to close'
     exit 1
 }

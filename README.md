@@ -1,61 +1,49 @@
 # ORBIT
 
-ORBIT is a personal assistant that runs entirely on your own Windows PC. It chats through a language
-model on your machine (via [Ollama](https://ollama.com)), keeps your conversations in a local
-database, and can improve its own code in small steps that are checked before they are kept.
-
-The app's interface is currently in German. An English interface is planned.
+ORBIT is a personal assistant that runs on your own Windows PC. It answers with a language model on
+your machine (through [Ollama](https://ollama.com), llama.cpp or another local server), keeps your
+chats in a local database, and gets things done while it answers. The app is in English; ORBIT answers
+in the language you write in.
 
 ## What works today
 
-- Chat with a local model, with the conversation history stored on your PC
-- Memory: ORBIT notes what stays important from your chats (dates, plans, people, preferences) and
-  uses it later. "Merk dir, ..." saves something right away, "Vergiss, ..." removes it again. The
-  memory screen lists everything it knows, with search, edit and delete
-- Tasks, projects, notes and appointments, added by simply saying so in the chat ("Neue Aufgabe:
-  Referat bis Freitag", "Erinner mich morgen um 15 Uhr an ...") or in their own screens. Finish,
-  move and list them by chat too
-- Reminders as Windows notifications, also while the window is closed, with "done" and "snooze"
+- **The brain:** your chats, notes, facts, tasks and appointments as points of light in a brain you can
+  turn. Ask it something and the parts it used light up
+- **Chat** with a local model that uses tools by itself: it searches the web, reads notes and mail, adds
+  tasks and appointments, and works on the PC. Type `/` for commands: `/compact` sums up a long chat,
+  `/brains` chooses what this chat may read, `/model` changes the model and its context
+- **Brains:** connect folders of notes or code. Each chat uses only the ones you pick
+- **Memory:** ORBIT notes what stays important from your chats and uses it later. The memory screen
+  lists every fact, with search, edit and delete
+- **Tasks, projects, notes and appointments,** in their own screens or by saying so in the chat
+- **Reminders** as Windows notifications, also while the window is closed, with "Done" and "In 1 hour"
   buttons. Missed reminders arrive as one summary
-- ORBIT on your phone, at home and on the go, through [Tailscale](https://tailscale.com): add it to
-  the Home Screen, pair it once with a six-digit code, and it opens with chat and tasks. Reminders
-  and replies arrive as notifications. Only paired phones get in, and the PC opens no port to the
-  internet
-- An optional Telegram bot: chat with ORBIT and get reminders with "done" and "snooze" buttons.
-  It answers only the one Telegram account you link
-- PC control from the chat, the phone and Telegram: open apps and websites, find and open files,
-  volume and music, screenshots. Shutdown, closing apps, installing with winget and changing files
-  outside ORBIT's drive always ask first, and every action is listed in the settings
-- Web search when a question needs current facts: ORBIT searches DuckDuckGo, reads the best pages and
-  lists them as sources under the answer. A browser panel shows those pages as plain text, follows
-  links and opens the real page in its own window. Weather for where you are, from Open-Meteo
-- Mail from iCloud and Gmail with an app password: one inbox for the last 30 days, search, replies and
-  new mails, and mails written from the chat ("Schreib eine Mail an Lisa: ..."). Nothing is sent
-  before you tap "Senden". A short summary of new mail every morning, written by your local model
-- Your iCloud calendars and Google calendars in Termine, each with its colour. New appointments from
-  ORBIT go into iCloud with an alarm, so the iPhone reminds you. Deleting one there asks first
-- Skills in the format Claude and Codex use: take over the ones already on your PC, install a zip
-  from someone else or a GitHub link, or write your own. Before installing, ORBIT shows what a skill
-  may do. A skill only reaches the websites it names, and its scripts run only after you confirm each
-  run at the PC. Any skill can be shared as a zip that also works in Claude and Codex
-- WebUntis: your school timetable in Termine and in the chat ("Was habe ich morgen?"), with
-  cancelled lessons and room changes marked, and a notice when something changes for today or tomorrow
-- Daily backup of chats, memory and planner to a folder on another drive, kept for 14 days
-- One model at a time: ORBIT unloads its own model before switching to another one, and stops if a
-  different program has a model loaded
-- Settings that adapt to your hardware: the context size follows your graphics card's memory
-- A banner that says what is wrong and how to fix it (Ollama not running, model missing, model only
-  partly in graphics memory)
-- Self-development: ORBIT proposes a change to its own dashboard or extensions and tries it in its
-  workshop, a git copy of itself. The change has to pass ORBIT's tests and a start probe before it
-  is committed and applied. If ORBIT then fails to start, the old files come back by themselves.
-  It works while the PC is idle and stops the moment you are back
-- A desktop app with its own window and a tray icon, started with Windows if you want
-- Updates inside the app. Small bug-fix releases can install themselves while the PC is idle
-- Light and dark theme, a simple and a full settings view, Alt + number shortcuts for every screen,
-  and a start screen you arrange yourself by dragging panels
-
-Mail, tools and voice are planned (their panels are marked as coming later).
+- **On your phone,** at home and away, through [Tailscale](https://tailscale.com): add ORBIT to the Home
+  Screen and pair it once with a six-digit code. Reminders and answers arrive as notifications. Only
+  paired phones get in, and the PC opens no port to the internet
+- **Telegram,** if you want it: the same chat as in the app, and reminders. The bot answers only the one
+  account you link
+- **Work on the PC** from the chat, the phone and Telegram: apps, windows, files, folders, commands, volume,
+  music and screenshots. Anything risky asks first, every action is listed, and file changes can be undone
+- **Web:** ORBIT searches DuckDuckGo when a question needs current facts and names its sources. The Web
+  screen shows pages as plain text and has the weather from Open-Meteo
+- **Mail** from iCloud and Gmail with an app password: the last 30 days, search, replies and new mails.
+  Nothing is sent before you tap "Send". A short summary of new mail comes every morning
+- **Calendars** from iCloud and Google next to your own. New appointments can go into iCloud with an alarm,
+  so the iPhone reminds you. Deleting one there asks first
+- **Skills** in the format Claude and Codex use: take over the ones on your PC, install a zip or a GitHub
+  link, or write your own. A skill only reaches the websites it names, and its scripts run only after
+  you confirm each run at the PC
+- **WebUntis:** your school timetable in the calendar and the chat, with a notice when a lesson changes for
+  today or tomorrow
+- **Daily backup** to a folder on another drive, kept for 14 days
+- **Model settings** that fit your hardware: ORBIT measures how fast each setup writes and picks the best
+  one. It loads one model at a time
+- **Self-development:** ORBIT proposes a change to its own screens or extensions and tries it in a git copy of
+  itself. The change has to pass ORBIT's tests and a trial start before it is kept. If ORBIT then fails
+  to start, the old files come back by themselves. It works while the PC is idle
+- **A desktop app** with its own window and a tray icon. Updates come inside the app, and small bug-fix
+  releases can install themselves while the PC is idle
 
 ## Install
 
@@ -73,11 +61,12 @@ ORBIT keeps your chats, memory and settings on your PC and sends none of it anyw
 telemetry and no account. It goes online only in these cases:
 
 - **Update check:** the app asks GitHub for the latest release every 6 hours. Turn it off under
-  Einstellungen → Updates → "Nach Updates suchen".
-- **World map:** while the map panel is open, it loads map tiles from OpenStreetMap and routes from
-  the public OSRM server. Close the panel and nothing is loaded.
-- **Meaning search:** only when you click "Suche nach Bedeutung einrichten", Ollama downloads the
-  embedding model from ollama.com once.
+  Settings → Updates.
+- **Search by meaning:** only when you set it up under Settings → Memory. Ollama then downloads the
+  extra model from ollama.com once.
+- **A model on the internet:** only if you enter the address of one under Settings → Model. Your messages
+  and what ORBIT reads for the answer then go to that service. Brains set to "Keep offline" do not.
+- **Maps:** the place of an appointment opens in OpenStreetMap when you tap its map link.
 - **Self-development on GitHub:** only if you enter a GitHub address in the settings, ORBIT pushes
   its own code changes there. Without it, they stay on your PC.
 - **Phone access:** goes through Tailscale, an encrypted network between your own devices.
@@ -89,7 +78,7 @@ telemetry and no account. It goes online only in these cases:
   reminders pass through Telegram's servers. The bot key stays in the Windows Credential Manager.
 - **Screenshots:** saved in ORBIT's folder on your PC. They leave it only when you ask for one from
   the phone (over Tailscale) or from Telegram (through Telegram's servers).
-- **Web search:** on unless you turn it off under Einstellungen → Internet. A short search query
+- **Web search:** on unless you turn it off under Settings → Internet. A short search query
   that ORBIT writes from your question goes to DuckDuckGo, and the pages it reads are loaded from
   their own sites. Addresses in your home network are never opened.
 - **Weather:** your device's location, rounded to about a kilometre, or the city you entered, goes

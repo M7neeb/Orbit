@@ -1,4 +1,4 @@
-"""Long-term memory: commands, fact parsing, similarity and backups."""
+"""Long-term memory: fact parsing, similarity and backups."""
 from __future__ import annotations
 
 import datetime
@@ -13,24 +13,13 @@ sys.path.insert(0, str(APP))
 from backend import memory  # noqa: E402
 
 
-class Commands(unittest.TestCase):
-    def test_remember(self):
-        self.assertEqual(memory.remember_command("Merk dir, dass meine Mathe-Klausur am 12.12. ist."), "meine Mathe-Klausur am 12.12. ist")
-        self.assertEqual(memory.remember_command("orbit, merke dir bitte: Ich trinke keinen Kaffee"), "Ich trinke keinen Kaffee")
-        self.assertIsNone(memory.remember_command("Kannst du dir das merken?"))
-        self.assertIsNone(memory.remember_command("merk dir"))
-
-    def test_forget(self):
-        self.assertEqual(memory.forget_command("Vergiss, dass ich Kaffee mag!"), "ich Kaffee mag")
-        self.assertEqual(memory.forget_command("vergiss bitte alles über Lisa"), "Lisa")
-        self.assertIsNone(memory.forget_command("Ich vergesse immer meine Schlüssel"))
-
+class Facts(unittest.TestCase):
     def test_facts_from_the_model(self):
-        self.assertEqual(memory.parse_facts('{"fakten": ["Der Nutzer heißt Muneeb.", "Der Nutzer heißt Muneeb.", 3, ""]}'),
+        self.assertEqual(memory.parse_facts('{"facts": ["Der Nutzer heißt Muneeb.", "Der Nutzer heißt Muneeb.", 3, ""]}'),
                          ["Der Nutzer heißt Muneeb."])
         self.assertEqual(memory.parse_facts("kein json"), [])
-        self.assertEqual(memory.parse_facts('{"fakten": "x"}'), [])
-        self.assertEqual(len(memory.parse_facts('{"fakten": ' + str([f"Fakt {i}" for i in range(9)]).replace("'", '"') + "}")), 5)
+        self.assertEqual(memory.parse_facts('{"facts": "x"}'), [])
+        self.assertEqual(len(memory.parse_facts('{"facts": ' + str([f"Fakt {i}" for i in range(9)]).replace("'", '"') + "}")), 5)
 
 
 class Similarity(unittest.TestCase):

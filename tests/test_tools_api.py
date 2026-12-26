@@ -8,6 +8,7 @@ import time
 import urllib.error
 
 import pytest
+from talk import say
 from test_chat_stream import Watch, ask, history, text
 from test_mail_api import box, connect, note  # noqa: F401  (box is a fixture)
 from test_memory_api import server, wait
@@ -236,7 +237,7 @@ def test_a_model_without_tools_still_answers(orbit, data):
     orbit.fake({"no_tools": True})
     with server(orbit, data) as api:
         events = ask(api, "Hello")
-        assert events[-1]["status"] == "done" and text(events) == "Antwort auf: Hello"
+        assert events[-1]["status"] == "done" and text(events) == "Answer to: Hello"
         assert "tools" not in orbit.fake()["last_body"]
 
 
@@ -306,7 +307,7 @@ def test_a_refused_change_leaves_no_new_project(orbit, data, llama):
 
 def test_sources_of_older_answers_are_a_list(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
-        api("/api/chat", {"message": "Hallo", "conversation_id": "old"})
+        say(orbit, api, "Hello", chat="old")
         with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
             con.execute("UPDATE messages SET content=? WHERE role='assistant'", ("It started.\n\nQuellen:\n1. Moon – now – https://a.example/x\n2. Two – https://b.example/",))
         con.close()

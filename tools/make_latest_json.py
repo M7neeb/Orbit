@@ -1,7 +1,7 @@
 """Write latest.json, the file the desktop app reads to find a new version.
 
 Usage: python tools/make_latest_json.py <setup.exe> <out.json>
-The notes are the "NEU IN <version>" section of payload/README_ORBIT.txt, so the dashboard shows the
+The notes are the "NEW IN <version>" section of payload/README_ORBIT.txt, so the dashboard shows the
 same text as the readme.
 """
 from __future__ import annotations
@@ -17,9 +17,9 @@ DOWNLOAD = "https://github.com/M7neeb/Orbit/releases/download"
 
 
 def notes(readme: str, version: str) -> str:
-    match = re.search(rf"^NEU IN {re.escape(version)}\b.*?$\n(.*?)(?:\n\s*\n|\Z)", readme, re.M | re.S)
+    match = re.search(rf"^NEW IN {re.escape(version)}\b.*?$\n(.*?)(?:\n\s*\n|\Z)", readme, re.M | re.S)
     if not match:
-        raise SystemExit(f"README_ORBIT.txt has no section 'NEU IN {version}'")
+        raise SystemExit(f"README_ORBIT.txt has no section 'NEW IN {version}'")
     return match.group(1).strip()
 
 

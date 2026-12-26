@@ -17,9 +17,9 @@ from . import web
 ICLOUD = "https://caldav.icloud.com"
 TIMEOUT = 20
 NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav", "a": "http://apple.com/ns/ical/"}
-LOGIN_FAILED = "iCloud lehnt die Anmeldung ab. Prüf das App-Passwort."
-NO_ANSWER = "iCloud antwortet gerade nicht."
-CHANGED = "Der Termin wurde inzwischen auf einem anderen Gerät geändert. Versuch es nach dem nächsten Abgleich noch einmal."
+LOGIN_FAILED = "iCloud refuses the sign-in. Check the app password."
+NO_ANSWER = "iCloud does not answer right now."
+CHANGED = "This appointment was changed on another device in the meantime. Try again after the next sync."
 DEFAULT_MINUTES = 60
 ICS_BYTES = 10_000_000
 
@@ -49,7 +49,7 @@ def _calendar(text: str) -> icalendar.Calendar:
     try:
         return icalendar.Calendar.from_ical(text)
     except (ValueError, IndexError, KeyError) as e:
-        raise CalendarError("Das ist kein lesbarer Kalender.") from e
+        raise CalendarError("This calendar cannot be read.") from e
 
 
 def parse_ics(text: str, start: dt.date, end: dt.date, tz=None) -> list[dict]:
@@ -59,7 +59,7 @@ def parse_ics(text: str, start: dt.date, end: dt.date, tz=None) -> list[dict]:
     try:
         found = recurring_ical_events.of(cal).between(start - dt.timedelta(days=1), end + dt.timedelta(days=2))
     except Exception as e:  # the library raises many kinds on broken rules
-        raise CalendarError("Das ist kein lesbarer Kalender.") from e
+        raise CalendarError("This calendar cannot be read.") from e
     events = []
     for ev in found:
         if str(ev.get("STATUS", "")).upper() == "CANCELLED" or "DTSTART" not in ev:
@@ -70,7 +70,7 @@ def parse_ics(text: str, start: dt.date, end: dt.date, tz=None) -> list[dict]:
         uid = str(ev.get("UID") or "")
         recurring = uid in series
         title = " ".join(str(ev.get("SUMMARY") or "").split())
-        events.append({"key": f"{uid}|{day}T{clock or ''}" if recurring else uid, "uid": uid, "title": title or "(ohne Titel)",
+        events.append({"key": f"{uid}|{day}T{clock or ''}" if recurring else uid, "uid": uid, "title": title or "(no title)",
                        "date": day, "time": clock, "place": " ".join(str(ev.get("LOCATION") or "").split()), "recurring": recurring})
     events.sort(key=lambda e: (e["date"], e["time"] or "", e["title"]))
     return events
@@ -174,13 +174,13 @@ def _request(method: str, url: str, user: str, password: str, body: str = "", he
     if response.status_code == 412:
         raise CalendarError(CHANGED)
     if response.status_code == 403:
-        raise CalendarError("In diesen Kalender darf ORBIT nicht schreiben.")
+        raise CalendarError("ORBIT may not write into this calendar.")
     if response.status_code >= 500:
         raise CalendarError(NO_ANSWER)
     if response.status_code == 404:
-        raise GoneError("Diesen Termin gibt es in iCloud nicht mehr.")
+        raise GoneError("This appointment no longer exists in iCloud.")
     if response.status_code >= 400:
-        raise CalendarError(f"iCloud hat das abgelehnt (HTTP {response.status_code}).")
+        raise CalendarError(f"iCloud refused this (HTTP {response.status_code}).")
     return response
 
 
@@ -199,7 +199,7 @@ def _propfind(url: str, user: str, password: str, props: str, depth: str = "0") 
 def _href(root: ET.Element, path: str, base: str) -> str:
     found = root.find(f".//{path}/d:href", NS)
     if found is None or not (found.text or "").strip():
-        raise CalendarError("iCloud hat keinen Kalender gefunden.")
+        raise CalendarError("iCloud has no calendar.")
     return urljoin(base, found.text.strip())
 
 
@@ -221,7 +221,7 @@ def discover(user: str, password: str) -> list[dict]:
         writable = rights is None or any(rights.find(f".//d:privilege/d:{p}", NS) is not None for p in ("write", "write-content", "all"))
         color = (entry.findtext(".//a:calendar-color", "", NS) or "").strip()[:7]
         found.append({"href": urljoin(home, entry.findtext("d:href", "", NS).strip()),
-                      "name": (entry.findtext(".//d:displayname", "", NS) or "").strip() or "Kalender",
+                      "name": (entry.findtext(".//d:displayname", "", NS) or "").strip() or "Calendar",
                       "color": color if len(color) == 7 and color.startswith("#") else "", "writable": writable})
     return found
 
@@ -280,7 +280,7 @@ def read_ics_url(url: str) -> str:
     try:
         _, text = web.fetch(ics_address(url), max_bytes=ICS_BYTES)
     except web.WebError as e:
-        raise CalendarError(f"Der Kalender lädt nicht: {e}") from e
+        raise CalendarError(f"The calendar does not load: {e}") from e
     if "BEGIN:VCALENDAR" not in text[:2000]:
-        raise CalendarError("Unter dieser Adresse liegt kein Kalender.")
+        raise CalendarError("There is no calendar at this address.")
     return text

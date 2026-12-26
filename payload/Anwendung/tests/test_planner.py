@@ -1,4 +1,4 @@
-"""Planner: German dates, chat commands and reminder times."""
+"""Planner: dates in German and English, reminder times."""
 from __future__ import annotations
 
 import datetime as dt
@@ -54,13 +54,20 @@ class Dates(unittest.TestCase):
         self.assertEqual(planner.parse_when("Arzt 9 Uhr", NOW, picked)[:2], (picked, "09:00"), "a bare time goes on the picked day")
         self.assertEqual(planner.parse_when("Arzt morgen 9 Uhr", NOW, picked)[0], dt.date(2026, 12, 4))
 
+    def test_without_umlauts(self):
+        self.assertEqual(when("Bericht naechste Woche"), ("2026-12-07", None, "Bericht"))
+        self.assertEqual(when("Wäsche uebermorgen")[0], "2026-12-05")
+        self.assertEqual(when("Steuer und neue Reifen")[2], "Steuer und neue Reifen", "other words stay")
+        self.assertEqual(planner.spell("Fuer naechsten Montag"), "Für nächsten Montag")
+
+    def test_project_before_a_date(self):
+        name, rest = planner.take_project("Vokabeln lernen für Projekt Englisch nächste Woche")
+        self.assertEqual((name, when(rest)), ("Englisch", ("2026-12-07", None, "Vokabeln lernen")))
+        self.assertEqual(planner.take_project("Logo für Projekt Courseify")[0], "Courseify")
+
     def test_no_date(self):
         self.assertEqual(when("Logo zeichnen"), (None, None, "Logo zeichnen"))
         self.assertEqual(when("Morgenroutine planen")[0], None, "'Morgen' inside a word is no date")
-
-
-def cmd(text):
-    return planner.parse_command(text, NOW)
 
 
 class English(unittest.TestCase):
@@ -105,77 +112,6 @@ class English(unittest.TestCase):
     def test_german_evening_hours(self):
         self.assertEqual(when("morgen um 8 abends Kino"), ("2026-12-04", "20:00", "Kino"))
         self.assertEqual(when("um 12 am Montag Essen"), ("2026-12-07", "12:00", "Essen"))
-
-
-class Commands(unittest.TestCase):
-    def test_tasks(self):
-        self.assertEqual(cmd("Neue Aufgabe: Referat fertig machen bis Freitag"),
-                         {"action": "task", "title": "Referat fertig machen", "project": None, "date": "2026-12-04", "time": None})
-        found = cmd("Aufgabe Logo machen für Projekt Courseify")
-        self.assertEqual((found["title"], found["project"]), ("Logo machen", "Courseify"))
-        found = cmd("Aufgabe: Vokabeln lernen für Projekt Englisch nächste Woche")
-        self.assertEqual((found["title"], found["project"], found["date"]), ("Vokabeln lernen", "Englisch", "2026-12-07"))
-        found = cmd("Aufgabe Folien für Projekt Neue Webseite Freitag 14 Uhr")
-        self.assertEqual((found["project"], found["date"], found["time"]), ("Neue Webseite", "2026-12-04", "14:00"))
-        self.assertEqual(planner.take_project("Logo für Projekt Courseify")[0], "Courseify")
-        found = cmd("Füg Milch kaufen zu meinen Aufgaben hinzu") or cmd("Pack Milch kaufen auf die Aufgabenliste")
-        self.assertEqual(found["title"], "Milch kaufen")
-        self.assertEqual(cmd("todo: Fahrrad flicken morgen")["date"], "2026-12-04")
-
-    def test_reminders(self):
-        found = cmd("Erinner mich Freitag um 15 Uhr an das Referat")
-        self.assertEqual((found["action"], found["title"], found["date"], found["time"]), ("remind", "Referat", "2026-12-04", "15:00"))
-        self.assertFalse(found["needs_context"])
-        found = cmd("Erinner mich Dienstag daran.")
-        self.assertTrue(found["needs_context"])
-        self.assertEqual(found["date"], "2026-12-08")
-        found = cmd("bitte erinnere mich in 2 Stunden, dass die Wäsche fertig ist")
-        self.assertEqual((found["title"], found["time"]), ("Wäsche fertig ist", "17:00"))
-
-    def test_events_notes_projects(self):
-        found = cmd("Termin am 12.12. um 10 Uhr Zahnarzt")
-        self.assertEqual((found["action"], found["title"], found["date"], found["time"]), ("event", "Zahnarzt", "2026-12-12", "10:00"))
-        self.assertEqual(cmd("Notiz: Ideen für das Logo: blau, rund")["body"], "Ideen für das Logo: blau, rund")
-        self.assertEqual(cmd("Notiz für Projekt Courseify: Preise prüfen"), {"action": "note", "body": "Preise prüfen", "project": "Courseify"})
-        self.assertEqual(cmd("Neues Projekt: Courseify"), {"action": "project", "name": "Courseify"})
-        self.assertEqual(cmd("Leg ein Projekt Mathe an"), {"action": "project", "name": "Mathe"})
-
-    def test_done_move_delete_list(self):
-        self.assertEqual(cmd("Referat ist erledigt"), {"action": "done", "query": "Referat"})
-        self.assertEqual(cmd("Hake Milch kaufen ab"), {"action": "done", "query": "Milch kaufen"})
-        self.assertEqual(cmd("Verschieb den Zahnarzt auf Montag um 9 Uhr"),
-                         {"action": "move", "query": "Zahnarzt", "date": "2026-12-07", "time": "09:00"})
-        self.assertEqual(cmd("Lösche den Termin Zahnarzt"), {"action": "delete", "kind": "event", "query": "Zahnarzt"})
-        self.assertEqual(cmd("Was steht diese Woche an?")["end"], "2026-12-06")
-        self.assertEqual(cmd("Was habe ich morgen vor?")["start"], "2026-12-04")
-
-    def test_without_umlauts(self):
-        self.assertEqual(cmd("Notiz fuer Projekt Mathe: Kapitel 4"), {"action": "note", "body": "Kapitel 4", "project": "Mathe"})
-        self.assertEqual(cmd("Aufgabe: Bericht naechste Woche")["date"], "2026-12-07")
-        self.assertEqual(cmd("Aufgabe: Wäsche uebermorgen")["date"], "2026-12-05")
-        self.assertEqual(cmd("Loesche den Termin Zahnarzt"), {"action": "delete", "kind": "event", "query": "Zahnarzt"})
-        self.assertEqual(cmd("Aufgabe: Steuer und neue Reifen")["title"], "Steuer und neue Reifen", "other words stay")
-        self.assertEqual(planner.spell("Fuer naechsten Montag"), "Für nächsten Montag")
-
-    def test_ordinary_chat_is_left_alone(self):
-        for text in ("Wie wird das Wetter?", "Merk dir, dass ich Kaffee mag", "Ich habe heute frei",
-                     "Erzähl mir was über Projekte in der Schule", "Vergiss den Termin"):
-            self.assertIsNone(cmd(text), text)
-
-    def test_when_the_model_decides(self):
-        self.assertTrue(planner.needs_model("Ich muss bis Freitag noch das Referat fertig machen"))
-        self.assertTrue(planner.needs_model("Kannst du mir eine Aufgabe für morgen eintragen"))
-        self.assertFalse(planner.needs_model("Wann ist mein nächster Termin?"), "questions are answered by the chat")
-        self.assertFalse(planner.needs_model("Erzähl einen Witz"))
-
-    def test_model_answer(self):
-        found = planner.parse_model_answer('{"aktion": "aufgabe", "titel": "das Referat fertig machen", "datum": "2026-12-04", "uhrzeit": null, "projekt": null, "rueckfrage": null}')
-        self.assertEqual((found["action"], found["title"], found["date"], found["time"]), ("task", "Referat fertig machen", "2026-12-04", None))
-        self.assertIsNone(planner.parse_model_answer('{"aktion": "keine"}'))
-        self.assertIsNone(planner.parse_model_answer("kein json"))
-        self.assertIsNone(planner.parse_model_answer('{"aktion": "aufgabe", "datum": "morgen", "uhrzeit": "25:00"}')["date"])
-        self.assertIn(planner.PLAN_MARKER, planner.model_prompt(NOW))
-        self.assertIn('{"aktion"', planner.model_prompt(NOW))
 
 
 class Reminders(unittest.TestCase):
@@ -252,10 +188,10 @@ class Words(unittest.TestCase):
 
     def test_say_date(self):
         today = NOW.date()
-        self.assertEqual(planner.say_date("2026-12-04", "15:00", today), "morgen, 15:00 Uhr")
-        self.assertEqual(planner.say_date("2026-12-07", None, today), "Montag")
-        self.assertEqual(planner.say_date("2027-01-05", None, today), "Di, 5.1.2027")
-        self.assertEqual(planner.say_date(None, None, today), "ohne Datum")
+        self.assertEqual(planner.say_date("2026-12-04", "15:00", today), "tomorrow, 15:00")
+        self.assertEqual(planner.say_date("2026-12-07", None, today), "Monday")
+        self.assertEqual(planner.say_date("2027-01-05", None, today), "Tue, 5 Jan 2027")
+        self.assertEqual(planner.say_date(None, None, today), "no date")
 
 
 if __name__ == "__main__":

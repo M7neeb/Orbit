@@ -1,11 +1,11 @@
 $ErrorActionPreference = 'Stop'
 try {
-    Write-Host "ORBIT-Update auf 0.14.0 (behaelt Chats, Datenbank und Einstellungen)" -ForegroundColor Cyan
-    $entered = Read-Host 'Pfad deiner bestehenden ORBIT-Installation (Ordner mit Start_ORBIT.bat), z. B. D:\ORBIT'
+    Write-Host "ORBIT update to 0.14.0 (your chats and settings stay)" -ForegroundColor Cyan
+    $entered = Read-Host 'Folder of your ORBIT (the one with Start_ORBIT.bat), for example D:\ORBIT'
     $root = [Environment]::ExpandEnvironmentVariables($entered.Trim().Trim('"'))
-    if (-not (Test-Path (Join-Path $root 'Anwendung\backend\main.py'))) { throw "Dort wurde keine ORBIT-Installation gefunden: $root" }
+    if (-not (Test-Path (Join-Path $root 'Anwendung\backend\main.py'))) { throw "There is no ORBIT in this folder: $root" }
     $running = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
-    if ($running) { throw 'ORBIT laeuft noch (Port 8765). Bitte zuerst Stop_ORBIT.bat ausfuehren und das ORBIT-Server-Fenster schliessen.' }
+    if ($running) { throw 'ORBIT is still running (port 8765). Run Stop_ORBIT.bat first and close the ORBIT server window.' }
     $payload = Join-Path $PSScriptRoot 'payload'
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backup = Join-Path $root "Backups_und_Versionen\Anwendung\vor_0.14.0_$stamp"
@@ -31,7 +31,7 @@ try {
         }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Force
-        Write-Host "aktualisiert: $f"
+        Write-Host "updated: $f"
     }
     # Files that no longer exist in this version (renamed or dropped). They move into the backup so
     # they don't end up in the workshop.
@@ -46,28 +46,28 @@ try {
             $b = Join-Path $backup $f
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $b) | Out-Null
             Move-Item -LiteralPath $old -Destination $b -Force
-            Write-Host "entfernt (gesichert): $f"
+            Write-Host "removed (kept in the backup): $f"
         }
     }
     if (-not (Get-Command git -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'))) {
-        Write-Host 'Git fehlt (wird fuer die Selbstentwicklung gebraucht). Installiere Git mit WinGet ...' -ForegroundColor Cyan
+        Write-Host 'Git is missing (self-development needs it). Installing it with WinGet ...' -ForegroundColor Cyan
         & winget install --id Git.Git --exact --accept-package-agreements --accept-source-agreements --silent
-        if ($LASTEXITCODE -ne 0) { Write-Host "Git konnte nicht installiert werden. Spaeter im Terminal: winget install Git.Git" -ForegroundColor Yellow }
+        if ($LASTEXITCODE -ne 0) { Write-Host "Git could not be installed. You can add it later: winget install Git.Git" -ForegroundColor Yellow }
     }
     $venvPython = Join-Path $root 'Anwendung\.venv\Scripts\python.exe'
-    Write-Host 'Installiere fehlende Python-Pakete ...' -ForegroundColor Cyan
+    Write-Host 'Installing missing Python packages ...' -ForegroundColor Cyan
     & $venvPython -m pip install --disable-pip-version-check -q -r (Join-Path $root 'Anwendung\requirements.txt')
-    if ($LASTEXITCODE -ne 0) { throw 'Python-Pakete konnten nicht installiert werden (Internet?). Sicherung liegt in: ' + $backup }
+    if ($LASTEXITCODE -ne 0) { throw 'The Python packages could not be installed (is the internet on?). The old files are in: ' + $backup }
     Push-Location (Join-Path $root 'Anwendung')
     try {
         & $venvPython -m unittest discover -s tests -v
-        if ($LASTEXITCODE -ne 0) { throw 'Tests nach dem Update fehlgeschlagen. Sicherung liegt in: ' + $backup }
+        if ($LASTEXITCODE -ne 0) { throw 'The tests failed after the update. The old files are in: ' + $backup }
     } finally { Pop-Location }
-    Write-Host "`nUpdate fertig. Alte Dateien gesichert in: $backup" -ForegroundColor Green
-    Write-Host 'Jetzt Start_ORBIT.bat ausfuehren.' -ForegroundColor Green
-    Read-Host 'Enter zum Schliessen'
+    Write-Host "`nUpdate done. The old files are in: $backup" -ForegroundColor Green
+    Write-Host 'Now run Start_ORBIT.bat.' -ForegroundColor Green
+    Read-Host 'Press Enter to close'
 } catch {
-    Write-Host "[FEHLER] $($_.Exception.Message)" -ForegroundColor Red
-    Read-Host 'Enter zum Schliessen'
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    Read-Host 'Press Enter to close'
     exit 1
 }

@@ -1,7 +1,6 @@
-"""PC commands: what ORBIT understands, and which actions have to ask first."""
+"""PC actions: which ones ORBIT accepts, and which have to ask first."""
 from __future__ import annotations
 
-import json
 import sys
 import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -18,81 +17,22 @@ def act(action, **args):
     return {"action": action, **args}
 
 
-class Parse(unittest.TestCase):
-    def check(self, cases):
-        for text, expected in cases.items():
-            self.assertEqual(pc.parse(text), expected, text)
+class Values(unittest.TestCase):
+    def test_only_fitting_values_pass(self):
+        for action, name, good, bad in (
+                ("open_site", "url", ["https://example.com/a?b=1"], ["javascript:alert(1)", "file:///C:/x", "https://a b", 5]),
+                ("open_app", "name", ["Paint"], ["a\nb", "", "x" * 400, None]),
+                ("volume", "value", [0, 100], [-1, 150, True, "30"]),
+                ("volume", "mode", ["set", "mute"], ["loud"]),
+                ("power", "mode", ["sleep"], ["format"])):
+            fits = pc.ACTIONS[action][name]
+            for value in good:
+                self.assertTrue(fits(value), (action, value))
+            for value in bad:
+                self.assertFalse(fits(value), (action, value))
 
-    def test_apps_and_sites(self):
-        self.check({
-            "Öffne Steam": act("open_app", name="Steam"),
-            "Starte Discord": act("open_app", name="Discord"),
-            "Mach Spotify auf": act("open_app", name="Spotify"),
-            "öffne bitte Microsoft Word": act("open_app", name="Microsoft Word"),
-            "Öffne YouTube": act("open_site", url="https://www.youtube.com"),
-            "Geh auf wikipedia.org": act("open_site", url="https://wikipedia.org"),
-            "Öffne https://example.com/a?b=1": act("open_site", url="https://example.com/a?b=1"),
-        })
-
-    def test_files(self):
-        self.check({
-            "Such die Datei Referat": act("find_files", query="Referat"),
-            "Suche Datei Mathe Hausaufgabe": act("find_files", query="Mathe Hausaufgabe"),
-            "Wo ist Referat.docx": act("find_files", query="Referat.docx"),
-            "Wo ist Referat.docx?": act("find_files", query="Referat.docx"),
-            r"Lösch die Datei C:\Users\M\Desktop\a.txt": act("delete_path", path=r"C:\Users\M\Desktop\a.txt"),
-            r"Loesche den Ordner D:\Alt": act("delete_path", path=r"D:\Alt"),
-            r"Verschieb die Datei C:\a\b.txt nach D:\c": act("move_path", path=r"C:\a\b.txt", to=r"D:\c"),
-            r"Benenn die Datei C:\a\b.txt um in c.txt": act("rename_path", path=r"C:\a\b.txt", to="c.txt"),
-        })
-
-    def test_sound_and_music(self):
-        self.check({
-            "Lauter": act("volume", mode="up"), "leiser": act("volume", mode="down"), "Mach lauter": act("volume", mode="up"),
-            "Ton aus": act("volume", mode="mute"), "Ton an": act("volume", mode="unmute"),
-            "Lautstärke auf 30": act("volume", mode="set", value=30), "Lautstaerke auf 0 %": act("volume", mode="set", value=0),
-            "Pause": act("media", key="playpause"), "Musik weiter": act("media", key="playpause"),
-            "Nächstes Lied": act("media", key="next"), "Vorheriges Lied": act("media", key="prev"),
-        })
-        self.assertIsNone(pc.parse("Lautstärke auf 130"))
-
-    def test_screenshot_power_and_more(self):
-        self.check({
-            "Mach einen Screenshot": act("screenshot"), "Screenshot": act("screenshot"), "Mach ein Bildschirmfoto": act("screenshot"),
-            "Fahr den PC herunter": act("power", mode="shutdown"), "PC runterfahren": act("power", mode="shutdown"),
-            "Starte den PC neu": act("power", mode="restart"), "Neustart": act("power", mode="restart"),
-            "Ruhezustand": act("power", mode="sleep"), "Leg den PC schlafen": act("power", mode="sleep"),
-            "Melde mich ab": act("power", mode="signout"),
-            "Brich das Herunterfahren ab": act("cancel_power"), "Nicht herunterfahren": act("cancel_power"),
-            "Schließ Chrome": act("close_app", name="Chrome"), "Schliesse Steam": act("close_app", name="Steam"),
-            "Installier VLC": act("install", name="VLC"), "Installiere bitte GIMP": act("install", name="GIMP"),
-        })
-
-    def test_planner_and_chat_stay_out(self):
-        for text in ("Lösch die Aufgabe Referat", "Loesche den Termin Zahnarzt", "Neue Aufgabe: Datei aufräumen",
-                     "Erinner mich, Steam zu öffnen", "Was steht heute an?", "Verschieb den Arzt auf Montag",
-                     "Notiz: Screenshot vom Fehler machen", "Wie geht es dir?", "Wo ist Berlin auf der Karte?"):
-            self.assertIsNone(pc.parse(text), text)
-            self.assertFalse(pc.needs_model(text), text)
-
-    def test_loose_wording_goes_to_the_model(self):
-        self.assertTrue(pc.needs_model("mach mal die Musik leiser, ist zu laut"))
-        self.assertTrue(pc.needs_model("kannst du das Programm für Bilder aufmachen"))
-
-
-class ModelAnswer(unittest.TestCase):
-    def test_listed_actions_with_valid_arguments(self):
-        self.assertEqual(pc.parse_model_answer('{"action": "volume", "mode": "down"}'), act("volume", mode="down"))
-        self.assertEqual(pc.parse_model_answer('{"action": "open_app", "name": "Paint"}'), act("open_app", name="Paint"))
-        self.assertEqual(pc.parse_model_answer('{"action": "screenshot"}'), act("screenshot"))
-        self.assertIn("open_app", pc.model_prompt())
-
-    def test_anything_else_is_refused(self):
-        for bad in ('{"action": "run", "command": "del C:\\\\"}', '{"action": "volume", "mode": "set", "value": 150}',
-                    '{"action": "open_site", "url": "javascript:alert(1)"}', '{"action": "open_site", "url": "file:///C:/x"}',
-                    '{"action": "open_app", "name": "Steam", "extra": "x"}', '{"action": "open_app", "name": "a\\nb"}',
-                    '{"action": "keine"}', "kein json", "[]", json.dumps({"action": "open_app", "name": "x" * 400})):
-            self.assertIsNone(pc.parse_model_answer(bad), bad)
+    def test_there_is_no_action_that_runs_a_command(self):
+        self.assertNotIn("run", pc.ACTIONS)
 
 
 class Risk(unittest.TestCase):
@@ -127,11 +67,11 @@ class Risk(unittest.TestCase):
         self.assertEqual(pc.split_path("D:\\Alt"), ("D:\\", "Alt"))
 
     def test_questions(self):
-        self.assertEqual(pc.describe(act("power", mode="shutdown")), "PC in 30 Sekunden herunterfahren?")
-        self.assertEqual(pc.describe(act("power", mode="restart")), "PC in 30 Sekunden neu starten?")
-        self.assertEqual(pc.describe(act("delete_path", path=r"C:\Users\M\a.txt")), "„C:\\Users\\M\\a.txt“ in den Papierkorb legen?")
-        self.assertEqual(pc.describe(act("install", name="VLC")), "„VLC“ mit winget installieren?")
-        self.assertEqual(pc.describe(act("close_app", name="Chrome")), "„Chrome“ schließen? Was nicht gespeichert ist, geht verloren.")
+        self.assertEqual(pc.describe(act("power", mode="shutdown")), "Shut the PC down in 30 seconds?")
+        self.assertEqual(pc.describe(act("power", mode="restart")), "Restart the PC in 30 seconds?")
+        self.assertEqual(pc.describe(act("delete_path", path=r"C:\Users\M\a.txt")), "Put “C:\\Users\\M\\a.txt” in the recycle bin?")
+        self.assertEqual(pc.describe(act("install", name="VLC")), "Install “VLC” with winget?")
+        self.assertEqual(pc.describe(act("close_app", name="Chrome")), "Close “Chrome”? Anything not saved is lost.")
 
 
 if __name__ == "__main__":

@@ -26,20 +26,19 @@ FORGET_MATCH = 0.6
 FACT_MATCH = 0.3
 MESSAGE_MATCH = 0.55
 ALL_FACTS_UP_TO = 40  # with few facts ORBIT simply reads all of them
-LEARN_MARKER = "ORBIT-Langzeitgedächtnis"
+LEARN_MARKER = "ORBIT long-term memory"
 
-LEARN_PROMPT = f"""{LEARN_MARKER}. Lies den letzten Austausch zwischen Nutzer und ORBIT.
-Schreibe nur Dinge auf, die über dieses Gespräch hinaus wichtig bleiben: Fakten über den Nutzer, seine Pläne,
-Termine, Vorlieben, Menschen, Projekte, Geräte. Keine Fragen, keine allgemeinen Informationen, nichts, was
-ORBIT selbst gesagt hat, wenn der Nutzer es nicht bestätigt hat. Jeder Eintrag ist ein kurzer Satz über den
-Nutzer in der dritten Person ("Der Nutzer ..."), mit Datum, wenn eines genannt wurde.
-Antworte nur mit JSON: {{"fakten": ["..."]}}. Gibt es nichts, dann {{"fakten": []}}."""
+LEARN_PROMPT = f"""{LEARN_MARKER}. Read the last exchange between the user and ORBIT.
+Write down only what stays important beyond this chat: facts about the user, their plans, appointments,
+likes, people, projects, devices. No questions, no general information, and nothing that only ORBIT said
+and the user did not confirm. Each entry is one short sentence about the user in the third person
+("The user ..."), in English, with the date if one was mentioned.
+Answer only with JSON: {{"facts": ["..."]}}. If there is nothing, {{"facts": []}}."""
 
-_REMEMBER = re.compile(r"^\s*(?:orbit[,:]?\s+)?(?:bitte\s+)?merke?\s+dir(?:\s+bitte)?\s*[,:]?\s*(?:dass\s+)?(?P<what>.+)$", re.I | re.S)
-_FORGET = re.compile(r"^\s*(?:orbit[,:]?\s+)?(?:bitte\s+)?vergiss(?:\s+bitte)?\s*[,:]?\s*(?:dass\s+|alles\s+über\s+|was\s+)?(?P<what>.+)$", re.I | re.S)
 _WORD = re.compile(r"\w{3,}", re.U)
 _STOP = {"der", "die", "das", "und", "ist", "ich", "mir", "mich", "mein", "meine", "dass", "habe", "hat", "ein", "eine",
-         "einen", "nutzer", "nicht", "mit", "für", "von", "auf", "bin", "sind", "wie", "was", "the", "and"}
+         "einen", "nutzer", "nicht", "mit", "für", "von", "auf", "bin", "sind", "wie", "was", "the", "and",
+         "user", "are", "was", "has", "have", "had", "not", "that", "this", "with", "for", "from", "what", "when", "how", "about", "his", "her", "their", "you"}
 
 
 def init(con: sqlite3.Connection) -> None:
@@ -53,27 +52,13 @@ def init(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE messages ADD COLUMN forgotten INTEGER NOT NULL DEFAULT 0")
 
 
-# commands -----------------------------------------------------------------------------------------
-def _clean(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().rstrip(".!").strip()
-
-
-def remember_command(message: str) -> str | None:
-    match = _REMEMBER.match(message)
-    return _clean(match["what"]) or None if match else None
-
-
-def forget_command(message: str) -> str | None:
-    match = _FORGET.match(message)
-    return _clean(match["what"]) or None if match else None
-
-
+# learned facts ------------------------------------------------------------------------------------
 def parse_facts(answer: str) -> list[str]:
     try:
         data = json.loads(answer)
     except (json.JSONDecodeError, TypeError):
         return []
-    facts = data.get("fakten") if isinstance(data, dict) else None
+    facts = data.get("facts") if isinstance(data, dict) else None
     if not isinstance(facts, list):
         return []
     found = []

@@ -25,7 +25,7 @@ def test_parse_qr():
     encoded = "untis://setschool?url=https%3A%2F%2Fnessa.webuntis.com%2F&school=Gym%20Muster&user=m%C3%BCller&key=JBSWY3DPEHPK3PXP"
     assert webuntis.parse_qr(encoded) == {"server": "nessa.webuntis.com", "school": "Gym Muster", "user": "müller", "key": "JBSWY3DPEHPK3PXP"}
     for bad in ("untis://setschool?url=a.webuntis.com&school=x&user=y", "hallo", "untis://setschool?url=a.com&school=x&user=y&key=!!!"):
-        with pytest.raises(webuntis.UntisError, match="unvollständig"):
+        with pytest.raises(webuntis.UntisError, match="incomplete"):
             webuntis.parse_qr(bad)
 
 
@@ -74,7 +74,7 @@ def test_key_login_pupil(untis, int_types):
                          "room": "112", "status": None, "note": ""}
     tuesday = lessons_on(found, MONDAY + dt.timedelta(days=1))
     assert tuesday[0]["status"] == "cancelled"
-    assert tuesday[1]["status"] == "changed" and tuesday[1]["room"] == "301" and tuesday[1]["note"] == "Raum 301 statt 204"
+    assert tuesday[1]["status"] == "changed" and tuesday[1]["room"] == "301" and tuesday[1]["note"] == "Room 301 instead of 204"
     wednesday = lessons_on(found, MONDAY + dt.timedelta(days=2))
     assert wednesday[2]["status"] == "changed" and "Aufgaben im Buch S. 40" in wednesday[2]["note"]
     assert untis["asked_for"] == {"id": 77, "type": 5 if int_types else "STUDENT"}
@@ -95,30 +95,30 @@ def test_password_login_and_logout(untis):
     found = webuntis.fetch({**KEY_CFG, "mode": "password"}, "schule123", MONDAY, MONDAY + dt.timedelta(days=1))
     monday = lessons_on(found, MONDAY)
     assert [x["subject"] for x in monday] == ["Mathematik", "Deutsch", "Englisch"]
-    assert monday[0]["status"] == "cancelled" and monday[1]["note"] == "Raum 301 statt 204" and monday[1]["start"] == "09:45"
+    assert monday[0]["status"] == "cancelled" and monday[1]["note"] == "Room 301 instead of 204" and monday[1]["start"] == "09:45"
     assert untis["calls"] == ["authenticate", "getTimetable", "logout"]
     assert untis["asked_for"] == {"id": 77, "type": 5}
 
 
 def test_password_parent_is_sent_to_the_qr_code(untis):
     untis["parent"] = True
-    with pytest.raises(webuntis.UntisError, match="QR-Code"):
+    with pytest.raises(webuntis.UntisError, match="QR code"):
         webuntis.fetch({**KEY_CFG, "mode": "password"}, "schule123", MONDAY, MONDAY)
     assert untis["calls"][-1] == "logout"
 
 
 def test_wrong_key_and_password(untis):
-    with pytest.raises(webuntis.UntisError, match="WebUntis lehnt die Anmeldung ab."):
+    with pytest.raises(webuntis.UntisError, match="WebUntis refuses the sign-in."):
         webuntis.fetch(KEY_CFG, "GEZDGNBVGY3TQOJQ", MONDAY, MONDAY)
-    with pytest.raises(webuntis.UntisError, match="WebUntis lehnt die Anmeldung ab."):
+    with pytest.raises(webuntis.UntisError, match="WebUntis refuses the sign-in."):
         webuntis.fetch({**KEY_CFG, "mode": "password"}, "falsch", MONDAY, MONDAY)
-    with pytest.raises(webuntis.UntisError, match="Schule"):
+    with pytest.raises(webuntis.UntisError, match="this school"):
         webuntis.fetch({**KEY_CFG, "school": "andere"}, "JBSWY3DPEHPK3PXP", MONDAY, MONDAY)
 
 
 def test_down(untis):
     untis["down"] = True
-    with pytest.raises(webuntis.UntisError, match="WebUntis antwortet gerade nicht."):
+    with pytest.raises(webuntis.UntisError, match="WebUntis does not answer right now."):
         webuntis.fetch(KEY_CFG, "JBSWY3DPEHPK3PXP", MONDAY, MONDAY)
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from test_app_e2e import ask, nav, no_overflow, open_page, ready, size  # noqa: F401
+from talk import say
 from test_memory_api import server, wait
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -65,7 +66,7 @@ def test_a_slow_model_and_the_one_for_self_development(orbit, tmp_path, size):  
 
 def test_a_question_while_the_chats_still_load(orbit, tmp_path, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
-        api("/api/chat", {"message": "Asked before", "conversation_id": "old"})
+        say(orbit, api, "Asked before", chat="old")
         page, errors = open_page(pw, api.url, size, path="/#/chat/old")
         held: list = []
         page.route("**/api/history*", lambda r: held.append(r) if not held else r.continue_())
@@ -74,11 +75,11 @@ def test_a_question_while_the_chats_still_load(orbit, tmp_path, size):  # noqa: 
         page.wait_for_timeout(500)
         assert held, "the messages from before were still on their way"
         held[0].continue_()
-        page.get_by_text("Antwort auf: Written quickly").wait_for()
+        page.get_by_text("Answer to: Written quickly").wait_for()
         page.get_by_role("article").filter(has_text="Asked before").first.wait_for()
         ready(page)
         page.wait_for_timeout(500)
-        assert page.get_by_text("Antwort auf: Written quickly").count() == 1
+        assert page.get_by_text("Answer to: Written quickly").count() == 1
         assert not errors, errors
 
 

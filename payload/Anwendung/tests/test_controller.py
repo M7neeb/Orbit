@@ -93,7 +93,7 @@ class ControllerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root, app, db = make_project(td)
             async def model(messages, json_mode=False):
-                raise FakeHTTPError(503, "Anfrage an Ollama fehlgeschlagen: ReadTimeout")
+                raise FakeHTTPError(503, "Anfrage an Ollama failed: ReadTimeout")
             result = run(sd.run_self_development("r1", root, app, db, model))
             self.assertEqual(result["status"], "paused_model_error")
             run_row, cycles = status(db)

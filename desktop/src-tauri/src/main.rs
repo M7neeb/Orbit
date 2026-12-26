@@ -55,7 +55,7 @@ fn main() {
             let handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("ORBIT")
-                // "Originalseite" and other links meant for a new tab go to the browser window, never into this one.
+                // "Original page" and other links meant for a new tab go to the browser window, never into this one.
                 .on_new_window(move |url, _| {
                     if let Some(url) = browser::target(&url) {
                         let handle = handle.clone();
@@ -101,12 +101,12 @@ fn main() {
                     std::thread::sleep(Duration::from_millis(500));
                 }
                 let tail = handle.state::<Arc<Backend>>().log_tail();
-                show_error(&handle, &format!("ORBIT antwortet nach drei Minuten noch nicht.\n\n{tail}"));
+                show_error(&handle, &format!("ORBIT still does not answer after three minutes.\n\n{tail}"));
             });
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window keeps ORBIT in the tray; "Beenden" in the tray menu quits. The browser window really closes.
+            // Closing the main window keeps ORBIT in the tray; "Quit" in the tray menu quits. The browser window really closes.
             if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
                 api.prevent_close();
                 let _ = window.hide();

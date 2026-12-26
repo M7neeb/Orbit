@@ -16,12 +16,12 @@ def messages(found: dict) -> list[dict]:
     out = [_single(item) for item in found["due"]]
     missed = found["missed"]
     if len(missed) == 1:
-        out.append({**_single(missed[0]), "body": "Verpasst · " + missed[0]["text"]})
+        out.append({**_single(missed[0]), "body": "Missed · " + missed[0]["text"]})
     elif missed:
         names = [m["title"] for m in missed[:LIST_MISSED]]
         if len(missed) > LIST_MISSED:
-            names.append(f"und {len(missed) - LIST_MISSED} weitere")
-        out.append({"title": f"{len(missed)} Erinnerungen verpasst", "body": ", ".join(names), "tag": "missed", "url": "/",
+            names.append(f"and {len(missed) - LIST_MISSED} more")
+        out.append({"title": f"{len(missed)} missed reminders", "body": ", ".join(names), "tag": "missed", "url": "/",
                     "items": missed})
     return out
 

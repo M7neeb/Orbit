@@ -98,7 +98,7 @@ fn install(app: &AppHandle, update: &Update) {
     let bytes = match bytes {
         Ok(bytes) => bytes,
         Err(err) => {
-            report(json!({"state": "failed", "error": format!("Download fehlgeschlagen: {err}")}));
+            report(json!({"state": "failed", "error": format!("The download failed: {err}")}));
             return;
         }
     };
@@ -113,7 +113,7 @@ fn install(app: &AppHandle, update: &Update) {
             std::thread::spawn(move || backend.supervise());
         }
         wait_until_up();
-        report(json!({"state": "failed", "error": format!("Installation fehlgeschlagen: {err}")}));
+        report(json!({"state": "failed", "error": format!("The installation failed: {err}")}));
         return;
     }
     app.restart();

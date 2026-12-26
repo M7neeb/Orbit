@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from talk import say
+
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "payload" / "Anwendung"))
 from backend import hardware  # noqa: E402
@@ -27,15 +29,14 @@ def clean(orbit):
     reset()
 
 
-def chat(orbit, text="Hallo"):
-    return orbit.api("/api/chat", {"message": text, "conversation_id": "modelltest"})
+def chat(orbit, text="Hello"):
+    return say(orbit, orbit, text, chat="modelltest")
 
 
 def test_switches_from_own_big_model_to_default(orbit):
     orbit.api("/api/models/advanced", {"model": BIG})
     orbit.fake({"loaded": [BIG]})
-    status, body = chat(orbit)
-    assert status == 200, body
+    assert chat(orbit).status == "done"
     state = orbit.fake()
     assert state["unloads"] == [BIG]
     assert state["chats"][-1] == {"model": SMALL, "loaded_before": [], "num_ctx": hardware.recommended_context(hardware.detect())}
@@ -44,18 +45,16 @@ def test_switches_from_own_big_model_to_default(orbit):
 
 def test_switching_twice_in_a_row(orbit):
     orbit.api("/api/models/advanced", {"model": BIG})
-    orbit.fake({"loaded": [BIG]})
-    assert chat(orbit)[0] == 200
-    orbit.fake({"loaded": [BIG]})
-    assert chat(orbit)[0] == 200
+    for _ in range(2):
+        orbit.fake({"loaded": [BIG]})
+        assert chat(orbit).status == "done"
     assert orbit.fake()["unloads"] == [BIG, BIG]
 
 
 def test_foreign_model_is_not_touched(orbit):
-    orbit.fake({"loaded": ["fremd:latest"]})
-    status, body = chat(orbit)
-    assert status == 409
-    assert "ollama stop fremd:latest" in body["detail"]
+    orbit.fake({"loaded": ["foreign:latest"]})
+    answer = chat(orbit)
+    assert answer.status == "failed" and "ollama stop foreign:latest" in answer.error
     state = orbit.fake()
     assert state["unloads"] == [] and state["chats"] == []
 
@@ -64,7 +63,7 @@ def test_choosing_a_new_default_while_the_old_one_is_loaded(orbit):
     orbit.fake({"loaded": [SMALL]})
     status, body = orbit.api("/api/models/select", {"model": BIG})
     assert status == 200, body
-    assert chat(orbit)[0] == 200
+    assert chat(orbit).status == "done"
     assert orbit.fake()["chats"][-1]["model"] == BIG
 
 

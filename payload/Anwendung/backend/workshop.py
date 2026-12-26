@@ -91,11 +91,11 @@ class Workshop:
     # git ------------------------------------------------------------------------------------------
     def git(self, *args: str, check: bool = True, timeout: int = 120) -> str:
         if not self.git_exe:
-            raise WorkshopError("Git ist nicht installiert.")
+            raise WorkshopError("Git is not installed.")
         proc = subprocess.run([self.git_exe, *args], cwd=self.path, env=_quiet_env(), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=timeout)
         if check and proc.returncode != 0:
-            raise WorkshopError(f"git {args[0]} fehlgeschlagen: {(proc.stderr or proc.stdout).strip()[:800]}")
+            raise WorkshopError(f"git {args[0]} failed: {(proc.stderr or proc.stdout).strip()[:800]}")
         return proc.stdout.strip()
 
     def head(self) -> str:
@@ -142,8 +142,8 @@ class Workshop:
                 self.git("add", "-A", "payload/Anwendung")
                 if self.git("status", "--porcelain", check=False):
                     self.git(*AUTHOR, "commit", "-q", "-m", f"Sync with installed ORBIT ({changed} files)")
-                    return f"Werkstatt an installierte Version angeglichen ({changed} Dateien)."
-            return "Werkstatt ist aktuell."
+                    return f"The workshop was brought in line with the installed version ({changed} files)."
+            return "The workshop is up to date."
 
     def _mirror_live(self) -> int:
         live, work = _files(self.live_app), _files(self.app) if self.app.exists() else {}
@@ -172,15 +172,15 @@ class Workshop:
 
     def _unit_tests(self) -> tuple[bool, str]:
         if not (self.app / "tests").exists():
-            return True, "Keine Tests vorhanden."
+            return True, "There are no tests."
         try:
             proc = subprocess.run([self.python, "-m", "unittest", "discover", "-s", "tests"], cwd=self.app,
                                   capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=TEST_TIMEOUT_S, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         except subprocess.TimeoutExpired:
-            return False, f"Tests nach {TEST_TIMEOUT_S} s abgebrochen."
+            return False, f"Tests stopped after {TEST_TIMEOUT_S} s."
         tail = (proc.stderr or proc.stdout).strip().splitlines()[-12:]
-        return proc.returncode == 0, "Tests: " + ("bestanden" if proc.returncode == 0 else "FEHLGESCHLAGEN") + "\n" + "\n".join(tail)
+        return proc.returncode == 0, "Tests: " + ("passed" if proc.returncode == 0 else "FAILED") + "\n" + "\n".join(tail)
 
     def _smoke_start(self) -> tuple[bool, str]:
         port = _free_port()
@@ -199,14 +199,14 @@ class Workshop:
             try:
                 health = self._wait_for(f"http://127.0.0.1:{port}/api/health", proc)
                 if health is None:
-                    return False, "Startprobe: ORBIT startet mit der Änderung nicht.\n" + log_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                    return False, "Trial start: ORBIT does not start with this change.\n" + log_path.read_text(encoding="utf-8", errors="replace")[-1500:]
                 health = json.loads(health)
                 if health.get("extension_errors"):
-                    return False, "Startprobe: defekte Erweiterung: " + "; ".join(health["extension_errors"])[:1500]
+                    return False, "Trial start: broken extension: " + "; ".join(health["extension_errors"])[:1500]
                 page = self._get(f"http://127.0.0.1:{port}/")
                 if not page or "</html>" not in page.lower():
-                    return False, "Startprobe: das Dashboard wird nicht ausgeliefert."
-                return True, "Startprobe: bestanden (Server startet, Dashboard lädt, alle Erweiterungen geladen)."
+                    return False, "Trial start: the page is not served."
+                return True, "Trial start: passed (server starts, page loads, all extensions loaded)."
             finally:
                 proc.terminate()
                 try:
@@ -256,13 +256,13 @@ class Workshop:
 
     def push(self) -> tuple[bool, str]:
         if not self.remote:
-            return False, "Kein GitHub-Ziel eingestellt; Änderungen bleiben lokal."
+            return False, "No GitHub address is set; the changes stay on this PC."
         with self.lock:
             try:
                 self.git("push", "-q", "-u", "origin", BRANCH, timeout=180)
-                return True, "Auf GitHub hochgeladen."
+                return True, "Uploaded to GitHub."
             except (WorkshopError, subprocess.TimeoutExpired) as exc:
-                return False, f"Hochladen fehlgeschlagen (wird später erneut versucht): {exc}"[:600]
+                return False, f"The upload failed (ORBIT tries again later): {exc}"[:600]
 
     def commit_url(self, commit: str) -> str | None:
         remote = (self.remote or "").removesuffix(".git")
