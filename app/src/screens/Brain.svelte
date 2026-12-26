@@ -132,6 +132,8 @@
   .shapes button, .brains button { height: 40px; padding: 0 12px; flex: none; }
   .brains { left: 252px; right: 420px; top: calc(20px + var(--safe-top)); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
   .brains button { display: flex; align-items: center; gap: 8px; }
+  /* However many brains there are, a new one is always within reach. */
+  .brains .new { position: sticky; right: 0; padding: 0 16px 0 34px; margin-left: -18px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .94) 28px); }
   .brains i { width: 9px; height: 9px; border-radius: 50%; }
   .brains :global(svg) { width: 16px; height: 16px; }
   .whole { left: 264px; top: calc(62px + var(--safe-top)); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--edge); }
@@ -177,10 +179,9 @@
     .veil.top { height: calc(132px + var(--safe-top)); }
     /* Under the picture everything is text. */
     .veil.bottom { display: block; left: 0; right: 0; top: 38%; background: linear-gradient(transparent, rgba(0, 0, 0, .9) 64px); }
-    /* However many brains there are, a new one is always within reach. */
-    .brains .new { position: sticky; right: 0; padding: 0 16px 0 34px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .94) 28px); }
     .brains { left: 6px; right: 0; top: calc(50px + var(--safe-top)); gap: 0; }
-    .brains button { height: 44px; padding: 0 10px; font-size: 14px; }
+    .brains button:not(.new) { padding: 0 10px; }
+    .brains button { height: 44px; font-size: 14px; }
     .whole { left: auto; right: 16px; top: calc(94px + var(--safe-top)); min-height: 44px; font-size: 14px; }
     .panel.brain-open { width: auto; }
     .shapes { right: 6px; top: calc(4px + var(--safe-top)); }

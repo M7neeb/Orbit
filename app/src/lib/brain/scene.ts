@@ -357,6 +357,11 @@ export class Scene {
     return { age: this.age, dots: this.dots, notes: this.notes, links: this.shownLinks(), grow: b?.grow ?? 0, shape: b?.shape ?? 'brain', morph: b?.morph ?? 1, zoomed: this.zoomed(this.cam.dist), used: this.used.length, playing: this.playing,
       bodies: this.balls.length, open: this.ball?.id ?? null, lit: this.wantSeek ? this.hot.reduce((sum, v) => sum + v, 0) : 0 };
   }
+  /** For tests: how far the camera is from the solid part of the open world, or null. */
+  above(): number | null {
+    const b = this.ball, r = b ? (BALL[b.shape] ?? 0) * b.grow : 0, eye = this.eye();
+    return b && r ? Math.hypot(...eye.map((v, k) => v - b.at[k])) - r : null;
+  }
   /** For tests: the surfaces that this graphics card cannot draw. */
   broken(): string[] { return this.gl ? ([...Object.keys(REACH), 'sky', 'none'] as SurfaceName[]).filter((kind) => this.painter(kind) === null) : []; }
   /** For tests: where a brain is in the window. */
@@ -756,6 +761,7 @@ export class Scene {
     [this.to.x, this.to.y, this.to.z] = [(this.to.x + step[0]) * k, (this.to.y + step[1]) * k, (this.to.z + step[2]) * k];
     this.touched = this.time;
     this.ground();
+    this.outside();
   }
   /** Over a planet the camera looks down at the ground below it, a little ahead, so that the horizon comes into view. */
   private ground(): void {
@@ -783,7 +789,20 @@ export class Scene {
   }
   private atomsIn = new Map<string, number>();
   /** As close as one can get: then a single proton fills a good part of the window. */
-  private nearest_(): number { return Math.max(this.atomSize() * 0.34, 1e-4); }
+  private nearest_(): number {
+    const b = this.ball;
+    // An empty brain has nothing to fly to.
+    if (b && !b.dots.some((i) => i < this.notes)) return this.base() * 0.7;
+    return Math.max(this.atomSize() * 0.34, 1e-4);
+  }
+  /** Keeps the camera out of the solid part of a world. */
+  private outside(): void {
+    const b = this.ball, r = b ? (BALL[b.shape] ?? 0) * this.drawn(b) * 1.03 : 0, { to } = this;
+    if (!r) return;
+    // The camera stands at the target and this far back towards the viewer.
+    const c = Math.cos(to.pitch), back = [-Math.sin(to.yaw) * c, Math.sin(to.pitch), Math.cos(to.yaw) * c], along = to.x * back[0] + to.y * back[1] + to.z * back[2], gap = to.x ** 2 + to.y ** 2 + to.z ** 2 - along * along;
+    if (gap < r * r) to.dist = Math.max(to.dist, Math.sqrt(r * r - gap) - along + this.nearest_() * 0.5);
+  }
   /** Moves the picture by pixels. */
   private slide(dx: number, dy: number): void {
     const unit = (2 * this.cam.dist) / FOCAL / this.height;
@@ -804,6 +823,7 @@ export class Scene {
       const b = this.ball!, p = this.at(under), go = Math.min(1, (1 - k) * 1.5);
       [this.to.x, this.to.y, this.to.z] = [this.to.x, this.to.y, this.to.z].map((v, n) => v + (p[n] - b.at[n] - v) * go);
       this.ground();
+      this.outside();
     } else if (this.open === open && gone > 0) this.shift(ax * (this.width / this.height) * gone, ay * gone, s ? s[3] * Math.min(1, (1 - k) * 1.2) : 0);
   }
 
@@ -825,6 +845,7 @@ export class Scene {
     if (k > 1 && this.to.dist > this.base() * 0.8) { this.to.x *= 0.6; this.to.y *= 0.6; this.to.z *= 0.6; }
     this.touched = this.time;
     this.ground();
+    this.outside();
   }
   private through(id: string | null, dist = 0): void {
     this.enter(id, dist);

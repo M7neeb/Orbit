@@ -171,6 +171,23 @@ def test_making_a_brain_and_moving_in_it(orbit, data, vault, repo, size):  # noq
         page.reload()
         page.wait_for_function("window.orbitScene?.state().bodies === 3")
 
+        # Straight into a world, also an empty one, never ends inside of it.
+        api("/api/minds", {"name": "Empty"})
+        page.reload()
+        page.wait_for_function("window.orbitScene?.state().bodies === 4")
+        for name, shapes in (("Empty", ("planet", "ringed", "star", "hole")), ("Mind", ("ringed", "star", "hole", "planet"))):
+            brains.get_by_role("button", name=name).click()
+            page.wait_for_timeout(300)
+            for kind in shapes:
+                page.evaluate("s => { const d = orbitScene.data, open = orbitScene.state().open; orbitScene.setData({ ...d, bodies: d.bodies.map(b => b.id === open ? { ...b, shape: s } : b) }); }", kind)
+                page.wait_for_function("orbitScene.state().morph === 1")
+                page.evaluate("for (let i = 0; i < 40; i++) orbitScene.zoomAt(0.75, innerWidth / 2 + 40, innerHeight / 3)")
+                page.wait_for_timeout(500)
+                high = page.evaluate("orbitScene.above()")
+                assert high > 0, (name, kind, high)
+                page.evaluate("orbitScene.reset()")
+        page.reload()
+        page.wait_for_function("window.orbitScene?.state().bodies === 4")
         brains.get_by_role("button", name="Mind").click()
         page.wait_for_function("orbitScene.state().open !== null")
         shape = page.get_by_role("button", name="Shape: Galaxy")
@@ -228,7 +245,7 @@ def test_making_a_brain_and_moving_in_it(orbit, data, vault, repo, size):  # noq
         brains.get_by_role("button", name="All").click()
         page.wait_for_function("orbitScene.state().open === null")
         page.reload()
-        page.wait_for_function("window.orbitScene?.state().bodies === 3")
+        page.wait_for_function("window.orbitScene?.state().bodies === 4")
         brains.get_by_role("button", name="Mind").click()
         shape.wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
