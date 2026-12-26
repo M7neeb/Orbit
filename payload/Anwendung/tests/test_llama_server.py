@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import sys
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,6 +58,56 @@ class Folder(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows lets go of the log a moment later
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
+
+
+def gguf(path: Path, *entries: bytes) -> Path:
+    path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, len(entries)) + b"".join(entries) + b"weights")
+    return path
+
+
+def entry(name: str, form: int, value: bytes) -> bytes:
+    return struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", form) + value
+
+
+def text(value: str) -> bytes:
+    return struct.pack("<Q", len(value)) + value.encode()
+
+
+class LimitTest(Folder):
+    def test_the_file_says_how_much_the_model_can_use(self):
+        before = (entry("general.architecture", 8, text("qwen4exp")), entry("general.tags", 9, struct.pack("<IQ", 8, 2) + text("a") + text("bc")),
+                  entry("x.sections", 9, struct.pack("<IQ", 5, 3) + bytes(12)), entry("x.scale", 12, struct.pack("<d", 1.5)))
+        found = gguf(self.dir / "m.gguf", *before, entry("qwen4exp.context_length", 4, struct.pack("<I", 1048576)))
+        self.assertEqual(ls.context_limit(str(found)), 1048576)
+        gguf(found, *before, *before, entry("qwen4exp.context_length", 10, struct.pack("<Q", 40960)))
+        self.assertEqual(ls.context_limit(str(found)), 40960, "another file under the same name")
+
+    def test_a_file_that_does_not_say(self):
+        name = self.dir / "m.gguf"
+        self.assertIsNone(ls.context_limit(str(name)))
+        for broken in (b"", b"x" * 1000, b"GGUF", b"GGUF" + struct.pack("<IQQ", 3, 0, 5), b"GGUF" + struct.pack("<IQQQ", 3, 0, 5, 2 ** 60)):
+            name.write_bytes(broken)
+            self.assertIsNone(ls.context_limit(str(name)), broken[:30])
+        gguf(name, entry("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 1) + text("a")), entry("x.context_length", 4, struct.pack("<I", 5)))
+        self.assertIsNone(ls.context_limit(str(name)))
+
+    def test_the_memory_of_every_size(self):
+        model, tool = write(self.dir / "m.gguf"), write(self.dir / ls.ESTIMATE)
+        with mock.patch.object(ls, "_estimate", lambda tool, model, context: 30 + context / 40000) as _:
+            base, each = ls.memory_needs(self.dir / ls.PROGRAM, str(model))
+        self.assertAlmostEqual(base, 30)
+        self.assertAlmostEqual(base + each * 1048576, 56.2144)
+        tool.unlink()
+        self.assertIsNone(ls.memory_needs(self.dir / ls.PROGRAM, str(model)), "an older llama.cpp has no such tool")
+
+    def test_the_answer_of_the_tool(self):
+        def run(out, code=0):
+            return mock.patch.object(ls.subprocess, "run", lambda *a, **k: ls.subprocess.CompletedProcess(a, code, out, ""))
+        with run("0.00.1 I printing estimated memory in MiB\nVulkan0 18655 1663 540 \nHost 11320 0 37 \n"):
+            self.assertAlmostEqual(ls._estimate(Path("t"), "m", 65536), 32215 / 1024)
+        for bad in (run("nothing"), run("Host 1 2 3", 1)):
+            with bad, self.assertRaises(ValueError):
+                ls._estimate(Path("t"), "m", 65536)
 
 
 class FindTest(Folder):

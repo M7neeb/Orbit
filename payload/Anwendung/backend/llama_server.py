@@ -10,6 +10,7 @@ import secrets
 import shutil
 import socket
 import string
+import struct
 import subprocess
 import sys
 import time
@@ -23,14 +24,16 @@ from . import engine, net
 
 WINDOWS = sys.platform == "win32"
 PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
+# Comes with llama-server and works out the memory a model needs without loading it.
+ESTIMATE = "llama-fit-params.exe" if WINDOWS else "llama-fit-params"
 # llama.cpp's own installer brings one program for everything. Its "serve" hands the work to a shared service
 # that ignores the model it is given; "serve-child" is the plain server.
 ALL_IN_ONE = "llama.exe" if WINDOWS else "llama"
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
-# A 20 GB model comes from disk on the first start.
 # What a model has read of ORBIT's instructions, about 300 MB each. Two, because a chat may have other tools than the next.
 SHELF_KEEPS = 2
 SHELF_ROOM = 5 * 1024 ** 3
+# A 20 GB model comes from disk on the first start.
 LOAD_TIMEOUT_S = 600
 OLLAMA_MODEL_LAYER = "application/vnd.ollama.image.model"
 
@@ -145,6 +148,92 @@ def _ollama_models(folder: Path) -> list[Model]:
     return models
 
 
+GGUF_NUMBERS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+GGUF_TEXT, GGUF_LIST = 8, 9
+_limits: dict[tuple, Optional[int]] = {}
+_needs: dict[tuple, Optional[tuple[float, float]]] = {}
+
+
+def _stamp(path: Path) -> tuple:
+    found = path.stat()
+    return str(path), found.st_size, found.st_mtime_ns
+
+
+def context_limit(model: str) -> Optional[int]:
+    """How many tokens the model was made for, from the head of its file. None when the file does not say."""
+    try:
+        key = _stamp(Path(model))
+        if key not in _limits:
+            _limits[key] = _read_limit(Path(model))
+        return _limits[key]
+    except OSError:
+        return None
+
+
+def _read_limit(path: Path) -> Optional[int]:
+    with path.open("rb") as fh:
+        def number(form: str):
+            return struct.unpack("<" + form, fh.read(struct.calcsize("<" + form)))[0]
+
+        def text() -> str:
+            length = number("Q")
+            if length > 10 ** 6:
+                raise ValueError("no text")
+            return fh.read(length).decode("utf-8", "replace")
+
+        try:
+            if fh.read(4) != b"GGUF" or number("I") < 2:
+                return None
+            number("Q")
+            for _ in range(number("Q")):
+                name, form = text(), number("I")
+                if name.startswith("tokenizer."):
+                    return None  # The word list is long, and the numbers of the model stand before it.
+                if form == GGUF_TEXT:
+                    text()
+                elif form == GGUF_LIST:
+                    inner, count = number("I"), number("Q")
+                    if inner == GGUF_TEXT:
+                        for _ in range(count):
+                            text()
+                    else:
+                        fh.seek(count * struct.calcsize("<" + GGUF_NUMBERS[inner]), 1)
+                else:
+                    value = number(GGUF_NUMBERS[form])
+                    if name.endswith(".context_length"):
+                        return int(value) or None
+        except (struct.error, ValueError, KeyError, OverflowError):
+            pass
+    return None
+
+
+def memory_needs(program: Path, model: str) -> Optional[tuple[float, float]]:
+    """GB for the model itself and GB for every token of context. None when this llama.cpp cannot tell."""
+    tool = program.with_name(ESTIMATE)
+    try:
+        if not tool.is_file():
+            return None
+        key = (_stamp(tool), _stamp(Path(model)))
+        if key not in _needs:
+            low, high = 8192, 65536
+            small, large = _estimate(tool, model, low), _estimate(tool, model, high)
+            each = (large - small) / (high - low)
+            _needs[key] = (small - each * low, each) if each >= 0 else None
+        return _needs[key]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _estimate(tool: Path, model: str, context: int) -> float:
+    done = subprocess.run([str(tool), "--model", model, "--ctx-size", str(context), "--parallel", "1", "--fit-print", "on"], capture_output=True, text=True,
+                          errors="replace", timeout=60, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
+    # One line for each device: its name, then MiB for the model, the context and the work.
+    rows = re.findall(r"^\S+ (\d+) (\d+) (\d+)\s*$", done.stdout, re.M)
+    if done.returncode or not rows:
+        raise ValueError("no estimate")
+    return sum(int(n) for row in rows for n in row) / 1024
+
+
 def setups(threads: Optional[int]) -> list[Setup]:
     """What the speed test tries. llama.cpp fits each of them to the free graphics memory by itself."""
     cores = max(1, (threads or 2) // 2)
@@ -238,10 +327,7 @@ class Server:
 
     def shelf_name(self, start: str) -> str:
         """Another model, program, setup or text needs a file of its own: the state of one is noise to the other."""
-        def stamp(path: Path) -> list:
-            found = path.stat()
-            return [str(path), found.st_size, found.st_mtime_ns]
-        parts = [stamp(self.program), stamp(Path(self.model or "")), self.loaded_context, self.setup and self.setup.options, start]
+        parts = [_stamp(self.program), _stamp(Path(self.model or "")), self.loaded_context, self.setup and self.setup.options, start]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:24] + ".bin"
 
     async def _slot(self, action: str, name: str) -> bool:
@@ -338,7 +424,10 @@ class Server:
         async with httpx.AsyncClient(timeout=5.0, trust_env=False, verify=net.tls()) as client:
             while time.monotonic() < end:
                 if not self.alive():
-                    raise engine.EngineError(self.last_error() or "llama.cpp stopped while loading the model.", "refused")
+                    error = self.last_error()
+                    if re.search(r"alloc|out of (device )?memory", error, re.I):
+                        raise engine.EngineError(f"There is not enough memory for this model with {self.context:,} tokens of context. Choose a smaller context size under Settings, Model.", "refused")
+                    raise engine.EngineError(error or "llama.cpp stopped while loading the model.", "refused")
                 try:
                     if (await client.get(f"http://127.0.0.1:{self.port}/health")).status_code == 200:
                         self.loaded_context = await self._real_context(client)

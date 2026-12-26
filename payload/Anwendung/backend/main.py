@@ -83,7 +83,7 @@ settings = load_settings()
 OLLAMA_URL = settings.get("ollama_url", OLLAMA_URL).rstrip("/")
 
 HARDWARE = hardware.detect()
-CONTEXT_CHOICES = (4096, 8192, 16384, 32768, 65536)
+CONTEXT_CHOICES = tuple(4096 * 2 ** n for n in range(9))  # up to a million
 UNLOAD_TIMEOUT_S = 30
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))

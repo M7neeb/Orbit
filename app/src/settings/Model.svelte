@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { lines } from '../lib/api';
+  import { api, lines } from '../lib/api';
   import { chat } from '../lib/chat.svelte';
   import { Setting } from '../lib/setting.svelte';
   import Switch from '../parts/Switch.svelte';
@@ -9,7 +9,7 @@
   type Program = 'llama' | 'ollama' | 'openai';
   type Engine = {
     connection: Program; model: string | null; think: boolean; online: boolean; testing: boolean; installing: boolean;
-    context: number; context_choice: number | 'auto'; context_choices: number[]; context_loaded: number | null;
+    context: number; context_choice: number | 'auto'; context_choices: number[]; context_limit: number | null; context_loaded: number | null;
     problems: { code: string; text: string; fix: string }[];
     llama: { program: string | null; model: string | null; running: boolean; models: { path: string; name: string; size: number }[]; folders: string[]; tests: Record<string, Result> };
     ollama: { online: boolean; url: string; model: string | null; models: { name: string; size: number }[] };
@@ -28,6 +28,18 @@
     ['openai', 'Another program', 'LM Studio, or a service on the internet, by its address.'],
   ];
   const SETUPS: Record<string, string> = { balanced: 'Balanced', 'big-batches': 'Reads in big steps', 'all-cores': 'All processor cores', 'expert-cache': 'Expert cache', ollama: 'Ollama' };
+  type Memory = { needs: Record<string, number>; ram_gb: number | null; vram_gb: number | null };
+  let memory = $state<Memory | null>(null);
+  const asked = $derived(engine.data?.connection === 'llama' ? engine.data.llama.model : null);
+  $effect(() => {
+    const model = asked;
+    memory = null;
+    if (model) void api<Memory>('/api/engine/memory').then((m) => { if (model === asked) memory = m; }).catch(() => { /* the sizes stand there without it */ });
+  });
+  const has = $derived(memory?.ram_gb ? Math.round(memory.ram_gb + (memory.vram_gb ?? 0)) : 0);
+  const needs = $derived(Math.round(memory?.needs[String(engine.data?.context)] ?? 0));
+  /** Windows and the other programs want about this much. */
+  const REST = 4;
   const size = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
   const whole = (n: number) => n.toLocaleString('en-GB');
   /** Roughly: an English page has 400 words, and a word is about 1.3 tokens. */
@@ -143,8 +155,13 @@
     <p class="quiet">How much of the chat, your notes and files the model sees at once. More needs more memory and makes long questions slower. The next question uses the new size.</p>
     <select id="context" class="in" disabled={engine.busy} value={String(e.context_choice)} onchange={(ev) => set({ context: ev.currentTarget.value === 'auto' ? 'auto' : +ev.currentTarget.value })}>
       <option value="auto">Automatic{e.context_choice === 'auto' ? `, now ${whole(e.context)} tokens` : ''}</option>
-      {#each e.context_choices as n (n)}<option value={String(n)}>{whole(n)} tokens, about {pages(n)} pages</option>{/each}
+      {#each e.context_choices as n (n)}<option value={String(n)}>{whole(n)} tokens, about {whole(pages(n))} pages{memory?.needs[n] ? `, ${Math.round(memory.needs[n])} GB` : ''}</option>{/each}
     </select>
+    {#if needs && has}
+      <p class={needs > has ? 'bad' : 'quiet'} role="status">{needs > has ? `The model and this context need about ${needs} GB, and this PC has ${has} GB, graphics card included. It will probably not load, or be very slow.`
+        : needs > has - REST ? `The model and this context need about ${needs} of the ${has} GB in this PC, graphics card included. Close big programs and games first.`
+        : `The model and this context need about ${needs} of the ${has} GB in this PC, graphics card included.`}</p>
+    {/if}
     {#if e.connection === 'llama' && e.context_loaded && e.context_loaded < e.context}<p class="quiet">This model cannot use more than {whole(e.context_loaded)} tokens, so it got that.</p>{/if}
   </section>
   {/key}

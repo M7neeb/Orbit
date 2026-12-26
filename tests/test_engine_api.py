@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import urllib.request
 
@@ -189,6 +190,40 @@ def test_the_next_question_uses_a_changed_context(orbit, data, llama):
         assert api("/api/engine", {"connection": "ollama", "context": 4096})[1]["context"] == 4096
         assert say(orbit, api, "Hello").status == "done"
         assert orbit.fake()["chats"][-1]["num_ctx"] == 4096
+
+
+def says(model, limit):
+    name = b"qwen4exp.context_length"
+    model.write_bytes(b"GGUF" + struct.pack("<IQQQ", 3, 0, 1, len(name)) + name + struct.pack("<II", 4, limit))
+
+
+def test_the_sizes_go_as_far_as_the_model(orbit, data, llama):
+    with server(orbit, data) as api:
+        says(llama.model, 1048576)
+        found = llama.use(api)
+        assert found["context_limit"] == 1048576 and found["context_choices"][-3:] == [262144, 524288, 1048576]
+        assert api("/api/engine", {"context": 1048576})[1]["context_choice"] == 1048576
+        assert say(orbit, api, "Hello").status == "done" and api("/api/engine")[1]["context_loaded"] == 1048576
+
+        says(llama.model, 40960)
+        found = api("/api/engine")[1]
+        assert found["context_choices"] == [4096, 8192, 16384, 32768, 40960]
+        assert (found["context_choice"], found["context"]) == (40960, 40960), "chosen for a bigger model, and never more than this one has"
+        assert say(orbit, api, "Hello").status == "done" and api("/api/engine")[1]["context_loaded"] == 40960
+        assert api("/api/engine", {"context": 40960})[0] == 200
+
+        found = api("/api/engine", {"connection": "ollama"})[1]
+        assert found["context_limit"] == 40960 and found["context_choices"][-1] == 40960, "Ollama tells it too"
+        assert api("/api/engine/memory")[1]["needs"] == {}
+
+
+def test_too_little_memory_is_said_in_plain_words(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.steer(no_room=True)
+        llama.use(api)
+        api("/api/engine", {"context": 524288})
+        answer = say(orbit, api, "Hello")
+        assert answer.status == "failed" and "not enough memory for this model with 524,288 tokens" in answer.error
 
 
 def test_install_with_winget(orbit, data, llama, tmp_path, monkeypatch):

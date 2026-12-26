@@ -26,6 +26,9 @@ def state() -> dict:
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 
+if state().get("no_room"):
+    print("0.01.000 E alloc_tensor_range: failed to allocate CPU buffer of size 27000000000", flush=True)
+    sys.exit(1)
 if "--moe-cache-fit" in ARGS:
     print("error: invalid argument: --moe-cache-fit", flush=True)
     sys.exit(1)

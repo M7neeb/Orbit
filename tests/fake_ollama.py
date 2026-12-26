@@ -64,6 +64,11 @@ async def tags():
     return {"models": [{"name": n, "size": s} for n, s in MODELS.items()]}
 
 
+@app.post("/api/show")
+async def show(request: Request):
+    return {"model_info": {"general.architecture": "test", "test.context_length": 40960}}
+
+
 @app.get("/api/ps")
 async def ps():
     return {"models": [{"name": n, "size": s, "size_vram": int(s * state["vram_share"])} for n, s in state["loaded"].items()]}

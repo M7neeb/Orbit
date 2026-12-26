@@ -39,6 +39,17 @@ def test_model_and_context(orbit, tmp_path, llama, size):  # noqa: F811
         page.reload()
         assert page.get_by_label("Context size").input_value() == "8192"
         assert page.get_by_role("radio", name="llama.cpp").is_checked() and "Qwen4-35B" in page.get_by_label("Model", exact=True).locator("option:checked").inner_text()
+        page.route("**/api/engine/memory", lambda r: r.fulfill(json={"needs": {"8192": 30.2, "262144": 37.0, "1048576": 57.4}, "ram_gb": 31.9, "vram_gb": 8.0}))
+        page.reload()
+        page.get_by_text("need about 30 of the 40 GB").wait_for()
+        assert "1,048,576 tokens, about 2,016 pages, 57 GB" in page.get_by_label("Context size").inner_text()
+        page.get_by_label("Context size").select_option("262144")
+        page.get_by_text("Close big programs").wait_for()
+        page.get_by_label("Context size").select_option("1048576")
+        page.get_by_text("It will probably not load").wait_for()
+        no_overflow(page)
+        page.get_by_label("Context size").select_option("8192")
+        wait(lambda: api("/api/engine")[1]["context_choice"] == 8192)
         page.route("**/api/engine", lambda r: r.fulfill(json=(lambda e: {**e, "llama": {**e["llama"], "models": [{"path": "C:/x.gguf", "name": "x", "size": 1}]}})(r.fetch().json())))
         page.reload()
         assert page.get_by_label("Model", exact=True).locator("option:checked").inner_text() == "Qwen4-35B", "it is there, only not in a listed folder"

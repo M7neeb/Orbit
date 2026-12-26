@@ -6,6 +6,7 @@
 - The app is in English. ORBIT answers in the language you write in.
 - ORBIT does things by itself while it answers: it looks up the web, reads your notes, adds tasks and appointments, drafts mails and works on the PC. Anything risky asks you first.
 - The start screen shows your day: appointments, tasks to tick off and new mail.
+- The context size goes as far as the model does, up to a million tokens, and shows the memory each size needs.
 - After a restart the first answer from llama.cpp comes sooner: what the model has read of ORBIT's instructions is kept on disk.
 - Notes can have headings, bold text, lists and checklists. A checklist is ticked where it is read.
 - A numbered list in an answer keeps the number it starts with.

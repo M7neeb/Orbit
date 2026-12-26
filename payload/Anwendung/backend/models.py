@@ -11,17 +11,18 @@ from pathlib import Path
 from typing import AsyncIterator, Literal, Optional
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import engine, llama_server, main as orbit, pc_driver, secrets_store
+from . import engine, hardware, llama_server, main as orbit, net, pc_driver, secrets_store
 
 router = APIRouter()
 KEY_NAME = "ORBIT-model-key"
 WINGET_ID = "ggml.llamacpp"  # the Vulkan build, which runs on AMD, NVIDIA and Intel cards
 REST_AFTER_S = 30 * 60
-STATE: dict = {"server": None, "used": 0.0, "testing": False, "installing": False}
+STATE: dict = {"ollama_limits": {}, "server": None, "used": 0.0, "testing": False, "installing": False}
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,42 @@ def name_of_choice() -> Optional[str]:
     return orbit.settings.get("openai_model" if kind() == "openai" else "default_model")
 
 
+def context_limit() -> Optional[int]:
+    """The most the chosen model can use, as far as ORBIT knows it."""
+    if kind() == "llama":
+        return llama_server.context_limit(orbit.settings.get("llama_model") or "")
+    return STATE["ollama_limits"].get(orbit.settings.get("default_model")) if kind() == "ollama" else None
+
+
+async def ask_ollama_limit() -> None:
+    model = orbit.settings.get("default_model")
+    if kind() != "ollama" or not model or model in STATE["ollama_limits"]:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10.0, trust_env=False, verify=net.tls()) as client:
+            info = (await client.post(orbit.OLLAMA_URL + "/api/show", json={"model": model})).json().get("model_info") or {}
+        STATE["ollama_limits"][model] = next((int(v) for k, v in info.items() if k.endswith(".context_length") and v), None)
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        pass  # Asked again next time.
+
+
+def context_choices() -> list[int]:
+    limit = context_limit()
+    return [n for n in orbit.CONTEXT_CHOICES if not limit or n < limit] + ([limit] if limit else [])
+
+
+def context_choice() -> int | Literal["auto"]:
+    """What he chose. A size chosen for a bigger model counts as the most this one can use."""
+    value, limit = orbit.settings.get("num_ctx", "auto"), context_limit()
+    return min(value, limit) if limit and isinstance(value, int) else value
+
+
 def context_size() -> int:
+    size, limit = wanted_context(), context_limit()
+    return min(size, limit) if limit else size
+
+
+def wanted_context() -> int:
     value = orbit.settings.get("num_ctx", "auto")
     if kind() == "llama" and value == "auto":
         # llama.cpp moves what does not fit into the PC's memory, so the graphics card is not the limit here.
@@ -177,9 +213,12 @@ async def overview() -> dict:
         ollama = {"online": True, "models": [{"name": m.get("name"), "size": m.get("size")} for m in await orbit.installed_models()]}
     except HTTPException:
         ollama = {"online": False, "models": []}
+    if ollama["online"]:
+        await ask_ollama_limit()
     return {
         "connection": kind(), "model": name_of_choice(), "think": bool(settings.get("think")), "context": context_size(),
-        "context_choice": settings.get("num_ctx", "auto"), "context_choices": list(orbit.CONTEXT_CHOICES), "context_loaded": running.loaded_context if running and running.alive() else None,
+        "context_choice": context_choice(), "context_choices": context_choices(), "context_limit": context_limit(),
+        "context_loaded": running.loaded_context if running and running.alive() else None,
         "online": kind() == "openai" and is_online(settings.get("openai_url")), "testing": STATE["testing"], "installing": STATE["installing"],
         "problems": await problems() if kind() != "ollama" else [],
         "llama": {"program": str(path) if path else None, "model": settings.get("llama_model"), "running": bool(running and running.alive()),
@@ -194,6 +233,16 @@ async def overview() -> dict:
 async def engine_get(request: Request):
     orbit.pc_only(request)
     return await overview()
+
+
+@router.get("/api/engine/memory")
+async def engine_memory(request: Request):
+    """What each context size needs with the chosen model, next to what this PC has. Empty when nobody can tell."""
+    orbit.pc_only(request)
+    path, model = await asyncio.to_thread(program), orbit.settings.get("llama_model")
+    needs = await asyncio.to_thread(llama_server.memory_needs, path, model) if kind() == "llama" and path and model else None
+    return {"needs": {str(n): round(needs[0] + needs[1] * n, 1) for n in context_choices()} if needs else {},
+            "ram_gb": orbit.HARDWARE.get("ram_gb"), "vram_gb": hardware.best_vram(orbit.HARDWARE)}
 
 
 class EngineChoice(BaseModel):
@@ -219,7 +268,7 @@ async def engine_set(body: EngineChoice, request: Request):
     if body.think is not None:
         changes["think"] = body.think
     if body.context is not None:
-        if body.context != "auto" and body.context not in orbit.CONTEXT_CHOICES:
+        if body.context != "auto" and body.context not in {*orbit.CONTEXT_CHOICES, *context_choices()}:
             raise HTTPException(status_code=400, detail="ORBIT does not offer this size.")
         changes["num_ctx"] = body.context
     if body.folder:
