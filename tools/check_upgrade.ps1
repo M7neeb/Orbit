@@ -54,6 +54,11 @@ if ($facts -notcontains 'Likes green tea') { throw 'What ORBIT knew is gone.' }
 $update = Invoke-RestMethod -Uri "$api/update" -TimeoutSec 60
 if ($update.auto_update -ne $false -or $update.update_check -ne $false) { throw 'The settings did not survive.' }
 $copies = (Invoke-RestMethod -Uri "$api/backup" -TimeoutSec 60).before_updates
-if (-not $copies -or -not (Get-ChildItem $copies -Recurse -Filter 'orbit.db')) { throw 'There is no copy from before the update.' }
+if (-not $copies -or -not (Get-ChildItem $copies -Recurse -Filter 'orbit.db')) {
+    $health.problems | ForEach-Object { Write-Host "$($_.code): $($_.text)" }
+    Get-Content (Join-Path $dir 'Protokolle\orbit.log') -Tail 20
+    Get-ChildItem (Join-Path $dir 'Backups_und_Versionen') -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+    throw "There is no copy from before the update in '$copies'."
+}
 Stop-Orbit $app
 Write-Host "From $before to $($health.version): facts and settings kept, copy in $copies."
