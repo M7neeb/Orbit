@@ -7,6 +7,7 @@
   import { plan } from '../lib/plan.svelte';
   import { Setting } from '../lib/setting.svelte';
   import { view } from '../lib/view.svelte';
+  import Icon from '../parts/Icon.svelte';
   import Sure from '../parts/Sure.svelte';
   import Brains from '../parts/Brains.svelte';
   import NoteView from '../parts/NoteView.svelte';
@@ -25,6 +26,8 @@
   let again = $state(0);
   let editing = $state<number | null>(null);
   let edited = $state('');
+  /** On a touch screen: the fact whose buttons are shown. */
+  let acting = $state<number | null>(null);
 
   $effect(() => { chat.changed; untrack(() => void memory.load()); });
   $effect(() => {
@@ -76,12 +79,13 @@
 </script>
 
 {#snippet fact(f: Fact)}
-  <li class={{ here: open?.id === f.id }} {@attach reveal(f.id)}>
+  <li class={{ here: open?.id === f.id, acting: acting === f.id, fact: editing !== f.id }} {@attach reveal(f.id)}>
     {#if editing === f.id}
       <form class="quick" onsubmit={(e) => save(e, f)}><input class="in" bind:value={edited} onkeydown={(e) => { if (e.key === 'Escape') editing = null; }} required minlength="2" maxlength="500" aria-label="This fact" {@attach focus}><button class="b" disabled={memory.busy}>Save</button></form>
     {:else}
-      <p>{f.text}</p>
-      <div><small>{when(f.updated_at)}, {f.source === 'user' ? 'from you' : 'from a chat'}</small>{#if f.conversation_id}<button class="link" onclick={() => chat.show(f.conversation_id!)}>Open chat</button>{/if}<button class="link" aria-label={`Change ${f.text}`} onclick={() => { [editing, edited] = [f.id, f.text]; }}>Change</button><Sure what={f.text} ask="Forget this?" yes="Forget" word="Forget" off={memory.busy} onyes={() => change(`/api/memory/${f.id}`, undefined, { method: 'DELETE' })} /></div>
+      <div><p>{f.text}</p><small>{when(f.updated_at)}, {f.source === 'user' ? 'from you' : 'from a chat'}</small></div>
+      <button class="link acts-more" aria-label={`More for ${f.text}`} aria-expanded={acting === f.id} onclick={() => { acting = acting === f.id ? null : f.id; }}><Icon name="more" /></button>
+      <span class="acts">{#if f.conversation_id}<button class="link" onclick={() => chat.show(f.conversation_id!)}>Open chat</button>{/if}<button class="link" aria-label={`Change ${f.text}`} onclick={() => { [editing, edited, acting] = [f.id, f.text, null]; }}>Change</button><Sure what={f.text} ask="Forget this?" yes="Forget" word="Forget" off={memory.busy} onyes={() => change(`/api/memory/${f.id}`, undefined, { method: 'DELETE' })} /></span>
     {/if}
   </li>
 {/snippet}
@@ -125,11 +129,13 @@
   li { border-bottom: 1px solid var(--line); padding: 10px 0 2px; }
   li p, .said span { overflow-wrap: anywhere; }
   li.here p { font-weight: 600; }
-  li div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+  li.fact { position: relative; display: flex; flex-wrap: wrap; align-items: center; padding-bottom: 10px; }
+  li.fact > div { flex: 1; min-width: 0; }
+  li.fact > .acts { bottom: 2px; }
   li form { padding-bottom: 8px; }
   li .link { min-height: 44px; }
   small { font-size: 14px; color: var(--mute); }
-  li div small { flex: 1; }
+  @media not ((hover: hover) and (pointer: fine)) { li.fact > .acts { flex-basis: 100%; } }
   .said { display: grid; gap: 2px; width: 100%; text-align: left; padding-bottom: 8px; color: var(--soft); }
   .said:hover { color: var(--ink); }
   .said span { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

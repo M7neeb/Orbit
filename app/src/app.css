@@ -25,6 +25,18 @@ svg.i { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-widt
 .wait { animation: late .2s .3s both; }
 @keyframes late { from { opacity: 0; } }
 .link { color: var(--mute); font-weight: 500; min-height: 32px; }
+/* The buttons of a row: with a mouse on the row it points at, on a touch screen behind its three dots. */
+.acts { display: flex; gap: 16px; }
+@media (hover: hover) and (pointer: fine) {
+  .acts-more { display: none; }
+  .acts { position: absolute; right: 0; align-items: center; padding-left: 20px; background: #000; opacity: 0; }
+  li:hover > .acts, .acts:focus-within, .acts:has(.sure) { opacity: 1; }
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .acts { display: none; }
+  .acting > .acts { display: flex; }
+  .acts-more { display: grid; place-items: center; width: 44px; min-height: 44px; margin: 0 -12px 0 -14px; }
+}
 .link:hover, .link[aria-pressed='true'] { color: var(--ink); }
 .b { min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); font-weight: 500; }
 .b:hover:not(:disabled) { border-color: #fff; }

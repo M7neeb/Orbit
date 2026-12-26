@@ -15,21 +15,29 @@
   import Updates from '../settings/Updates.svelte';
 
   // Accounts, keys and the model are the PC's business; a phone may look elsewhere only.
-  export const PARTS: { id: string; name: string; what: string; part: Component; pc: boolean }[] = [
-    { id: 'model', name: 'Model', what: 'Which AI answers, and its context size', part: Model, pc: true },
-    { id: 'brain', name: 'Brain', what: 'How it is drawn here', part: Brain, pc: false },
-    { id: 'memory', name: 'Memory', what: 'What ORBIT learns about you', part: Memory, pc: false },
-    { id: 'reminders', name: 'Reminders', what: 'When and how early', part: Reminders, pc: false },
-    { id: 'mail', name: 'Mail and calendars', what: 'iCloud, Gmail and others', part: Accounts, pc: true },
-    { id: 'timetable', name: 'Timetable', what: 'Your lessons from WebUntis', part: Timetable, pc: false },
-    { id: 'internet', name: 'Internet', what: 'Web search and weather', part: Internet, pc: true },
-    { id: 'skills', name: 'Skills', what: 'Instructions for special jobs', part: Skills, pc: false },
-    { id: 'phone', name: 'Phone', what: 'ORBIT on your phone', part: Phone, pc: false },
-    { id: 'telegram', name: 'Telegram', what: 'ORBIT in your messenger', part: Telegram, pc: true },
-    { id: 'backup', name: 'Backup', what: 'Copies of everything', part: Backup, pc: false },
-    { id: 'development', name: 'Self-development', what: 'ORBIT improves its own code', part: SelfDev, pc: false },
-    { id: 'updates', name: 'Updates', what: 'New versions of ORBIT', part: Updates, pc: false },
+  type Part = { id: string; name: string; what: string; part: Component; pc: boolean };
+  const GROUPS: { name: string; parts: Part[] }[] = [
+    { name: 'ORBIT', parts: [
+      { id: 'model', name: 'Model', what: 'Which AI answers, and its context size', part: Model, pc: true },
+      { id: 'memory', name: 'Memory', what: 'What ORBIT learns about you', part: Memory, pc: false },
+      { id: 'skills', name: 'Skills', what: 'Instructions for special jobs', part: Skills, pc: false },
+      { id: 'reminders', name: 'Reminders', what: 'When and how early', part: Reminders, pc: false },
+      { id: 'brain', name: 'Brain', what: 'How it is drawn here', part: Brain, pc: false },
+    ] },
+    { name: 'Connections', parts: [
+      { id: 'mail', name: 'Mail and calendars', what: 'iCloud, Gmail and others', part: Accounts, pc: true },
+      { id: 'timetable', name: 'Timetable', what: 'Your lessons from WebUntis', part: Timetable, pc: false },
+      { id: 'internet', name: 'Internet', what: 'Web search and weather', part: Internet, pc: true },
+      { id: 'phone', name: 'Phone', what: 'ORBIT on your phone', part: Phone, pc: false },
+      { id: 'telegram', name: 'Telegram', what: 'ORBIT in your messenger', part: Telegram, pc: true },
+    ] },
+    { name: 'Upkeep', parts: [
+      { id: 'backup', name: 'Backup', what: 'Copies of everything', part: Backup, pc: false },
+      { id: 'updates', name: 'Updates', what: 'New versions of ORBIT', part: Updates, pc: false },
+      { id: 'development', name: 'Self-development', what: 'ORBIT improves its own code', part: SelfDev, pc: false },
+    ] },
   ];
+  export const PARTS = GROUPS.flatMap((g) => g.parts);
 </script>
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -52,9 +60,12 @@
 
 <Work title="Settings" fixed>
   <div class={['two', { open: view.item }]}>
-    <ul class="list">
-      {#each PARTS as p (p.id)}<li><button aria-current={open?.id === p.id ? 'true' : undefined} onclick={() => view.go('settings', p.id)}><b>{p.name}</b><small>{p.what}</small></button></li>{/each}
-    </ul>
+    <div class="list">
+      {#each GROUPS as g (g.name)}
+        <h3>{g.name}</h3>
+        <ul>{#each g.parts as p (p.id)}<li><button aria-current={open?.id === p.id ? 'true' : undefined} onclick={() => view.go('settings', p.id)}><b>{p.name}</b><small>{p.what}</small></button></li>{/each}</ul>
+      {/each}
+    </div>
     <div class="paper">
       {#if open}
         <button class="back" onclick={() => view.go('settings')}><Icon name="left" />All settings</button>
@@ -76,8 +87,10 @@
   .two { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 44px; height: 100%; }
   ul { list-style: none; margin: 0; padding: 0; }
   .list { overflow-y: auto; padding: 0 8px 24px 0; }
+  .list h3 { font-size: 14px; font-weight: 500; color: var(--mute); padding: 26px 0 4px; }
+  .list h3:first-child { padding-top: 8px; }
   .list li { border-bottom: 1px solid var(--line); }
-  .list button { display: grid; width: 100%; text-align: left; padding: 11px 0; }
+  .list button { display: grid; width: 100%; text-align: left; padding: 9px 0; }
   .list b { font-weight: 500; color: var(--soft); justify-self: start; }
   .list small { color: var(--mute); font-size: 14px; }
   .list button:hover b, .list [aria-current] b { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }

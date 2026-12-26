@@ -65,6 +65,24 @@ def test_pc(orbit, tmp_path, monkeypatch, size):  # noqa: F811
         assert not errors, errors
 
 
+def test_a_fact_on_a_touch_screen(orbit, tmp_path):
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        for text in ("Plays chess", "Likes green tea"):
+            api("/api/memory", {"text": text})
+        page, errors = open_page(pw, api.url, (390, 844), path="/#/memory", has_touch=True, is_mobile=True)
+        page.get_by_text("Plays chess").wait_for()
+        change, forget = (page.get_by_role("button", name=f"{word} Plays chess") for word in ("Change", "Forget"))
+        assert not change.is_visible() and not forget.is_visible()
+        page.get_by_role("button", name="More for Plays chess").tap()
+        change.wait_for()
+        assert not page.get_by_role("button", name="Change Likes green tea").is_visible()
+        no_overflow(page)
+        forget.tap()
+        page.get_by_role("group", name="Forget this?").get_by_role("button", name="Forget").tap()
+        page.get_by_text("Plays chess").wait_for(state="detached")
+        assert [f["text"] for f in api("/api/memory")[1]["memories"]] == ["Likes green tea"] and not errors
+
+
 def test_memory(orbit, tmp_path, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url, size)
@@ -72,7 +90,10 @@ def test_memory(orbit, tmp_path, size):  # noqa: F811
         page.get_by_text("ORBIT has not noted anything about you yet.").wait_for()
         page.get_by_label("Something ORBIT should remember").fill("Likes green tea")
         page.get_by_role("button", name="Remember").click()
-        page.get_by_role("button", name="Change Likes green tea").click()
+        change = page.get_by_role("button", name="Change Likes green tea")
+        change.focus()
+        page.wait_for_function("getComputedStyle(document.activeElement.closest('.acts')).opacity === '1'")
+        change.click()
         page.get_by_label("This fact").fill("Likes black tea")
         page.get_by_role("button", name="Save").click()
         page.get_by_text("Likes black tea", exact=True).wait_for()

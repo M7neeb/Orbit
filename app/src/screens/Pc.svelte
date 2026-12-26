@@ -90,6 +90,10 @@
   .try { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 32px; margin-top: 6px; }
   .try button { width: 100%; min-height: 46px; text-align: left; border-bottom: 1px solid var(--line); color: var(--soft); font-weight: 500; }
   .try button:hover { color: var(--ink); border-color: var(--mute); }
+  @media (max-width: 560px) {
+    .try { display: flex; flex-wrap: wrap; gap: 0 22px; }
+    .try button { width: auto; min-height: 44px; border: 0; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 5px; text-decoration-thickness: 1px; }
+  }
   .log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 20px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .folders li { display: flex; justify-content: space-between; align-items: center; gap: 20px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .folders button { flex: none; }

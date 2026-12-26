@@ -91,7 +91,7 @@
               <button class="name" onclick={() => open(c)} aria-current={c.id === chat.id}>{c.title}</button>
               <small>{c.running ? 'answering' : when(c.updated_at)}</small>
               <span class="acts"><button class="link" aria-label={`Rename ${c.title}`} onclick={() => rename(c)}>Rename</button><button class="link" aria-label={`Delete ${c.title}`} onclick={() => { deleting = c.id; acting = null; }}>Delete</button></span>
-              <button class="link dots" aria-label={`More for ${c.title}`} aria-expanded={acting === c.id} onclick={() => { acting = acting === c.id ? null : c.id; }}><Icon name="more" /></button>
+              <button class="link acts-more" aria-label={`More for ${c.title}`} aria-expanded={acting === c.id} onclick={() => { acting = acting === c.id ? null : c.id; }}><Icon name="more" /></button>
             {/if}
           </li>
         {/each}</ul>
@@ -130,19 +130,9 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { position: relative; display: flex; align-items: center; gap: 16px; min-height: 48px; border-top: 1px solid var(--line); }
   li:last-child { border-bottom: 1px solid var(--line); }
-  .acts { display: flex; gap: 16px; }
-  @media (hover: hover) and (pointer: fine) {
-    .dots { display: none; }
-    /* They lie over the time, so a row does not move under the mouse. */
-    .acts { position: absolute; right: 0; top: 1px; bottom: 1px; align-items: center; padding-left: 20px; background: #000; opacity: 0; }
-    li:hover .acts, .acts:focus-within { opacity: 1; }
-  }
-  @media not ((hover: hover) and (pointer: fine)) {
-    .acts { display: none; }
-    .acting .acts { display: flex; }
-    .acting small { display: none; }
-    .dots { display: grid; place-items: center; width: 44px; margin: 0 -12px 0 -14px; }
-  }
+  /* They lie over the time, so a row does not move under the mouse. */
+  .acts { top: 1px; bottom: 1px; }
+  .acting small { display: none; }
   li .name, .sure { flex: 1; text-align: left; min-height: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
   .sure { line-height: 48px; }
   li .name:hover, .now .name { color: var(--ink); }
