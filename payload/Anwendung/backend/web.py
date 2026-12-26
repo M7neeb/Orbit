@@ -12,6 +12,8 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from . import net
+
 OWN_NETWORK = "This address is in your own network. ORBIT does not open it."
 MAX_BYTES = 3_000_000
 PAGE_SECONDS = 10.0
@@ -74,7 +76,7 @@ def _connected_outside(response: httpx.Response, url: str) -> bool:
 def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, str]:
     """Loads a page; every redirect is checked again, so a public page cannot lead into the home network."""
     url = check_url(url)
-    with httpx.Client(timeout=PAGE_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT,
+    with httpx.Client(timeout=PAGE_SECONDS, verify=net.tls(), follow_redirects=False, headers={"User-Agent": USER_AGENT,
                       "Accept-Language": "de-DE,de;q=0.9,en;q=0.6"}) as client:
         for _ in range(MAX_REDIRECTS + 1):
             try:
@@ -108,7 +110,7 @@ def _guarded(method: str, url: str, headers: Optional[dict], json_body, max_byte
     shortened to max_bytes instead of refused."""
     url = check_url(url, resolve)
     first_host = urlsplit(url).netloc.lower()
-    with httpx.Client(timeout=PAGE_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+    with httpx.Client(timeout=PAGE_SECONDS, verify=net.tls(), follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 with client.stream(method, url, headers=headers or {}, json=json_body) as response:
@@ -224,7 +226,7 @@ def search(query: str, limit: int = 8) -> list[dict]:
     fake = os.environ.get("ORBIT_SEARCH_API")
     try:
         if fake:
-            raw = httpx.get(fake.rstrip("/") + "/search", params={"q": query}, timeout=PAGE_SECONDS).raise_for_status().json()
+            raw = httpx.get(fake.rstrip("/") + "/search", params={"q": query}, timeout=PAGE_SECONDS, verify=net.tls()).raise_for_status().json()
         else:
             from ddgs import DDGS
             raw = DDGS().text(query, region="de-de", safesearch="moderate", max_results=limit)

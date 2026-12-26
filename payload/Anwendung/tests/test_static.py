@@ -27,6 +27,22 @@ class OrbitStaticTests(unittest.TestCase):
         for marker in ("MODEL_LOCK", "assert_single_model", "max_loaded_models", "include_router(chat_stream.router)", "/api/dev/start"):
             self.assertIn(marker, source)
 
+    def test_connections_share_their_certificates(self):
+        # Without it every client reads all certificates again: a third of a second, several times per question.
+        for path in (APP / "backend").rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == "httpx"
+                        and node.func.attr in ("AsyncClient", "Client", "get", "post", "put", "delete", "request", "stream")):
+                    with self.subTest(f"{path.name}:{node.lineno}"):
+                        self.assertIn("net.tls()", [ast.unparse(k.value) for k in node.keywords if k.arg == "verify"])
+
+    def test_certificates_are_read_once_and_still_checked(self):
+        import ssl
+        from backend import net
+        self.assertIs(net.tls(), net.tls())
+        self.assertEqual(net.tls().verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(net.tls().check_hostname)
+
     def test_page_and_its_files_belong_together(self):
         html = (APP / "frontend" / "index.html").read_text(encoding="utf-8-sig")
         parser = StaticHTMLParser()

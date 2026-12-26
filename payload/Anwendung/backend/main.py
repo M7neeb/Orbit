@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from . import engine, guard, hardware, idle
 from . import memory as mem
-from . import calendars, desk, mail, mail_client, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web, webuntis
+from . import calendars, desk, mail, mail_client, net, notify, pc, pc_driver, phone, push, secrets_store, skills, telegram, weather, web, webuntis
 from . import planner as plan
 from .workshop import Workshop
 
@@ -215,7 +215,7 @@ def save_message(conversation_id: str, role: str, content: str, model: Optional[
 
 async def ollama_get(path: str) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, verify=net.tls()) as client:
             response = await client.get(f"{OLLAMA_URL}{path}")
             response.raise_for_status()
             return response.json()
@@ -250,7 +250,7 @@ async def assert_single_model(model: str) -> None:
 
 async def unload_model(name: str) -> None:
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=60.0, verify=net.tls()) as client:
             response = await client.post(f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": 0})
             response.raise_for_status()
     except Exception as exc:
@@ -382,6 +382,8 @@ async def startup() -> None:
     load_extensions()
     if resume:
         spawn_dev_task(str(resume['id']))
+    # Read before the first question needs them.
+    spawn_background(asyncio.to_thread(net.tls))
     SCHEDULER["task"] = asyncio.create_task(idle_scheduler())
     spawn_background(reminder_sender())
     spawn_background(telegram_loop())
@@ -869,7 +871,7 @@ async def embed(texts: list[str]) -> Optional[list[list[float]]]:
     if MEMORY["embed_ok"] is False and time.monotonic() - MEMORY["checked"] < 60:
         return None
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0), verify=net.tls()) as client:
             response = await client.post(f"{OLLAMA_URL}/api/embed", json={
                 "model": embed_model(), "input": texts, "keep_alive": "10m", "options": {"num_gpu": 0}})
         if response.status_code >= 400:
@@ -1171,7 +1173,7 @@ async def memory_search(q: str = ""):
 async def pull_embed_model() -> None:
     MEMORY["pull"] = "running"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0), verify=net.tls()) as client:
             response = await client.post(f"{OLLAMA_URL}/api/pull", json={"model": embed_model(), "stream": False})
         if response.status_code >= 400:
             raise RuntimeError(f"HTTP {response.status_code}: {response.text[:200]}")
@@ -4101,7 +4103,7 @@ async def browser_search(q: str = Query(min_length=1, max_length=web.MAX_QUERY))
 
 async def weather_json(url: str) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, verify=net.tls()) as client:
             response = await client.get(url)
             response.raise_for_status()
             return response.json()

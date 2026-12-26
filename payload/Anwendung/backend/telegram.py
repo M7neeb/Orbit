@@ -14,6 +14,8 @@ from typing import Optional
 
 import httpx
 
+from . import net
+
 TOKEN_NAME = "telegram_bot_token"
 TOKEN_RE = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{30,60}")
 START_RE = re.compile(r"/start(?:@\w+)?(?:\s+(\d{6}))?")
@@ -54,9 +56,9 @@ def call(token: str, method: str, payload: Optional[dict] = None, timeout: float
         if files:
             # Uploads go as a form; Telegram reads the other fields as text there.
             fields = {k: v if isinstance(v, str) else json.dumps(v) if isinstance(v, dict) else str(v) for k, v in (payload or {}).items()}
-            r = httpx.post(url, data=fields, files=files, timeout=timeout)
+            r = httpx.post(url, data=fields, files=files, timeout=timeout, verify=net.tls())
         else:
-            r = httpx.post(url, json=payload or {}, timeout=timeout)
+            r = httpx.post(url, json=payload or {}, timeout=timeout, verify=net.tls())
     except httpx.HTTPError as exc:
         raise TelegramError(f"{method}: {type(exc).__name__}") from None
     if r.status_code in (401, 404):

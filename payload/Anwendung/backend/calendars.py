@@ -12,7 +12,7 @@ import httpx
 import icalendar
 import recurring_ical_events
 
-from . import web
+from . import net, web
 
 ICLOUD = "https://caldav.icloud.com"
 TIMEOUT = 20
@@ -165,7 +165,7 @@ def new_uid() -> str:
 # CalDAV -------------------------------------------------------------------------------------------
 def _request(method: str, url: str, user: str, password: str, body: str = "", headers: Optional[dict] = None) -> httpx.Response:
     try:
-        response = httpx.request(method, url, content=body.encode() if body else None, auth=(user, password), timeout=TIMEOUT,
+        response = httpx.request(method, url, content=body.encode() if body else None, auth=(user, password), timeout=TIMEOUT, verify=net.tls(),
                                  headers={"Content-Type": "application/xml; charset=utf-8", **(headers or {})})
     except httpx.HTTPError as e:
         raise CalendarError(NO_ANSWER) from e

@@ -18,7 +18,7 @@ from typing import Callable, Iterable, Optional
 
 import httpx
 
-from . import engine
+from . import engine, net
 
 WINDOWS = sys.platform == "win32"
 PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
@@ -264,7 +264,7 @@ class Server:
     async def _listens(self) -> bool:
         """After a crash Windows lists the program a moment longer, although nobody answers there any more."""
         try:
-            async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=5.0, trust_env=False, verify=net.tls()) as client:
                 await client.get(f"http://127.0.0.1:{self.port}/health")
         except httpx.ConnectError:
             return False
@@ -274,7 +274,7 @@ class Server:
 
     async def _wait_until_loaded(self) -> None:
         end = time.monotonic() + LOAD_TIMEOUT_S
-        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False, verify=net.tls()) as client:
             while time.monotonic() < end:
                 if not self.alive():
                     raise engine.EngineError(self.last_error() or "llama.cpp stopped while loading the model.", "refused")

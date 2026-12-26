@@ -12,6 +12,8 @@ from typing import AsyncIterator, Literal, Optional
 
 import httpx
 
+from . import net
+
 # Long prompts can take minutes to read on a small graphics card, and Ollama says nothing meanwhile.
 SILENCE_S = 600.0
 
@@ -152,7 +154,7 @@ async def stream(conn: Connection, messages: list[dict], *, model: str, context:
     read = _read_ollama if ollama else _read_openai
     try:
         # trust_env off: a proxy set in Windows must never see a request to the model on this PC.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(silence_s, connect=10.0), trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(silence_s, connect=10.0), trust_env=False, verify=net.tls()) as client:
             async with client.stream("POST", conn.url.rstrip("/") + path, json=payload, headers=headers) as response:
                 if response.status_code >= 400:
                     raise _refusal(response.status_code, (await response.aread()).decode("utf-8", "replace"))

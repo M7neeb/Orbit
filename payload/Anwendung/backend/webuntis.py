@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
-from . import web
+from . import net, web
 
 
 class UntisError(Exception):
@@ -64,7 +64,7 @@ SKIP = {"BREAK_SUPERVISION", "OFFICE_HOUR", "OFFICE_HOUR_REGISTRATION"}
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False)
+    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False, verify=net.tls())
 
 
 def _kind(value) -> str:
