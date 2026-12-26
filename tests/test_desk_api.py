@@ -327,7 +327,7 @@ def test_a_real_window(monkeypatch):
         assert parts["Name"]["value"] == "old" and parts["Secret"]["secret"] and "hunter2" not in str(parts)
         driver.act(handle, parts["Name"]["id"], "Name", "write", 'größer "x" $y')
         driver.act(handle, parts["Press me"]["id"], "Press me", "press")
-        assert any(w["title"] == 'Pressed größer "x" $y' for w in driver.windows())
+        wait(lambda: any(w["title"] == 'Pressed größer "x" $y' for w in driver.windows()))
         for name, label, does in (("Secret", "Secret", "write"), ("Press me", "Another", "press")):
             with pytest.raises(RuntimeError):
                 driver.act(handle, parts[name]["id"], label, does, "x")
