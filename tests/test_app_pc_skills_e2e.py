@@ -48,7 +48,7 @@ def test_pc(orbit, tmp_path, monkeypatch, size):  # noqa: F811
         page.get_by_text("Done", exact=True).wait_for(timeout=15_000)
         no_overflow(page)
         page.get_by_role("switch", name="Also from your phone").click()
-        wait(lambda: api("/api/settings/pc")[1] == {"enabled": True, "remote": False})
+        wait(lambda: api("/api/settings/pc")[1] == {"enabled": True, "remote": False, "full": False})
         page.get_by_role("switch", name="Control this PC").click()
         wait(lambda: api("/api/settings/pc")[1]["enabled"] is False)
         page.reload()
