@@ -74,6 +74,7 @@
 
   {#if inbox.mails && !inbox.accounts.length}
     <p class="quiet">No mail account yet. Add iCloud or Gmail in the settings on the PC; your mails of the last 30 days then show up here.</p>
+    <button class="b go" onclick={() => view.go('settings', 'mail')}>Open settings</button>
   {:else}
     <div class={['two', { open: view.item }]}>
       <div class="list">
@@ -155,6 +156,7 @@
   dd { margin: 0; overflow-wrap: anywhere; }
   .back { display: none; }
   .back + * { margin-top: 6px; }
+  .go { margin-top: 16px; }
   .pick { padding-top: 10px; }
   @media (max-width: 1100px) {
     .two { grid-template-columns: minmax(0, 1fr); }

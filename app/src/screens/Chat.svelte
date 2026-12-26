@@ -85,7 +85,7 @@
       {#each chat.messages as m, i (m.id || 'new')}<Turn message={m} last={i === chat.messages.length - 1} />{/each}
       {#if chat.live}<Turn live={chat.live} />{/if}
       {#if !chat.messages.length && !chat.live}
-        <p class="quiet">{chat.loading ? 'Loading' : chat.model ? `You are talking to ${chat.model}, on your own PC.` : 'No model is chosen yet. Pick one in the settings first.'}</p>
+        <p class="quiet">{chat.loading ? 'Loading' : chat.model ? `You are talking to ${chat.model}.` : 'No model is chosen yet.'}{#if !chat.loading && !chat.model} <button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
       {/if}
     </div>
     {#if !stick}<button class="end" onclick={toEnd}><Icon name="down" />Newest</button>{/if}

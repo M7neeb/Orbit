@@ -25,21 +25,12 @@ def pages(orbit, monkeypatch):
     orbit.fake({"reset": True, "loaded": []})
 
 
-def to(page, name):
-    more = page.get_by_role("button", name="More", exact=True)
-    if more.count():
-        more.click()
-        page.get_by_role("group", name="More").get_by_role("button", name=name).click()
-    else:
-        nav(page, name)
-
-
 def test_read_answer_and_send(orbit, tmp_path, world, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         connect(api, world)
         wait(lambda: len(api("/api/mail")[1]["mails"]) == 2)
         page, errors = open_page(pw, api.url, size)
-        to(page, "Mail")
+        nav(page, "Mail")
         rows = page.locator(".list li button")
         rows.filter(has_text="Treffen").wait_for()
         assert rows.count() == 2 and page.locator(".unread").count() == 2
@@ -103,7 +94,7 @@ def test_no_account_and_a_thrown_away_draft(orbit, tmp_path, world):  # noqa: F8
 def test_search_read_and_follow_links(orbit, tmp_path, pages, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url, size)
-        to(page, "Web")
+        nav(page, "Web")
         page.get_by_text("Pages you open here").wait_for()
         page.get_by_label("Search or address").fill("Mond")
         page.get_by_label("Search or address").press("Enter")
@@ -121,7 +112,7 @@ def test_search_read_and_follow_links(orbit, tmp_path, pages, size):  # noqa: F8
         page.reload()
         page.get_by_role("heading", name="Zweiter Bericht zur Mission").wait_for()
 
-        to(page, "Web")
+        nav(page, "Web")
         page.locator(".hits button", has_text="Zweiter Bericht").wait_for()
         page.get_by_label("Search or address").fill(pages("fehlt"))
         page.get_by_label("Search or address").press("Enter")

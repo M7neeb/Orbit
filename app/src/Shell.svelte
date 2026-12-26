@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { brain } from './lib/brain/brain.svelte';
   import { lookOf, type Frame } from './lib/brain/scene';
+  import { device } from './lib/device.svelte';
   import { chat } from './lib/chat.svelte';
   import { plan } from './lib/plan.svelte';
   import { showsChat, view, type Screen } from './lib/view.svelte';
@@ -12,10 +13,11 @@
   import Chat from './screens/Chat.svelte';
   import Mail from './screens/Mail.svelte';
   import Notes from './screens/Notes.svelte';
+  import Settings from './screens/Settings.svelte';
   import Tasks from './screens/Tasks.svelte';
   import Web from './screens/Web.svelte';
 
-  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes'], ['mail', 'Mail', 'mail'], ['web', 'Web', 'web']];
+  const menu: [Screen, string, IconName][] = [['brain', 'Brain', 'brain'], ['chat', 'Chat', 'chat'], ['calendar', 'Calendar', 'calendar'], ['tasks', 'Tasks', 'tasks'], ['notes', 'Notes', 'notes'], ['mail', 'Mail', 'mail'], ['web', 'Web', 'web'], ['settings', 'Settings', 'settings']];
   // A phone has room for four; the others are behind "More".
   const FIRST = 4;
   // Half a minute is soon enough for what the phone or Telegram adds.
@@ -95,7 +97,7 @@
   if (to) { e.preventDefault(); go(to[0]); }
 }} />
 
-<Field {frame} />
+<Field {frame} low={device.low} />
 <div class={["shell", { typing: keys > 100 }]} style:--keys="{keys}px">
   <aside>
     <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="5.5" fill="#fff" /><ellipse cx="14" cy="14" rx="14" ry="5" fill="none" stroke="#fff" stroke-width="1.4" transform="rotate(-28 14 14)" /></svg>ORBIT</div>
@@ -119,7 +121,7 @@
       </div>
     {/if}
   </aside>
-  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else}<Web />{/if}
+  {#if view.screen === 'brain'}<Brain bind:answer />{:else if view.screen === 'chat'}<Chat />{:else if view.screen === 'calendar'}<Calendar />{:else if view.screen === 'tasks'}<Tasks />{:else if view.screen === 'notes'}<Notes />{:else if view.screen === 'mail'}<Mail />{:else if view.screen === 'web'}<Web />{:else}<Settings />{/if}
 </div>
 
 <style>

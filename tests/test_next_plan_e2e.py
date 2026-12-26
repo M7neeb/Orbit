@@ -320,7 +320,8 @@ def test_text_survives_a_reload_and_a_failed_delete(orbit, tmp_path):
         page.unroute("**/api/plan/notes/*")
         page.reload()
         assert wait(lambda: plan(api, "notes")[0]["body"] == "new")
-        assert len(plan(api, "notes")) == 1 and page.evaluate("localStorage.getItem('orbit.note.unsaved')") is None
+        assert len(plan(api, "notes")) == 1
+        page.wait_for_function("localStorage.getItem('orbit.note.unsaved') === null")
         assert not errors, errors
 
 

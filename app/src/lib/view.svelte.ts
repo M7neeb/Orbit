@@ -1,5 +1,5 @@
 /** Which screen is open, and what in it. It lives in the address, so a reload and the back button work. */
-const SCREENS = ['brain', 'chat', 'calendar', 'tasks', 'notes', 'mail', 'web'] as const;
+const SCREENS = ['brain', 'chat', 'calendar', 'tasks', 'notes', 'mail', 'web', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** These two show the open chat; every other screen has its own things to open. */
 export const showsChat = (screen: Screen) => screen === 'brain' || screen === 'chat';

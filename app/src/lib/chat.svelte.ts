@@ -45,6 +45,7 @@ class Chat {
   changed = $state(0);
   private watcher: AbortController | null = null;
   private thinkChosen = false;
+  private thinkUsually = false;
 
   get title(): string { return this.conversations.find((c) => c.id === this.id)?.title ?? 'New chat'; }
   get lastAnswer(): Message | undefined { return this.messages.findLast((m) => m.role === 'assistant'); }
@@ -54,6 +55,7 @@ class Chat {
       const found = await api<{ conversations: Conversation[]; model: string | null; think: boolean }>('/api/conversations');
       this.conversations = found.conversations;
       this.model = found.model;
+      this.thinkUsually = found.think;
       if (!this.thinkChosen) this.think = found.think;
     } catch (error) {
       this.problem = says(error);
@@ -63,6 +65,11 @@ class Chat {
   setThink(on: boolean): void {
     this.think = on;
     this.thinkChosen = true;
+  }
+  /** After a change in the settings. */
+  useDefaults(): void {
+    this.thinkChosen = false;
+    void this.refresh();
   }
 
   fresh(): void {
@@ -87,6 +94,9 @@ class Chat {
     this.live = null;
     this.editing = null;
     this.problem = '';
+    // Chosen for one chat only.
+    this.thinkChosen = false;
+    this.think = this.thinkUsually;
   }
 
   private async sync(id: string): Promise<void> {

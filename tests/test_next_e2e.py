@@ -51,7 +51,12 @@ def ready(page):
 
 
 def nav(page, name):
-    page.get_by_role("navigation").get_by_role("button", name=name).click()
+    bar = page.get_by_role("navigation")
+    more = bar.get_by_role("button", name="More", exact=True)
+    if more.count() and not bar.get_by_role("button", name=name).count():
+        more.click()
+        bar = page.get_by_role("group", name="More")
+    bar.get_by_role("button", name=name).click()
 
 
 def scene(page):
