@@ -53,6 +53,8 @@ LOOKED: dict[int, float] = {}
 # The vectors as one block, so a question does not have to read them from the disk each time.
 BLOCK: dict = {"key": None, "ids": [], "matrix": None}
 MEANING: dict = {"task": None}
+MADE: set[Path] = set()
+MAKING = threading.Lock()
 
 
 def init(con: sqlite3.Connection) -> None:
@@ -63,9 +65,21 @@ def init(con: sqlite3.Connection) -> None:
 
 
 def index() -> sqlite3.Connection:
-    con = sqlite3.connect(orbit.DB_PATH.with_name("Gehirne.db"), timeout=30)
+    path = orbit.DB_PATH.with_name("Gehirne.db")
+    # SQLite does not wait its turn when two switch a new file to WAL; one of them gets "database is locked".
+    with MAKING:
+        if path not in MADE or not path.is_file():
+            make_index(path)
+            MADE.add(path)
+    con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
-    con.executescript("""PRAGMA journal_mode=WAL;
+    return con
+
+
+def make_index(path: Path) -> None:
+    con = sqlite3.connect(path, timeout=30)
+    try:
+        con.executescript("""PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS files (brain INTEGER NOT NULL, path TEXT NOT NULL, title TEXT NOT NULL, mtime REAL NOT NULL, size INTEGER NOT NULL, born TEXT NOT NULL, PRIMARY KEY (brain, path));
         CREATE TABLE IF NOT EXISTS parts (id INTEGER PRIMARY KEY AUTOINCREMENT, brain INTEGER NOT NULL, path TEXT NOT NULL, line INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS parts_of ON parts (brain, path);
@@ -73,7 +87,8 @@ def index() -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS links_of ON links (brain, path);
         CREATE TABLE IF NOT EXISTS vectors (id INTEGER PRIMARY KEY, brain INTEGER NOT NULL, vector BLOB NOT NULL, model TEXT NOT NULL);
         CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (title, heading, text, tokenize = "unicode61 remove_diacritics 2");""")
-    return con
+    finally:
+        con.close()
 
 
 # Reading the folders --------------------------------------------------------------------------------

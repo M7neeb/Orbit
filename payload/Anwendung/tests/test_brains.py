@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -223,6 +224,33 @@ class BrainsTest(unittest.TestCase):
         with orbit.db() as con:
             con.execute("INSERT INTO brains(id,name,kind,path,offline,created_at) VALUES(1,'Mind','vault',?,0,'2026-01-01')", (str(self.vault),))
         self.assertIn("The locker code is walrus", asyncio.run(prompt(True))[0], "the user has allowed it")
+
+    def test_the_first_look_from_two_devices_at_once(self):
+        for n in range(25):
+            folder = self.root / "db" / str(n)
+            folder.mkdir()
+            together, failed = threading.Barrier(6), []
+
+            def look():
+                together.wait()
+                try:
+                    brains.index().close()
+                except sqlite3.Error as exc:
+                    failed.append(str(exc))
+            with mock.patch.object(brains.orbit, "DB_PATH", folder / "orbit.db"):
+                devices = [threading.Thread(target=look) for _ in range(6)]
+                for d in devices:
+                    d.start()
+                for d in devices:
+                    d.join()
+            self.assertEqual(failed, [])
+
+    def test_a_deleted_index_is_made_again(self):
+        self.note("a.md", "walrus")
+        self.scan()
+        (self.root / "db" / "base" / "Gehirne.db").unlink()
+        self.scan()
+        self.assertEqual(self.titles("walrus"), ["a"])
 
     def test_index_is_not_the_database(self):
         self.note("a.md", "walrus")
