@@ -9,6 +9,7 @@ from email.utils import format_datetime
 
 import fake_mail
 import pytest
+from test_chat_stream import ask as chat_with_tools
 from test_memory_api import server, wait
 from test_phone_api import PHONE, ask, pair
 from test_telegram_api import TOKEN, calls, link, press, said, write
@@ -195,19 +196,39 @@ def test_summary_answers_but_mail_text_commands_nothing(orbit, tmp_path, box):
         assert not any("Gurken" in m for m in orbit.fake()["last_messages"]), "the summary stays out of later chat context"
 
 
-def test_mail_from_telegram_only_when_switched_on(orbit, tmp_path, box):
+def test_mail_from_telegram_only_when_switched_on(orbit, tmp_path, box, llama):
     box.box.add(note("Treffen"))
     with server(orbit, tmp_path) as api:
         orbit.fake({"tg_token": TOKEN})
         link(orbit, api)
+        llama.use(api)
         connect(api, box)
         wait(lambda: inbox(api))
-        write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
-        refused = wait(lambda: [t for t in said(orbit) if "Einstellungen" in t])
-        assert not any("lisa@example.org" in t for t in said(orbit)), refused
+        names = lambda: {t["function"]["name"] for t in llama.asked()[-1]["tools"]}  # noqa: E731
+        write(orbit, "Any news?")
+        wait(lambda: "Answer to: Any news?" in said(orbit))
+        assert not [n for n in names() if n.startswith("mail_")]
+        assert "mail over Telegram" in json.dumps(llama.asked()[-1]["messages"][-1])
         assert api("/api/settings/mail", {"telegram": True})[0] == 200
-        write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
-        wait(lambda: any("Senden?" in t for t in said(orbit)))
+        write(orbit, "And now?")
+        wait(lambda: "Answer to: And now?" in said(orbit))
+        assert [n for n in names() if n.startswith("mail_")]
+
+
+def test_mail_text_in_the_chat_does_not_go_through_telegram(orbit, tmp_path, box, llama):
+    box.box.add(note("Treffen", text="The code word is walrus."))
+    with server(orbit, tmp_path) as api:
+        orbit.fake({"tg_token": TOKEN})
+        link(orbit, api)
+        llama.use(api)
+        connect(api, box)
+        wait(lambda: inbox(api))
+        llama.steer(tools=[[{"name": "mail_list", "arguments": {}}]], pieces=["Lisa says walrus."])
+        chat_with_tools(api, "What did Lisa write?")
+        llama.steer()
+        write(orbit, "What was it again?")
+        wait(lambda: "Answer to: What was it again?" in said(orbit))
+        assert "walrus" not in json.dumps(llama.asked()[-1]["messages"])
 
 
 def test_summary_without_new_mail(orbit, tmp_path, box):
@@ -294,19 +315,21 @@ def test_server_down_shows_a_problem_once(orbit, tmp_path, box):
         assert api("/api/mail/accounts")[1]["accounts"][0]["problem"] is None
 
 
-def test_telegram_draft_buttons(orbit, tmp_path, box):
+def test_telegram_draft_buttons(orbit, tmp_path, box, llama):
     box.box.add(note("Treffen"))
     with server(orbit, tmp_path) as api:
         orbit.fake({"tg_token": TOKEN})
         link(orbit, api)
+        llama.use(api)
         connect(api, box)
         api("/api/settings/mail", {"telegram": True})
         wait(lambda: inbox(api))
-        write(orbit, "Schreib eine Mail an Lisa: Bin gleich da.")
-        sent = wait(lambda: [c for c in calls(orbit, "sendMessage") if c.get("reply_markup")])
-        buttons = sent[-1]["reply_markup"]["inline_keyboard"][0]
-        assert [b["text"] for b in buttons] == ["Senden", "Abbrechen"]
+        llama.steer(tools=[[{"name": "mail_draft", "arguments": {"to": "Lisa Berg", "subject": "Soon", "text": "I will be there soon."}}]], pieces=["Here it is."])
+        write(orbit, "Tell Lisa I will be there soon")
+        sent = wait(lambda: [c for c in calls(orbit, "sendMessage") if c.get("reply_markup")])[-1]
+        assert "lisa@example.org" in sent["text"] and "Subject: Soon" in sent["text"] and "I will be there soon." in sent["text"], "all of it is read before Send"
+        buttons = sent["reply_markup"]["inline_keyboard"][0]
+        assert [b["text"] for b in buttons] == ["Send", "Cancel"]
         press(orbit, buttons[0]["callback_data"], 5)
         wait(lambda: box.box.sent)
-        wait(lambda: any(t.startswith("Gesendet an Lisa Berg") for t in said(orbit)))
         assert len(box.box.sent) == 1

@@ -714,6 +714,10 @@ async def use_skill(turn: Turn, a: dict) -> Result:
 
 
 # Which, and running them ----------------------------------------------------------------------------
+def mail_allowed(origin: str) -> bool:
+    return origin != "telegram" or bool(_orbit().settings.get("mail_telegram"))
+
+
 async def available(origin: str) -> tuple[list[Tool], str]:
     """The tools that can work right now, and a line about what is switched off."""
     orbit = _orbit()
@@ -722,7 +726,7 @@ async def available(origin: str) -> tuple[list[Tool], str]:
     has_mail, web_on = bool(orbit.mail_accounts()), orbit.settings.get("web_search", True)
     usable = await asyncio.to_thread(orbit.enabled_skills)
     for t in TOOLS.values():
-        if t.name.startswith("pc_") and blocked or t.name.startswith("mail_") and not has_mail or t.name.startswith("web_") and not web_on:
+        if t.name.startswith("pc_") and blocked or t.name.startswith("mail_") and not (has_mail and mail_allowed(origin)) or t.name.startswith("web_") and not web_on:
             continue
         if t.name == "use_skill":
             if not usable:
@@ -734,15 +738,24 @@ async def available(origin: str) -> tuple[list[Tool], str]:
         off.append("controlling the PC (switched off in the settings)")
     if not has_mail:
         off.append("mail (no account is connected)")
+    elif not mail_allowed(origin):
+        off.append("mail over Telegram (the user can allow it at the PC, under Settings, Mail)")
     if not web_on:
         off.append("the web (switched off in the settings)")
     return out, f"Not possible right now: {', '.join(off)}." if off else ""
 
 
 def ask_first(turn: Turn, name: str, arguments: dict, question: str, goes_on: bool = False) -> Result:
-    ask_id = _orbit().new_ask("tool", {"tool": name, "arguments": arguments, "origin": turn.origin, "conversation_id": turn.conversation_id, "question": question}, turn.origin, turn.conversation_id)
+    ask_id = _orbit().new_ask("tool", {"tool": name, "arguments": arguments, "origin": turn.origin, "conversation_id": turn.conversation_id, "question": question, "goes_on": goes_on}, turn.origin, turn.conversation_id)
     turn.asks.append({"id": ask_id, "kind": "tool", "text": question, **({"goes_on": True} if goes_on else {})})
     return Result(f"{WAITING}\nThe question on the button: {question}", "asked")
+
+
+def goes_on(ask_id: str) -> bool:
+    """Whether the model asked for this to go on with, so it has to hear what came of it."""
+    with _orbit().db() as con:
+        row = con.execute("SELECT payload FROM asks WHERE id=?", (ask_id,)).fetchone()
+    return bool(row and json.loads(row["payload"]).get("goes_on"))
 
 
 async def call(turn: Turn, name: str, raw: Any, usable: list[Tool]) -> Result:

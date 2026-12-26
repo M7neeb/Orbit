@@ -1953,8 +1953,8 @@ async def reminder_sender() -> None:
 TELEGRAM = {"code": None, "wrong": 0, "problem": None, "token": None}
 TELEGRAM_WAKE = asyncio.Event()
 TELEGRAM_TRIES = 5
-TELEGRAM_LINKED = "Verbunden. Schreib mir hier wie im Chat am PC. Erinnerungen kommen ab jetzt auch hierher."
-TELEGRAM_FAILED = "Das hat gerade nicht geklappt. Versuch es gleich noch einmal."
+TELEGRAM_LINKED = "Connected. Write to me here like in the chat on the PC. Reminders come here from now on, too."
+TELEGRAM_FAILED = "That did not work just now. Try again in a moment."
 
 
 def telegram_token() -> Optional[str]:
@@ -2022,12 +2022,7 @@ async def telegram_act(action: tuple) -> None:
             await asyncio.to_thread(telegram.call, token, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
         except telegram.TelegramError:
             pass
-        try:
-            reply = await answer_chat(ChatRequest(message=action[1][:20000], conversation_id="main"), "telegram")
-        except Exception as exc:
-            log(f"Telegram-Nachricht nicht beantwortet: {type(exc).__name__}: {exc}")
-            reply = {"response": TELEGRAM_FAILED}
-        await asyncio.to_thread(telegram_reply, reply)
+        await telegram_answer(action[1][:20000])
     elif kind in ("pc_confirm", "pc_open", "pc_stop"):
         await telegram_pc_button(action)
     elif kind == "ask":
@@ -2043,9 +2038,44 @@ async def telegram_act(action: tuple) -> None:
         await asyncio.to_thread(telegram.call, token, "editMessageReplyMarkup",
                                 {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}})
         await asyncio.to_thread(telegram.call, token, "answerCallbackQuery",
-                                {"callback_query_id": query_id, "text": "Erledigt" if kind == "done" else "Kommt in einer Stunde wieder"})
+                                {"callback_query_id": query_id, "text": "Done" if kind == "done" else "Comes back in an hour"})
     elif kind == "ack":
         await asyncio.to_thread(telegram.call, telegram_token() or "", "answerCallbackQuery", {"callback_query_id": action[1]})
+
+
+async def telegram_answer(message: str) -> None:
+    """The same chat as in the app, sent when it is done. Every question gets its own message with buttons."""
+    try:
+        while busy := chat_stream.RUNS.get("main"):
+            async with busy.changed:
+                await busy.changed.wait_for(lambda: busy.over)
+        run = chat_stream.begin(chat_stream.StreamRequest(message=message, conversation_id="main"), None, "telegram")
+        async with run.changed:
+            await run.changed.wait_for(lambda: run.over)
+        end = run.events[-1]
+        text = run.text.strip()
+        if end["status"] != "done":
+            text = f"{text}\n\n{end['error'] or 'The answer was stopped.'}".strip()
+        replies = [{"response": s.get("label", ""), "pc": s} for s in run.steps if s.get("image") or s.get("files")]
+        if run.turn and run.turn.sources and text:
+            text += "\n\nSources:\n" + "\n".join(f"{n}. {s['title']}: {s['url']}" for n, s in enumerate(run.turn.sources, 1))
+        if text:
+            replies.append({"response": text})
+        for ask in run.turn.asks if run.turn else ():
+            if ask["kind"] == "pc":
+                replies.append({"response": ask["text"], "pc": {"confirm": ask}})
+            elif ask["kind"] == "mail":
+                draft = ask["draft"]
+                replies.append({"response": f"To: {draft['to']}\nSubject: {draft['subject']}\n\n{draft['text']}", "ask": ask})
+            else:
+                replies.append({"response": ask.get("text") or "Go ahead?", "ask": ask})
+    except HTTPException as exc:
+        replies = [{"response": str(exc.detail)}]
+    except Exception as exc:
+        log(f"Telegram message not answered: {type(exc).__name__}: {exc}")
+        replies = [{"response": TELEGRAM_FAILED}]
+    for reply in replies:
+        await asyncio.to_thread(telegram_reply, reply)
 
 
 def telegram_reply(reply: dict) -> None:
@@ -2090,8 +2120,10 @@ async def telegram_ask_button(action: tuple) -> None:
     try:
         reply = await ask_answer(ask_id, yes, "telegram")
     except HTTPException as exc:
-        reply = {"response": exc.detail}
+        yes, reply = False, {"response": exc.detail}
     await asyncio.to_thread(telegram_reply, reply)
+    if yes and tools.goes_on(ask_id):
+        await telegram_answer("Go on")
 
 
 async def telegram_pause(seconds: float) -> None:

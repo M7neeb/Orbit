@@ -65,8 +65,8 @@ class Buttons(unittest.TestCase):
     def test_reminder_message_has_two_buttons(self):
         text, markup = telegram.reminder_message({"title": "Referat", "body": "Fällig um 15:00 Uhr", "kind": "task", "id": 4})
         self.assertEqual(text, "Referat\nFällig um 15:00 Uhr")
-        self.assertEqual(markup, {"inline_keyboard": [[{"text": "Erledigt", "callback_data": "done:task:4"},
-                                                       {"text": "In 1 Stunde", "callback_data": "snooze:task:4"}]]})
+        self.assertEqual(markup, {"inline_keyboard": [[{"text": "Done", "callback_data": "done:task:4"},
+                                                       {"text": "In 1 hour", "callback_data": "snooze:task:4"}]]})
         text, markup = telegram.reminder_message({"title": "3 Erinnerungen verpasst", "body": "A, B, C"})
         self.assertEqual((text, markup), ("3 Erinnerungen verpasst\nA, B, C", None), "a summary has no buttons")
 
@@ -87,15 +87,15 @@ class PcButtons(unittest.TestCase):
         self.assertIsNone(telegram.pc_markup(None))
         self.assertIsNone(telegram.pc_markup({"image": "/api/pc/screenshot/a.png"}))
         self.assertEqual(telegram.pc_markup({"confirm": {"id": self.ID, "text": "?"}}),
-                         {"inline_keyboard": [[{"text": "Ja, ausführen", "callback_data": f"pcyes:{self.ID}"},
-                                               {"text": "Abbrechen", "callback_data": f"pcno:{self.ID}"}]]})
+                         {"inline_keyboard": [[{"text": "Yes", "callback_data": f"pcyes:{self.ID}"},
+                                               {"text": "Cancel", "callback_data": f"pcno:{self.ID}"}]]})
         files = [{"index": i, "name": f"Datei {i}.docx" + "x" * (60 if i == 1 else 0), "folder": "C:\\"} for i in range(12)]
         rows = telegram.pc_markup({"search": "0a1b2c3d", "files": files})["inline_keyboard"]
         self.assertEqual(len(rows), 10, "at most ten buttons")
-        self.assertEqual(rows[0], [{"text": "Öffnen: Datei 0.docx", "callback_data": "pcopen:0a1b2c3d:0"}])
+        self.assertEqual(rows[0], [{"text": "Open: Datei 0.docx", "callback_data": "pcopen:0a1b2c3d:0"}])
         self.assertLessEqual(len(rows[1][0]["text"]), 60)
         self.assertEqual(telegram.pc_markup({"cancel_power": True}),
-                         {"inline_keyboard": [[{"text": "Herunterfahren abbrechen", "callback_data": "pcstop"}]]})
+                         {"inline_keyboard": [[{"text": "Cancel the shutdown", "callback_data": "pcstop"}]]})
 
 
 class AskButtons(unittest.TestCase):
@@ -110,8 +110,8 @@ class AskButtons(unittest.TestCase):
     def test_labels(self):
         mail = telegram.ask_markup({"id": "0123456789abcdef", "kind": "mail"})["inline_keyboard"][0]
         self.assertEqual([(b["text"], b["callback_data"]) for b in mail],
-                         [("Senden", "askyes:0123456789abcdef"), ("Abbrechen", "askno:0123456789abcdef")])
-        self.assertEqual(telegram.ask_markup({"id": "0123456789abcdef", "kind": "calendar_delete"})["inline_keyboard"][0][0]["text"], "Löschen")
+                         [("Send", "askyes:0123456789abcdef"), ("Cancel", "askno:0123456789abcdef")])
+        self.assertEqual(telegram.ask_markup({"id": "0123456789abcdef", "kind": "calendar_delete"})["inline_keyboard"][0][0]["text"], "Delete")
         self.assertIsNone(telegram.ask_markup(None))
 
 

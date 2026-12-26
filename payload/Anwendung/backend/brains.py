@@ -276,15 +276,15 @@ def online() -> bool:
     return models.kind() == "openai" and models.is_online(orbit.settings.get("openai_url"))
 
 
-def open_to(con: sqlite3.Connection, choice: dict) -> list[dict]:
-    """The chosen brains the model may read now. One that is kept offline is never sent to a model on the internet."""
-    away = online()
+def open_to(con: sqlite3.Connection, choice: dict, origin: str = "pc") -> list[dict]:
+    """The chosen brains the model may read now. One that is kept offline is never sent to a model on the internet, nor through Telegram."""
+    away = online() or origin == "telegram"
     return [b for b in all_brains(con) if b["id"] in choice["brains"] and not (away and b["offline"])]
 
 
-def kept_back(con: sqlite3.Connection) -> set[int]:
+def kept_back(con: sqlite3.Connection, origin: str = "pc") -> set[int]:
     """Brains whose text must not go into a question now. One that was removed is still not for the internet."""
-    if not online():
+    if not online() and origin != "telegram":
         return set()
     allowed = {b["id"] for b in all_brains(con) if not b["offline"]}
     seen = {i for r in con.execute("SELECT DISTINCT brains FROM messages WHERE brains IS NOT NULL") for i in json.loads(r[0])}

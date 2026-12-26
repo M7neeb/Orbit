@@ -123,17 +123,17 @@ def reminder_message(message: dict) -> tuple[str, Optional[dict]]:
     if not message.get("kind"):
         return text, None
     item = f"{message['kind']}:{message['id']}"
-    return text, {"inline_keyboard": [[{"text": "Erledigt", "callback_data": f"done:{item}"},
-                                       {"text": "In 1 Stunde", "callback_data": f"snooze:{item}"}]]}
+    return text, {"inline_keyboard": [[{"text": "Done", "callback_data": f"done:{item}"},
+                                       {"text": "In 1 hour", "callback_data": f"snooze:{item}"}]]}
 
 
 def ask_markup(ask: Optional[dict]) -> Optional[dict]:
     """Buttons for a question ORBIT asks before acting: sending a mail, deleting an appointment."""
     if not ask:
         return None
-    yes = {"mail": "Senden", "calendar_delete": "Löschen"}.get(ask.get("kind"), "Ja")
+    yes = {"mail": "Send", "calendar_delete": "Delete"}.get(ask.get("kind"), "Yes")
     return {"inline_keyboard": [[{"text": yes, "callback_data": f"askyes:{ask['id']}"},
-                                 {"text": "Abbrechen", "callback_data": f"askno:{ask['id']}"}]]}
+                                 {"text": "Cancel", "callback_data": f"askno:{ask['id']}"}]]}
 
 
 def pc_markup(pc: Optional[dict]) -> Optional[dict]:
@@ -142,13 +142,13 @@ def pc_markup(pc: Optional[dict]) -> Optional[dict]:
         return None
     if pc.get("confirm"):
         pending = pc["confirm"]["id"]
-        return {"inline_keyboard": [[{"text": "Ja, ausführen", "callback_data": f"pcyes:{pending}"},
-                                     {"text": "Abbrechen", "callback_data": f"pcno:{pending}"}]]}
+        return {"inline_keyboard": [[{"text": "Yes", "callback_data": f"pcyes:{pending}"},
+                                     {"text": "Cancel", "callback_data": f"pcno:{pending}"}]]}
     if pc.get("files"):
-        return {"inline_keyboard": [[{"text": f"Öffnen: {f['name']}"[:60], "callback_data": f"pcopen:{pc['search']}:{f['index']}"}]
+        return {"inline_keyboard": [[{"text": f"Open: {f['name']}"[:60], "callback_data": f"pcopen:{pc['search']}:{f['index']}"}]
                                     for f in pc["files"][:MAX_FILE_BUTTONS]]}
     if pc.get("cancel_power"):
-        return {"inline_keyboard": [[{"text": "Herunterfahren abbrechen", "callback_data": "pcstop"}]]}
+        return {"inline_keyboard": [[{"text": "Cancel the shutdown", "callback_data": "pcstop"}]]}
     return None
 
 

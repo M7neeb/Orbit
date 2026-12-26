@@ -289,7 +289,7 @@ def test_disabled_skill_is_not_offered(orbit, tmp_path, home):
         assert orbit.fake()["skill_asks"] == before, "no enabled skill, no pre-check"
 
 
-def test_telegram_gets_skill_line(orbit, tmp_path, home, monkeypatch):
+def test_telegram_can_use_a_skill(orbit, tmp_path, home, monkeypatch, llama):
     from test_memory_api import wait
     from test_telegram_api import TOKEN, link, said, write
     monkeypatch.setenv("ORBIT_TELEGRAM_API", orbit.ollama + "/tg")
@@ -297,8 +297,11 @@ def test_telegram_gets_skill_line(orbit, tmp_path, home, monkeypatch):
     with server(orbit, tmp_path) as api:
         install_zip(api, BRIEFE, top="briefe")
         link(orbit, api)
-        write(orbit, "/briefe Gruß an Lisa")
-        wait(lambda: any("Skill: briefe" in t for t in said(orbit)))
+        llama.use(api)
+        llama.steer(tools=[[{"name": "use_skill", "arguments": {"name": "briefe", "request": "Greet Lisa"}}]], pieces=["Dear Lisa"])
+        write(orbit, "Write Lisa a letter")
+        wait(lambda: "Dear Lisa" in said(orbit))
+        assert any(m["role"] == "tool" and "briefe" in m["content"] for m in llama.asked()[-1]["messages"])
 
 
 # The skill step ---------------------------------------------------------------------------------

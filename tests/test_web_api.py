@@ -157,15 +157,19 @@ def test_a_refused_internet_setting_changes_nothing(orbit, tmp_path, web):
         assert ask(api, "/api/web/log", host=PHONE, cookie=cookie)[0] == 403
 
 
-def test_telegram_uses_the_pc_place_and_gets_sources(orbit, tmp_path, web, monkeypatch):
+def test_telegram_uses_the_pc_place_and_gets_sources(orbit, tmp_path, web, monkeypatch, llama):
     monkeypatch.setenv("ORBIT_SECRETS_FILE", str(tmp_path / "secrets.json"))
     monkeypatch.setenv("ORBIT_TELEGRAM_API", orbit.ollama + "/tg")
     orbit.fake({"tg_token": TOKEN})
     with server(orbit, tmp_path) as api:
         link(orbit, api)
+        llama.use(api)
         api("/api/weather/location", {"lat": 53.55, "lon": 9.99})
-        write(orbit, "Wie wird das Wetter morgen?")
-        assert wait(lambda: [t for t in said(orbit) if t.startswith("Morgen an deinem Standort")])
-        write(orbit, "Such im Internet nach der Mond-Mission")
-        sent = wait(lambda: [t for t in said(orbit) if "Quellen:" in t])
-        assert web["page"]("mond") in sent[0]
+        llama.steer(tools=[[{"name": "weather_now", "arguments": {}}]], pieces=["Rain."])
+        write(orbit, "What is the weather tomorrow?")
+        wait(lambda: "Rain." in said(orbit))
+        assert orbit.fake()["weather_asks"][-1] == [53.55, 9.99]
+        llama.steer(tools=[[{"name": "web_search", "arguments": {"query": "Mond-Mission"}}]], pieces=["It flew."])
+        write(orbit, "Search for the moon mission")
+        sent = wait(lambda: [t for t in said(orbit) if "Sources:" in t])
+        assert sent[0].startswith("It flew.") and web["page"]("mond") in sent[0]

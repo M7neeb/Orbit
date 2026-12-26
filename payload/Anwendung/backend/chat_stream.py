@@ -174,8 +174,8 @@ async def prepare(run: Run, off: str) -> list[dict]:
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, summary["id"] if summary else 0, run.user_id, run.replaces)).fetchall()
         notes = [now_notes(con)]
         choice = brains.sees(con, run.conversation_id)
-        run.turn.brains = brains.open_to(con, choice)
-        closed = brains.kept_back(con)
+        run.turn.brains = brains.open_to(con, choice, run.origin)
+        closed = brains.kept_back(con, run.origin)
     # What was read from a brain that is kept offline stays out of a question to a model on the internet, also when it is in this chat already.
     if closed:
         left = [r for r in rows if not closed & read_from(r)]
@@ -185,6 +185,10 @@ async def prepare(run: Run, off: str) -> list[dict]:
         if len(left) != len(rows):
             notes.append("Some earlier answers in this chat are not shown to you, because they come from notes that must stay on this PC.")
         rows = [r for r in left if r is not None]
+    if not tools.mail_allowed(run.origin):
+        # What a command printed is private too, but was asked for here.
+        rows = [r for r in rows if r["forgotten"] != PRIVATE or r["raw"]]
+        summary = None if summary and summary["summary"] == SUMMARY_PRIVATE else summary
     run.turn.read_from.update(*map(read_from, rows), read_from(summary) if summary else ())
     may_see = frozenset(b["id"] for b in run.turn.brains)
     used: list[str] = []
