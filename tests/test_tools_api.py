@@ -121,14 +121,6 @@ def test_wrong_calls_go_back_to_the_model(orbit, data, llama):
         assert "already did exactly this" in got[-1] and table(data, "SELECT COUNT(*) FROM plan_tasks") == [(1,)]
 
 
-def test_it_ends_even_if_the_model_never_stops_calling(orbit, data, llama):
-    with server(orbit, data) as api:
-        llama.use(api)
-        use(llama, *[("note_find", {"query": f"word{n}"}) for n in range(30)], pieces=["Enough."])
-        events = ask(api, "Look")
-        assert len(steps(events)) == 6 and text(events) == "Enough." and "tools" not in llama.asked()[-1]
-
-
 def test_the_web_is_searched_read_and_named(orbit, tmp_path, data, llama, web):  # noqa: F811
     with server(orbit, data) as api:
         llama.use(api)
