@@ -8,6 +8,7 @@ import time
 from talk import say
 from test_app_e2e import open_page, playwright, scene, size  # noqa: F401
 from test_brains_api import connect, data, repo, vault  # noqa: F401
+from test_app_pc_skills_e2e import phone_page
 from test_memory_api import clean, server  # noqa: F401
 from test_phone_api import PHONE, pair
 from test_phone_api import ask as raw
@@ -121,10 +122,33 @@ def test_names_limits_and_the_phone(orbit, data, vault):  # noqa: F811
         def phone(path, body=None, method=None):
             return raw(api, path, body, host=PHONE, cookie=cookie, method=method)[0]
         assert phone(f"/api/minds/{two}", {"color": "pink", "shape": "galaxy"}, "PUT") == 200
-        assert [phone("/api/minds", {"name": "X"}), phone("/api/folders"), phone(f"/api/minds/{two}", {"offline": False}, "PUT"), phone(f"/api/minds/{two}", method="DELETE")] == [403] * 4
+        assert [phone(f"/api/minds/{two}", {"offline": False}, "PUT"), phone(f"/api/minds/{two}", {"edit": True}, "PUT")] == [403] * 2, "a lost phone opens nothing"
+        assert raw(api, "/api/minds", {"name": "X"}, host=PHONE)[0] == 401 and raw(api, "/api/folders", host=PHONE)[0] == 401, "only a phone that is connected"
     with server(orbit, data) as api:
         body = picture(api)[1][f"m{two}"]
         assert (body["color"], body["shape"]) == ("pink", "galaxy")
+
+
+def test_a_brain_is_made_from_the_phone(orbit, data, vault, repo):  # noqa: F811
+    with server(orbit, data) as api:
+        cookie = pair(api)
+        def phone(path, body=None, method=None):
+            return raw(api, path, body, host=PHONE, cookie=cookie, method=method)[:2]
+        status, found = phone("/api/minds", {"name": "Phone"})
+        made = found["minds"][-1]
+        assert status == 200 and (made["name"], made["offline"], made["edit"]) == ("Phone", True, False)
+        there = phone(f"/api/folders?path={vault.parent}")[1]
+        place = next(f for f in there["folders"] if f["name"] == "Mind")
+        assert phone("/api/brains", {"path": place["path"], "mind": made["id"]})[0] == 200
+        # Where changing files is on, a folder from the phone is read only all the same.
+        api(f"/api/minds/{made['id']}", {"edit": True}, "PUT")
+        found = phone("/api/brains", {"path": str(repo), "mind": made["id"]})[1]
+        assert {b["name"]: b["edit"] for b in found["brains"]} == {"Mind": True, "game": False}
+        assert (found["minds"][0]["edit"], found["minds"][0]["partly"]) == (False, True)
+        assert phone(f"/api/minds/{made['id']}", {"edit": False, "offline": True, "auto": False, "name": "Notes"}, "PUT")[0] == 200
+        assert phone(f"/api/brains/{found['brains'][0]['id']}", method="DELETE")[0] == 200
+        assert phone(f"/api/minds/{made['id']}", method="DELETE")[1]["minds"] == []
+        assert (vault / "Garden.md").exists() and (repo / "player.py").exists()
 
 
 def test_making_a_brain_and_moving_in_it(orbit, data, vault, repo, size):  # noqa: F811
@@ -209,3 +233,25 @@ def test_making_a_brain_and_moving_in_it(orbit, data, vault, repo, size):  # noq
         shape.wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert errors == [] and phone == (size[0] == 390)
+
+
+def test_a_brain_is_made_with_a_finger(orbit, data, vault):  # noqa: F811
+    with server(orbit, data) as api, playwright.sync_playwright() as pw:
+        api("/api/setup", {"finished": True})
+        page, errors = phone_page(pw, api)
+        # The folder of a test lies in none of the usual places.
+        page.route("**/api/folders?path=", lambda r: r.fulfill(json={"path": "", "up": None, "folders": [], "found": [{"name": "Mind", "path": str(vault), "kind": "vault"}]}))
+        page.get_by_role("navigation", name="Brains").get_by_role("button", name="New brain").tap()
+        page.get_by_label("Name of the new brain").fill("Travel")
+        page.get_by_role("button", name="Create").tap()
+        page.get_by_text("This brain is empty").wait_for()
+        page.get_by_role("button", name="Add Mind").tap()
+        page.get_by_text("Obsidian vault, 2 files").wait_for()
+        edit, offline = page.get_by_role("switch", name="ORBIT may change files"), page.get_by_role("switch", name="Keep offline")
+        assert edit.is_disabled() and offline.is_disabled() and offline.get_attribute("aria-checked") == "true"
+        assert page.get_by_text("This is switched on at the PC").is_visible()
+        page.get_by_role("switch", name="Use in new chats").tap()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth") and errors == []
+        page.get_by_role("switch", name="Use in new chats", checked=False).wait_for()
+        found = api("/api/brains")[1]
+        assert [(m["name"], m["edit"], m["offline"], m["auto"]) for m in found["minds"]] == [("Travel", False, True, False)] and found["brains"][0]["path"] == str(vault)

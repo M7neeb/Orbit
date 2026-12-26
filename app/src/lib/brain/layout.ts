@@ -31,7 +31,7 @@ export class Layout {
   /** notes: how many of the first dots are notes. links: neighbours by dot number. */
   place(dots: Dot[], groups: number, notes: number, links: Links): void {
     const known = dots.filter((d) => this.places.has(d.key)).length;
-    if (this.shape === 'planet') this.settle(dots, groups, notes, links, known < dots.length * 0.5);
+    if (this.shape === 'planet') this.settle(dots, groups, notes, links, !this.world || known < dots.length * 0.5);
     else if (known < dots.length * 0.5) this.arrange(dots, groups, notes, links);
     else this.extend(dots, links);
     this.points = new Float32Array(dots.length * 6);

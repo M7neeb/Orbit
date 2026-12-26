@@ -31,22 +31,21 @@
   {#if folders.length}
     <ul>{#each folders as f (f.id)}<li>
       <span title={f.path}>{f.name}<small class={{ bad: f.problem }}>{f.problem ?? `${KINDS[f.kind]}, ${count(f)}`}</small></span>
-      {#if here}<Sure what={f.name} word="Take out" ask="Your files stay as they are." off={brains.busy} onyes={() => drop(`/api/brains/${f.id}`, [f.id])} />{/if}
+      <Sure what={f.name} word="Take out" ask="Your files stay as they are." off={brains.busy} onyes={() => drop(`/api/brains/${f.id}`, [f.id])} />
     </li>{/each}</ul>
   {:else}<p class="quiet">This brain is empty. Add a project, a repo or a folder with notes, and its files become points of light.</p>{/if}
-  {#if !here}<p class="quiet">Folders are added at the PC.</p>
-  {:else if adding || !folders.length}
+  {#if adding || !folders.length}
     <Folders mind={mind.id} onadded={() => { adding = false; }} />
     {#if folders.length}<button class="link" onclick={() => { adding = false; }}>Cancel</button>{/if}
   {:else}<button class="b" onclick={() => { adding = true; }}>Add a folder or repo</button>{/if}
 
   <h3>This brain</h3>
   <div class="colors" role="group" aria-label="Colour">{#each Object.entries(COLORS).filter(([c]) => c !== 'white') as [color, look] (color)}<button aria-label={color} aria-pressed={mind.color === color} style:--c={look.css} onclick={async () => { await brain.look(`m${mind.id}`, { color }); void brains.load(); }}><i></i></button>{/each}</div>
-  {#if here}<form class="quick" onsubmit={rename}><input class="in" bind:value={name} aria-label="Name of the brain" maxlength="40" autocomplete="off"><button class="b" disabled={brains.busy || !name.trim() || name.trim() === mind.name}>Rename</button></form>{/if}
-  <Switch label="ORBIT may change files" what={mind.edit ? 'Each change can be undone, and deleting asks you first' : 'Now it only reads them'} on={mind.edit} off={!here || brains.busy} onset={(edit) => set({ edit })} />
-  <Switch label="Use in new chats" on={mind.auto} off={!here || brains.busy} onset={(auto) => set({ auto })} />
-  <Switch label="Keep offline" what="Never sent to a model on the internet or to Telegram" on={mind.offline} off={!here || brains.busy} onset={(offline) => set({ offline })} />
-  {#if here}<Sure what={mind.name} word="Remove" ask="Remove this brain? Your files stay as they are." off={brains.busy} onyes={() => drop(`/api/minds/${mind.id}`, folders.map((f) => f.id))} />{/if}
+  <form class="quick" onsubmit={rename}><input class="in" bind:value={name} aria-label="Name of the brain" maxlength="40" autocomplete="off"><button class="b" disabled={brains.busy || !name.trim() || name.trim() === mind.name}>Rename</button></form>
+  <Switch label="ORBIT may change files" what={mind.edit ? 'Each change can be undone, and deleting asks you first' : mind.partly ? 'On for some of its folders' : here ? 'Now it only reads them' : 'Now it only reads them. This is switched on at the PC'} on={mind.edit} off={!here && !mind.edit || brains.busy} onset={(edit) => set({ edit })} />
+  <Switch label="Use in new chats" on={mind.auto} off={brains.busy} onset={(auto) => set({ auto })} />
+  <Switch label="Keep offline" what={here || !mind.offline ? 'Never sent to a model on the internet or to Telegram' : 'Never sent to a model on the internet or to Telegram. This is switched off at the PC'} on={mind.offline} off={!here && mind.offline || brains.busy} onset={(offline) => set({ offline })} />
+  <Sure what={mind.name} word="Remove" ask="Remove this brain? Your files stay as they are." off={brains.busy} onyes={() => drop(`/api/minds/${mind.id}`, folders.map((f) => f.id))} />
   {#if brains.problem && !adding}<p class="bad" role="alert">{brains.problem}</p>{/if}
 </div>
 

@@ -136,7 +136,7 @@ def test_what_one_chat_read_does_not_come_back_in_another(orbit, data, llama, va
         connection.close()
 
 
-def test_what_cannot_be_connected_and_from_a_phone(orbit, data, llama, vault, tmp_path):
+def test_what_cannot_be_connected(orbit, data, llama, vault, tmp_path):
     with server(orbit, data) as api:
         llama.use(api)
         for bad in ("Mind", str(tmp_path / "none"), str(next(data.rglob("orbit.db")).parent), r"\\stranger\share"):
@@ -144,9 +144,9 @@ def test_what_cannot_be_connected_and_from_a_phone(orbit, data, llama, vault, tm
         number = connect(api, vault)["id"]
         assert api("/api/brains", {"path": str(vault)})[0] == 409
         cookie = pair(api)
-        assert raw(api, "/api/brains", {"path": str(tmp_path)}, host=PHONE, cookie=cookie)[0] == 403
-        assert raw(api, f"/api/brains/{number}", None, host=PHONE, cookie=cookie, method="DELETE")[0] == 403
-        assert str(tmp_path) not in str(raw(api, "/api/brains", None, host=PHONE, cookie=cookie))
+        assert raw(api, f"/api/brains/{number}", {"mind": 1}, host=PHONE, cookie=cookie, method="PUT")[0] == 403
+        found = raw(api, "/api/brains", None, host=PHONE, cookie=cookie)[1]
+        assert found["brains"][0]["path"] is None
 
 
 def test_on_the_screens(orbit, data, llama, vault, repo, size):  # noqa: F811

@@ -5,7 +5,7 @@ import { Setting } from './setting.svelte';
 type Kind = 'vault' | 'folder' | 'repo';
 /** A folder in a brain. */
 export type Folder = { id: number; mind: number; name: string; kind: Kind; path: string | null; files: number; offline: boolean; auto: boolean; problem: string | null; reading: { done: number; total: number } | null };
-export type Mind = { id: number; name: string; color: string; shape: string; auto: boolean; offline: boolean; edit: boolean };
+export type Mind = { id: number; name: string; color: string; shape: string; auto: boolean; offline: boolean; edit: boolean; partly: boolean };
 /** `brains` holds the numbers of the folders, so a chat can also see only a part of a brain. */
 export type Sees = { own: boolean; brains: number[] };
 export type Place = { name: string; path: string; kind: Kind };

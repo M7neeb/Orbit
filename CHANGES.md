@@ -13,7 +13,7 @@
 - A numbered list in an answer keeps the number it starts with.
 - The calendar has a week view. A click on an empty hour starts an appointment there.
 - Work on the PC goes further: files and folders, commands and other programs, with undo.
-- Several brains: make as many as you like, put notes, projects and repos into each, and choose for every chat which ones ORBIT may read. Each brain has its own colour and shape, and its folders are its regions.
+- Several brains: make as many as you like, also from the phone. Put notes, projects and repos into each, and choose for every chat which ones ORBIT may read. Each brain has its own colour and shape, and its folders are its regions.
 - ORBIT can change the files in a brain, if you switch it on there: it corrects, adds to and tidies your notes, and each change can be undone.
 - Every brain is a world of its own: a brain, a planet with a continent for each folder, a ringed planet, a star, a galaxy, a black hole, a strand of DNA or a tree. With several of them the smaller ones become moons and planets, and the largest becomes the sun.
 - Up close every note is an atom: a proton or neutron for each paragraph and an electron for each link.

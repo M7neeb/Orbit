@@ -678,9 +678,9 @@ def answer(request: Request) -> dict:
         for m in all_minds(con):
             own = [b for b in found if b["mind"] == m["id"]]
             minds.append({"id": m["id"], "name": m["name"], "color": m["color"], "shape": m["shape"], "auto": any(b["auto"] for b in own) if own else bool(m["auto"]),
-                          "edit": all(b["edit"] for b in own) if own else bool(m["edit"]),
+                          "edit": all(b["edit"] for b in own) if own else bool(m["edit"]), "partly": len({b["edit"] for b in own}) == 2,
                           "offline": any(b["offline"] for b in own) if own else bool(m["offline"])})
-        return {"brains": found, "minds": minds, "usual": usual(con), "online": online(), "vaults": [v for v in vaults() if os.path.normcase(os.path.realpath(v["path"])) not in have] if here else []}
+        return {"brains": found, "minds": minds, "usual": usual(con), "online": online(), "vaults": [v for v in vaults() if os.path.normcase(os.path.realpath(v["path"])) not in have]}
 
 
 @router.get("/api/brains")
@@ -700,7 +700,7 @@ class NewBrain(BaseModel):
 
 @router.post("/api/brains")
 async def brains_add(body: NewBrain, request: Request):
-    orbit.pc_only(request)
+    """Also from the phone. What is added there is only read: that ORBIT may change files is said at the PC."""
     try:
         path = Path(orbit.pc_desk().new_folder(body.path))
     except desk.DeskError as exc:
@@ -717,7 +717,7 @@ async def brains_add(body: NewBrain, request: Request):
         else:
             home = mind_of(con, body.mind)
         number = con.execute("INSERT INTO brains(name,kind,path,auto,offline,edit,mind,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                             (name, kind, str(path), home["auto"], home["offline"], home["edit"], home["id"], orbit.now_iso())).lastrowid
+                             (name, kind, str(path), home["auto"], home["offline"], 0 if request.state.remote else home["edit"], home["id"], orbit.now_iso())).lastrowid
         join_chats(con, home["id"], number)
         added = dict(con.execute("SELECT * FROM brains WHERE id=?", (number,)).fetchone())
     await refresh([added])
@@ -796,7 +796,6 @@ def drop(number: int) -> None:
 @router.delete("/api/brains/{number}")
 async def brains_remove(number: int, request: Request):
     """Forgets the folder. The files in it stay as they are."""
-    orbit.pc_only(request)
     with orbit.db() as con:
         con.execute("DELETE FROM brains WHERE id=?", (number,))
     await asyncio.to_thread(drop, number)
@@ -816,7 +815,6 @@ def shown(name: str) -> str:
 
 @router.post("/api/minds")
 async def minds_add(body: NewMind, request: Request):
-    orbit.pc_only(request)
     with orbit.db() as con:
         add_mind(con, shown(body.name), color=body.color if body.color in COLORS else "")
     return await asyncio.to_thread(answer, request)
@@ -835,8 +833,8 @@ class MindChange(BaseModel):
 @router.put("/api/minds/{number}")
 async def minds_change(number: int, body: MindChange, request: Request):
     new = body.model_dump(exclude_none=True)
-    # How it looks may also be changed on the phone.
-    if new.keys() - {"color", "shape"}:
+    # A lost phone must not open anything: what lets ORBIT change files or send notes to the internet is said at the PC.
+    if new.get("edit") or new.get("offline") is False:
         orbit.pc_only(request)
     if new.get("color", COLORS[0]) not in COLORS or new.get("shape", SHAPES[0]) not in SHAPES:
         raise HTTPException(status_code=400, detail="There is no such look.")
@@ -854,7 +852,6 @@ async def minds_change(number: int, body: MindChange, request: Request):
 @router.delete("/api/minds/{number}")
 async def minds_remove(number: int, request: Request):
     """Forgets a brain and its folders. The files in them stay as they are."""
-    orbit.pc_only(request)
     with orbit.db() as con:
         folders = [r[0] for r in con.execute("SELECT id FROM brains WHERE mind=?", (number,))]
         con.execute("DELETE FROM brains WHERE mind=?", (number,))
@@ -892,8 +889,6 @@ def projects() -> list[dict]:
 @router.get("/api/folders")
 async def folders_get(request: Request, path: str = ""):
     """What is in a folder of this PC, only the names of the folders in it."""
-    orbit.pc_only(request)
-
     def look() -> dict:
         with orbit.db() as con:
             have = {os.path.normcase(b["path"]) for b in all_brains(con)}

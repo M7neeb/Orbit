@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Layout, type Dot } from '../src/lib/brain/layout';
+import { SHAPES } from '../src/lib/brain/shapes';
 
 const file = readFileSync('public/data/cortex.bin');
 const cortex = new Int16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
@@ -42,4 +43,20 @@ it('lays out a full brain in a blink', () => {
   const started = performance.now();
   new Layout('brain', cortex).place(dots(20000, 9000, 5000, 3000, 1000), 5, 20000, new Map());
   expect(performance.now() - started).toBeLessThan(3000);
+});
+
+describe('a new brain', () => {
+  const dot = (key: string, group: number): Dot => ({ key, group });
+  it('can be empty in every shape, and takes its first notes later', () => {
+    for (const [shape] of SHAPES) {
+      const layout = new Layout(shape, cortex);
+      layout.place([], 0, 0, new Map());
+      expect(layout.points.length).toBe(0);
+      layout.place([dot('a', 0), dot('b', 1), dot('a/0', 0)], 2, 2, new Map([[0, [1]], [1, [0]]]));
+      expect([...layout.points].every(Number.isFinite)).toBe(true);
+      layout.place([], 2, 0, new Map());
+      layout.place([dot('c', 1)], 2, 1, new Map());
+      expect(layout.points.length).toBe(6);
+    }
+  });
 });

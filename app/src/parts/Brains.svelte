@@ -3,14 +3,12 @@
   import { untrack } from 'svelte';
   import { colorOf } from '../lib/brain/looks';
   import { brains, count, KINDS, type Mind as One } from '../lib/brains.svelte';
-  import { device } from '../lib/device.svelte';
   import Mind from './Mind.svelte';
   import Switch from './Switch.svelte';
 
   let path = $state('');
   let open = $state<number | null>(null);
   $effect(() => { untrack(() => void brains.follow()); });
-  const here = $derived(device.remote === false);
   const about = (m: One) => {
     const own = brains.folders(m.id);
     return !own.length ? 'Empty' : own.length === 1 ? own[0].problem ?? `${KINDS[own[0].kind]}, ${count(own[0])}` : `${own.length} folders, ${own.reduce((n, f) => n + f.files, 0).toLocaleString('en-GB')} files`;
@@ -37,10 +35,8 @@
       {/each}</ul>
     {/if}
     <Switch label="Use your memory in new chats" what="Facts about you and old chats" on={brains.data.usual.own} off={brains.busy} onset={(own) => brains.change('/api/brains/usual', { own }, { whole: true })} />
-    {#if here}
-      {#each brains.data.vaults as v (v.path)}<p class="found"><span>{v.name}<small>{v.path}, found in Obsidian</small></span><button class="b" disabled={brains.busy} aria-label={`Connect ${v.name}`} onclick={() => connect(v.path)}>Connect</button></p>{/each}
-      <form class="quick" onsubmit={add}><input class="in" bind:value={path} aria-label="Folder of a brain or repo" placeholder="C:\Users\Name\Projects\Game" autocomplete="off" spellcheck="false"><button class="b" disabled={brains.busy || !path.trim()}>Connect</button></form>
-    {:else if device.remote}<p class="quiet">New ones are connected at the PC.</p>{/if}
+    {#each brains.data.vaults as v (v.path)}<p class="found"><span>{v.name}<small>{v.path}, found in Obsidian</small></span><button class="b" disabled={brains.busy} aria-label={`Connect ${v.name}`} onclick={() => connect(v.path)}>Connect</button></p>{/each}
+    <form class="quick" onsubmit={add}><input class="in" bind:value={path} aria-label="Folder of a brain or repo" placeholder="C:\Users\Name\Projects\Game" autocomplete="off" spellcheck="false"><button class="b" disabled={brains.busy || !path.trim()}>Connect</button></form>
   {:else if !brains.problem}<p class="quiet wait">Loading</p>{/if}
   {#if brains.problem && open === null}<p class="bad" role="alert">{brains.problem}</p>{/if}
 </section>
