@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -10,6 +13,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from conftest import REPO
 from test_memory_api import server, wait
 
 
@@ -250,3 +254,117 @@ def test_rename_think_and_delete_while_answering(orbit, data, llama):
         assert api("/api/conversations/nope", {"title": "x"}, "PUT")[0] == 404
         assert api("/api/conversations/main", method="DELETE")[0] == 200
         assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False}
+
+
+def database(data):
+    return sqlite3.connect(data / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db")
+
+
+def test_a_power_cut_keeps_what_was_written(orbit, data, llama):
+    llama.steer(pieces=[f"w{n} " for n in range(60)], pause=0.25)
+    with server(orbit, data) as api:
+        llama.use(api)
+        window = Watch(api, {"message": "Tell me a lot"})
+        window.until("text")
+        wait(lambda: "w5" in database(data).execute("SELECT content FROM messages WHERE role='assistant'").fetchone()[0])
+        assert database(data).execute("SELECT forgotten FROM messages WHERE role='assistant'").fetchone() == (1,), "not in other chats while it is written"
+    with server(orbit, data) as api:
+        last = history(api)["messages"][-1]
+        assert "w5" in last["content"] and last["status"] in ("failed", "stopped")
+
+
+def test_a_full_disk_does_not_block_the_chat(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        ask(api, "one")
+        with database(data) as con:
+            con.execute("CREATE TRIGGER full BEFORE UPDATE OF status ON messages BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        end = ask(api, "two")[-1]
+        assert end["status"] == "failed" and "could not be saved" in end["error"]
+        after = history(api)
+        assert after["running"] is False and after["messages"][-1]["status"] == "failed"
+        with database(data) as con:
+            con.execute("DROP TRIGGER full")
+        assert ask(api, "three")[-1]["status"] == "done"
+
+
+def test_a_retry_that_breaks_off_after_a_tool_keeps_the_old_answer(orbit, data, llama):
+    llama.steer(pieces=["first"])
+    with server(orbit, data) as api:
+        llama.use(api)
+        old = ask(api, "Note milk")[0]["answer_id"]
+        note = [[{"name": "note_save", "arguments": {"text": "Milk"}}]]
+        llama.steer(tools=note, refuse_after=1)
+        assert ask(api, retry_of=old)[-1]["status"] == "failed"
+        kept = history(api)["messages"]
+        assert [m["content"] for m in kept] == ["Note milk", "first", ""] and kept[-1]["steps"][0]["state"] == "done"
+        llama.steer(pieces=["second"])
+        ask(api, retry_of=kept[-1]["id"])
+        assert [m["content"] for m in history(api)["messages"]] == ["Note milk", "second"]
+
+
+def test_what_was_forgotten_is_not_learned_afterwards(orbit, data):
+    orbit.fake({"facts": ["Likes tea."]})
+    with server(orbit, data, memory_auto=True, learn_after_s=3) as api:
+        ask(api, "I like tea.")
+        ask(api, "I like tea.", chat="other")
+        with database(data) as con:
+            assert con.execute("SELECT COUNT(*) FROM messages WHERE learn=1").fetchone() == (2,)
+            con.execute("UPDATE messages SET forgotten=1 WHERE role='user'")
+        wait(lambda: database(data).execute("SELECT COUNT(*) FROM messages WHERE learn=1").fetchone() == (0,), 25)
+        assert api("/api/memory")[1]["memories"] == []
+
+
+def test_a_number_nothing_can_have_is_refused(orbit, data):
+    with server(orbit, data) as api:
+        for name in ("retry_of", "edit_of"):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                ask(api, **{name: 2 ** 63})
+            assert refused.value.code == 422
+
+
+INSIDE = """
+import asyncio, sys
+from backend import main as orbit  # first: the others are loaded by it
+from backend import chat_stream as chat, tools
+
+def cut_until_nothing_is_left():
+    done = [{"role": "tool", "content": "x" * 500} for _ in range(3)]
+    for _ in range(20):
+        if not chat.shorten(done, sum(len(m["content"]) for m in done) // 2):
+            return
+    raise SystemExit("shorten never ends")
+
+async def an_action_that_outlasts_stop():
+    orbit.init_db()
+    chat.FINISH_S = 0.1
+    orbit.chat_model = lambda: "test"
+    go = asyncio.Event()
+    async def slow(*_):
+        await go.wait()
+        return tools.Result("Added as id 1.")
+    tools.call = slow
+    async def answer(run):
+        run.turn = tools.Turn("pc", run.conversation_id, run.question)
+        await chat.use(run, [{"id": "a", "name": "task_add", "arguments": {"title": "Milk"}}], [tools.TOOLS["task_add"]], [])
+    chat.answer = answer
+    run = chat.begin(chat.StreamRequest(message="Add milk"), None)
+    while not run.steps:
+        await asyncio.sleep(0.01)
+    await chat.chat_stop(chat.StopRequest(conversation_id="main"))
+    go.set()
+    await asyncio.sleep(0.3)
+    step = (await orbit.history())["messages"][-1]["steps"][0]
+    assert (step["state"], step["detail"]) == ("done", "Added as id 1."), step
+
+cut_until_nothing_is_left()
+asyncio.run(an_action_that_outlasts_stop())
+"""
+
+
+def test_cutting_ends_and_a_late_action_is_still_recorded(data):
+    config = data / "settings.json"
+    config.write_text("{}", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", INSIDE], cwd=REPO / "payload" / "Anwendung", capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "ORBIT_DATA_ROOT": str(data), "ORBIT_CONFIG": str(config)})
+    assert done.returncode == 0, done.stderr[-2000:]

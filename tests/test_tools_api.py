@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import sqlite3
 import time
+import urllib.error
 
 import pytest
 from test_chat_stream import Watch, ask, history, text
@@ -272,3 +273,32 @@ def test_what_was_read_before_stays_the_same(orbit, data, llama):
         first, second = llama.asked()[-2:]
         assert first["messages"][0] == second["messages"][0] and first["tools"] == second["tools"]
         assert first["messages"][-1]["content"].endswith("</notes>\n\none") and second["messages"][1] == {"role": "user", "content": "one"}
+
+
+def test_a_mail_that_was_not_sent_can_be_sent_again(orbit, data, llama, box):  # noqa: F811
+    with server(orbit, data) as api:
+        llama.use(api)
+        connect(api, box)
+        use(llama, ("mail_draft", {"to": "lisa@example.org", "subject": "Dinner", "text": "Yes, gladly."}))
+        first = asks(ask(api, "Write to Lisa", chat="mail"))[0]
+        box.box.down = True
+        assert "sent" not in api("/api/ask", {"id": first["id"], "yes": True})[1]
+        box.box.down = False
+        receipt = history(api, "mail")["messages"][-1]
+        again = receipt["asks"][0]
+        assert again["state"] == "open" and again["draft"]["text"] == "Yes, gladly." and again["id"] != first["id"]
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            ask(api, chat="mail", retry_of=receipt["id"])
+        assert refused.value.code == 409, "a receipt is not an answer"
+        assert api("/api/ask", {"id": again["id"], "yes": True})[1]["sent"] is True and len(box.box.sent) == 1
+        assert table(data, "SELECT DISTINCT forgotten FROM messages WHERE conversation_id='mail' AND role='assistant' AND stats IS NULL") == [(2,)]
+
+
+def test_a_refused_change_leaves_no_new_project(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        number = api("/api/plan/tasks", {"title": "Milk"})[1]
+        use(llama, ("task_change", {"task": "Milk", "project": "Moon base", "title": "x" * 201}))
+        step = steps(ask(api, "Change it"))[0]
+        assert number and step["state"] == "failed" and "too long" in step["detail"]
+        assert table(data, "SELECT COUNT(*) FROM plan_projects") == [(0,)]

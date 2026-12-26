@@ -195,13 +195,14 @@ def init_db() -> None:
             pass
 
 
-def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None, *, forgotten: bool = False) -> int:
+def save_message(conversation_id: str, role: str, content: str, model: Optional[str] = None, *, forgotten: int = 0, ask: Optional[dict] = None) -> int:
     with db() as con:
         exists = con.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
         if not exists:
             title = re.sub(r"\s+", " ", content).strip()[:70] or "Neuer Chat"
             con.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", (conversation_id, title, now_iso(), now_iso()))
-        message_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten) VALUES(?,?,?,?,?,?)", (conversation_id, role, content, model, now_iso(), int(forgotten))).lastrowid
+        message_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten,asks) VALUES(?,?,?,?,?,?,?)",
+                                 (conversation_id, role, content, model, now_iso(), int(forgotten), json.dumps([ask], ensure_ascii=False) if ask else None)).lastrowid
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now_iso(), conversation_id))
         try:
             con.execute("INSERT INTO messages_fts(conversation_id,role,content,created_at) VALUES(?,?,?,?)", (conversation_id, role, content, now_iso()))
@@ -968,6 +969,8 @@ async def recall(message: str, conversation_id: str, used: Optional[list[str]] =
 async def forget(what: str) -> tuple[list[str], int]:
     """Delete matching facts and keep matching chat messages from coming back. Returns (facts, messages)."""
     vector = await embed_one(what)
+    # It may be learning the very thing right now.
+    await chat_stream.rest_learning()
     with db() as con:
         # Meaning catches other wordings; all words present catches the rest. Forgetting too much beats too little.
         model = embed_model()
@@ -1238,7 +1241,11 @@ async def history(conversation_id: str = "main", limit: int = 100):
     with db() as con:
         rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used,steps,asks,sources FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
         messages = [chat_stream.public(con, r) for r in reversed(rows)]
-    return {"messages": messages, "running": conversation_id in chat_stream.RUNS}
+    running = conversation_id in chat_stream.RUNS
+    for m in messages:
+        if m["status"] == "running" and not running:
+            m.update(status="failed", error=chat_stream.NOT_SAVED)
+    return {"messages": messages, "running": running}
 
 
 @app.get("/api/conversations")
@@ -3308,7 +3315,8 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
                 reply = {**retry, "response": f"Nicht gesendet: {exc}\n\n{retry['response']}"}
     else:
         reply = await ask_other(row["kind"], payload, yes)
-    save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=row["kind"] == "mail" or payload.get("tool") == "forget")
+    hide = chat_stream.PRIVATE if row["kind"] == "mail" else int(payload.get("tool") == "forget")
+    save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=hide, ask=reply.get("ask"))
     return reply
 
 

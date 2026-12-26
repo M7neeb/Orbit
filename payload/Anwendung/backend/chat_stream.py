@@ -39,6 +39,10 @@ WITH_TOOLS = (
 PRIVATE = 2
 # What a tool result may take of the context, in characters per token of it.
 RESULT_SHARE = 0.6
+# How much of an answer a power cut may cost.
+SAVE_EVERY_S = 2
+# How long Stop waits for an action that has begun.
+FINISH_S = 25
 
 
 def init(con: sqlite3.Connection) -> None:
@@ -47,7 +51,7 @@ def init(con: sqlite3.Connection) -> None:
         if name not in have:
             con.execute(f"ALTER TABLE messages ADD COLUMN {name} {kind}")
     # Answers that were being written when ORBIT ended.
-    con.execute("UPDATE messages SET status='failed', error='ORBIT was closed while it was answering.', forgotten=0 WHERE status='running'")
+    con.execute("UPDATE messages SET status='failed', error='ORBIT was closed while it was answering.', forgotten=CASE forgotten WHEN 2 THEN 2 ELSE 0 END WHERE status='running'")
 
 
 @dataclass
@@ -68,6 +72,7 @@ class Run:
     stats: Optional[dict] = None
     used: list[dict] = field(default_factory=list)
     since: float = field(default_factory=time.monotonic)
+    saved: float = field(default_factory=time.monotonic)
     events: list[dict] = field(default_factory=list)
     changed: asyncio.Condition = field(default_factory=asyncio.Condition)
     over: bool = False
@@ -221,6 +226,7 @@ async def one_round(run: Run, history: list[dict], work_done: list[dict], usable
                     continue
                 if event["type"] == "text":
                     run.text += event["text"]
+                    save_so_far(run)
                 elif event["type"] == "thinking":
                     run.thinking += event["text"]
                 elif event["type"] in ("stats", "done"):
@@ -250,17 +256,22 @@ async def one_round(run: Run, history: list[dict], work_done: list[dict], usable
                 raise engine.EngineError(f"This message is too long for the model. It can take about {context:,} tokens at once.", "too_long") from exc
 
 
+CUT = "\n(cut off here, it was too long)"
+
+
 def shorten(work_done: list[dict], room: int) -> bool:
-    """Cuts tool results until together they fit. The newest keeps the most."""
+    """Cuts tool results until together they fit. The newest keeps the most. False when nothing was left to cut."""
     results = [m for m in work_done if m["role"] == "tool"]
     total = sum(len(m["content"]) for m in results)
     if total <= room or room < 400:
         return False
+    cut = False
     for m in results:
         limit = max(300, room // 2 if m is results[-1] else room // 2 // max(1, len(results) - 1))
-        if len(m["content"]) > limit:
-            m["content"] = m["content"][:limit] + "\n(cut off here, it was too long)"
-    return True
+        shorter = m["content"][:limit] + CUT
+        if len(m["content"]) > len(shorter):
+            m["content"], cut = shorter, True
+    return cut
 
 
 async def use(run: Run, calls: list[dict], usable: list[tools.Tool], work_done: list[dict]) -> None:
@@ -283,7 +294,9 @@ async def use(run: Run, calls: list[dict], usable: list[tools.Tool], work_done: 
             result = await asyncio.shield(doing)
         except asyncio.CancelledError:
             if chosen and chosen.question:
-                await asyncio.wait({doing}, timeout=25)
+                await asyncio.wait({doing}, timeout=FINISH_S)
+                if not doing.done():
+                    orbit.spawn_background(note_late(run.answer_id, step["id"], doing))
             else:
                 doing.cancel()
             if doing.done() and not doing.cancelled():
@@ -295,6 +308,17 @@ async def use(run: Run, calls: list[dict], usable: list[tools.Tool], work_done: 
         for ask in run.turn.asks[asked:]:
             await run.say({"type": "ask", "ask": {**ask, "state": "open"}})
     await run.say({"type": "sources", "sources": list(run.turn.sources)})
+
+
+async def note_late(answer_id: int, number: int, doing: asyncio.Task) -> None:
+    """An action outlasted Stop. The saved answer still has to show what came of it."""
+    result = await doing
+    with orbit.db() as con:
+        row = con.execute("SELECT steps FROM messages WHERE id=?", (answer_id,)).fetchone()
+        steps = json.loads(row["steps"]) if row and row["steps"] else []
+        if number < len(steps):
+            steps[number].update(state=result.state, detail=result.text.removeprefix(tools.FOREIGN)[:1500], **result.extra)
+            con.execute("UPDATE messages SET steps=? WHERE id=?", (json.dumps(steps, ensure_ascii=False), answer_id))
 
 
 async def work(run: Run) -> None:
@@ -317,7 +341,11 @@ async def work(run: Run) -> None:
         if step["state"] == "running":
             step["state"] = "failed"
     orbit.CHAT_STATUS.pop(run.origin, None)
-    kept = finish(run, status, error)
+    try:
+        kept = finish(run, status, error)
+    except Exception as exc:
+        orbit.log(f"Chat answer was not saved: {type(exc).__name__}: {exc}")
+        kept, status, error = True, "failed", NOT_SAVED
     RUNS.pop(run.conversation_id, None)
     if status == "failed":
         orbit.log(f"Chat answer failed: {error}")
@@ -333,6 +361,20 @@ async def work(run: Run) -> None:
             orbit.spawn_background(asyncio.to_thread(orbit.push_now, message, run.device))
 
 
+NOT_SAVED = "The end of this answer could not be saved. Is the disk full?"
+
+
+def save_so_far(run: Run) -> None:
+    if time.monotonic() - run.saved < SAVE_EVERY_S:
+        return
+    run.saved = time.monotonic()
+    try:
+        with orbit.db() as con:
+            con.execute("UPDATE messages SET content=?, forgotten=? WHERE id=?", (run.text.strip(), PRIVATE if run.turn.private else 1, run.answer_id))
+    except sqlite3.Error as exc:
+        orbit.log(f"Chat answer was not saved yet: {exc}")
+
+
 def finish(run: Run, status: str, error: Optional[str]) -> bool:
     """Saves the answer. A retry that brought nothing leaves the old answer in place and returns False."""
     with orbit.db() as con:
@@ -340,7 +382,9 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
             if not run.text.strip() and not run.steps:
                 con.execute("DELETE FROM messages WHERE id=?", (run.answer_id,))
                 return False
-            delete_messages(con, "id=?", (run.replaces,))
+            # A retry that broke off after using a tool stays next to the old answer: what it did must not vanish.
+            if run.text.strip() or status == "done":
+                delete_messages(con, "conversation_id=? AND id>? AND id<?", (run.conversation_id, run.user_id, run.answer_id))
         turn = run.turn or tools.Turn(run.origin, run.conversation_id, run.question)
         # Someone else's text and what a skill shaped must not end up in the memory.
         learn = int(status == "done" and not (turn.foreign or turn.private or turn.skill) and bool(orbit.settings.get("memory_auto", True)))
@@ -397,12 +441,12 @@ async def learn_when_quiet() -> None:
         if RUNS or orbit.MODEL_LOCK.locked():
             continue
         with orbit.db() as con:
-            row = con.execute("SELECT id,conversation_id,content FROM messages WHERE learn=1 ORDER BY id LIMIT 1").fetchone()
-            asked = row and con.execute("SELECT content FROM messages WHERE conversation_id=? AND role='user' AND id<? ORDER BY id DESC LIMIT 1",
+            row = con.execute("SELECT id,conversation_id,content,forgotten FROM messages WHERE learn=1 ORDER BY id LIMIT 1").fetchone()
+            asked = row and con.execute("SELECT content,forgotten FROM messages WHERE conversation_id=? AND role='user' AND id<? ORDER BY id DESC LIMIT 1",
                                         (row["conversation_id"], row["id"])).fetchone()
         if row is None:
             return
-        if asked and orbit.settings.get("memory_auto", True):
+        if asked and not asked["forgotten"] and not row["forgotten"] and orbit.settings.get("memory_auto", True):
             LEARNER["job"] = asyncio.create_task(orbit.learn(row["conversation_id"], asked["content"], row["content"]))
             try:
                 await LEARNER["job"]
@@ -415,13 +459,17 @@ async def learn_when_quiet() -> None:
 
 
 # routes -------------------------------------------------------------------------------------------
+# The largest number SQLite can look up.
+MAX_ID = 2 ** 63 - 1
+
+
 class StreamRequest(BaseModel):
     message: str = Field(default="", max_length=200_000)
     conversation_id: str = Field(default="main", min_length=1, max_length=100)
     think: Optional[bool] = None
     # The answer to write again, or the question that is replaced by this message.
-    retry_of: Optional[int] = None
-    edit_of: Optional[int] = None
+    retry_of: Optional[int] = Field(default=None, ge=1, le=MAX_ID)
+    edit_of: Optional[int] = Field(default=None, ge=1, le=MAX_ID)
 
 
 def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run:
@@ -437,7 +485,9 @@ def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run
             old = con.execute("SELECT id FROM messages WHERE id=? AND conversation_id=? AND role='assistant'", (body.retry_of, chat)).fetchone()
             newest = con.execute("SELECT MAX(id) FROM messages WHERE conversation_id=?", (chat,)).fetchone()[0]
             asked = con.execute("SELECT id,content FROM messages WHERE conversation_id=? AND role='user' AND id<? ORDER BY id DESC LIMIT 1", (chat, body.retry_of)).fetchone()
-            if not old or not asked or newest != body.retry_of:
+            # What came of a button stands under the answer that asked. It is a record, not an answer.
+            receipt = asked and con.execute("SELECT 1 FROM messages WHERE conversation_id=? AND id>? AND id<? AND asks IS NOT NULL", (chat, asked["id"], body.retry_of)).fetchone()
+            if not old or not asked or receipt or newest != body.retry_of:
                 raise HTTPException(status_code=409, detail="Only the last answer can be written again.")
             user_id, question = asked["id"], asked["content"]
         elif not question:

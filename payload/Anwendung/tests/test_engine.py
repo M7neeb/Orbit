@@ -39,6 +39,10 @@ def tool_piece(arguments, **first):
     return chunk({"tool_calls": [call]})
 
 
+class Raw(str):
+    """A line that is sent as it is."""
+
+
 class Program:
     """A model program that says exactly the given lines."""
 
@@ -57,7 +61,7 @@ class Program:
                     return
                 sse = self.path.startswith("/v1/")
                 for line in lines:
-                    text = json.dumps(line)
+                    text = line if isinstance(line, Raw) else json.dumps(line)
                     self.wfile.write((f"data: {text}\n\n" if sse else text + "\n").encode())
                     self.wfile.flush()
                 time.sleep(hang)
@@ -130,6 +134,14 @@ class OpenAITest(unittest.TestCase):
         events = self.ask([tool_piece("{", id="a1", name="task_add"), tool_piece('"title":"mi'), tool_piece('lk"}'), chunk(finish="tool_calls"), END])
         self.assertEqual(kinds(events, "tool"), [{"type": "tool", "id": "a1", "name": "task_add", "arguments": {"title": "milk"}}])
         self.assertEqual(events[-1]["reason"], "tool_calls")
+
+    def test_an_unreadable_piece_is_not_passed_off_as_a_whole_answer(self):
+        for kind in ("openai", "ollama"):
+            first = chunk({"content": "Hello "}) if kind == "openai" else {"message": {"content": "Hello "}}
+            with self.subTest(kind), Program([first, Raw('{"choices":[{"delta":{"content":"world"}}]'), chunk(finish="stop")]) as p:
+                with self.assertRaises(engine.EngineError) as caught:
+                    run(engine.Connection(kind, p.url))
+                self.assertEqual(caught.exception.code, "broken_off")
 
     def test_broken_tool_arguments_do_not_crash(self):
         for broken in ('{"title": "mi', "[1]", ""):

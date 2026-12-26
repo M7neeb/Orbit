@@ -254,6 +254,8 @@ async def task_change(turn: Turn, a: dict) -> str:
     with orbit.db() as con:
         row = dict(find(con, "task", a["task"]))
         changes: dict[str, Any] = {target: a[k] for k, target in (("title", "title"), ("date", "due_date"), ("time", "due_time"), ("done", "done")) if k in a}
+        if len(a.get("title") or "") > 200:
+            raise ToolError("The title is too long. It can have 200 characters.")
         if a.get("project"):
             changes["project_id"] = orbit.project_id_for(con, a["project"])[0]
     if not changes:
@@ -617,6 +619,9 @@ async def confirmed(payload: dict, yes: bool) -> dict:
         result = await TOOLS[name].run(turn, arguments)
     except (ToolError, HTTPException, calendars.CalendarError) as exc:
         return {"response": f"That did not work. {getattr(exc, 'detail', None) or exc}"}
+    except Exception as exc:
+        _orbit().log(f"Tool {name} failed after a yes: {type(exc).__name__}: {exc}")
+        return {"response": f"That did not work ({type(exc).__name__})."}
     return {"response": result if isinstance(result, str) else result.text}
 
 

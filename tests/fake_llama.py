@@ -1,7 +1,7 @@
 """Stands in for llama-server so tests run without a model. The file in ORBIT_FAKE_LLAMA steers it:
 
 pieces: the answer in pieces (default: repeats the question), pause: seconds between pieces, reading: progress steps,
-die_after: ends the program after that many pieces, tools: tool calls to make, one list per question,
+die_after: ends the program after that many pieces, refuse_after: refuses once that many rounds of tools are done, tools: tool calls to make, one list per question,
 context: size it accepts, counted in words. Every question is written to "asked" next to the file.
 """
 from __future__ import annotations
@@ -52,6 +52,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(400)
             self.end_headers()
             self.wfile.write(json.dumps({"error": {"message": f"request ({words} tokens) exceeds the available context size"}}).encode())
+            return
+        if sum(1 for m in body["messages"] if m.get("tool_calls")) >= now.get("refuse_after", 10 ** 9):
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(b'{"error": {"message": "out of memory"}}')
             return
         self.send_response(200)
         self.end_headers()

@@ -179,8 +179,8 @@ async def _read_openai(response: httpx.Response, clock: _Clock) -> AsyncIterator
             break
         try:
             chunk = json.loads(data)
-        except ValueError:
-            continue
+        except ValueError as exc:
+            raise EngineError("The model program sent something unreadable, so part of the answer is missing.", "broken_off") from exc
         if chunk.get("error"):
             raise _refusal(500, data)
         progress = chunk.get("prompt_progress")
@@ -222,7 +222,10 @@ async def _read_ollama(response: httpx.Response, clock: _Clock) -> AsyncIterator
     async for line in response.aiter_lines():
         if not line.strip():
             continue
-        chunk = json.loads(line)
+        try:
+            chunk = json.loads(line)
+        except ValueError as exc:
+            raise EngineError("The model program sent something unreadable, so part of the answer is missing.", "broken_off") from exc
         if chunk.get("error"):
             raise _refusal(500, line)
         message = chunk.get("message") or {}
