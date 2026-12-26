@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from conftest import call, free_port, start
@@ -231,6 +233,15 @@ def test_an_update_copies_everything_first(orbit, tmp_path):
     assert "sees" not in [r[1] for r in con.execute("PRAGMA table_info(conversations)")], "the copy is from before the change"
     assert con.execute("SELECT text FROM memories").fetchall() == [(FACT,)]
     con.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows way to write a folder")
+def test_the_desktop_app_names_its_folder_in_its_own_way(orbit, tmp_path):
+    tmp_path = tmp_path.resolve()
+    with server(orbit, Path(f"\\\\?\\{tmp_path}")) as api:
+        assert api("/api/health")[1]["root"] == str(tmp_path)
+        assert api("/api/system")[1]["selfdev"]["workshop"].startswith(str(tmp_path))
+        assert api("/api/settings/backup", {"backup_dir": str(tmp_path / "Inside")})[0] == 400, "a copy next to the original is no backup"
 
 
 def test_forgetting_in_the_same_chat_also_drops_it_from_the_recent_messages(orbit, tmp_path):

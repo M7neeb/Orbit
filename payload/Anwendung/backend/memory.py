@@ -12,6 +12,7 @@ import math
 import re
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 try:
@@ -131,6 +132,13 @@ def _copy_database(db_path: Path, target: Path) -> None:
     finally:
         copy.close()
         source.close()
+    # A virus scanner or OneDrive may hold a fresh file for a moment, and Windows then refuses to rename it.
+    for _ in range(20):
+        try:
+            partial.replace(target)
+            return
+        except PermissionError:
+            time.sleep(0.25)
     partial.replace(target)
 
 
@@ -173,13 +181,15 @@ def copy_before_update(db_path: Path, settings: Path, folder: Path, version: str
         return None
     stamp = (now or datetime.datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
     target = folder / f"{stamp} {before or 'older'}"
-    partial = folder / f"{target.name}.teil"
-    shutil.rmtree(partial, ignore_errors=True)
-    partial.mkdir(parents=True)
-    _copy_database(db_path, partial / db_path.name)
-    if settings.is_file():
-        shutil.copy2(settings, partial / settings.name)
-    partial.replace(target)
+    target.mkdir(parents=True)
+    try:
+        if settings.is_file():
+            shutil.copy2(settings, target / settings.name)
+        # Last, because a folder counts as a copy once the database is in it.
+        _copy_database(db_path, target / db_path.name)
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
     for old in update_copies(folder)[KEEP_UPDATE_COPIES:]:
         shutil.rmtree(old, ignore_errors=True)
     return target
@@ -189,7 +199,7 @@ def update_copies(folder: Path) -> list[Path]:
     """Newest first."""
     if not folder.is_dir():
         return []
-    return sorted((p for p in folder.iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d \S+", p.name) and p.suffix != ".teil"), reverse=True)
+    return sorted((p for p in folder.iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d \S+", p.name) and any(p.glob("*.db"))), reverse=True)
 
 
 def backups(folder: Path) -> list[dict]:

@@ -91,11 +91,25 @@ class BeforeAnUpdate(unittest.TestCase):
         self.assertEqual([p.name[:10] for p in memory.update_copies(self.copies)], ["2027-01-05", "2027-01-04", "2027-01-03"])
         self.assertTrue(mine.is_dir())
 
+    def test_a_scanner_holding_the_fresh_file_only_delays_the_copy(self):
+        self.use("1.0.0", "x")
+        real, held = Path.replace, []
+
+        def scanned(path, target):
+            if len(held) < 3:
+                held.append(path)
+                raise PermissionError(5, "Access is denied")
+            return real(path, target)
+        with mock.patch.object(Path, "replace", scanned), mock.patch.object(memory.time, "sleep"):
+            made = self.copy("2.0.0")
+        self.assertEqual([p.name for p in made.iterdir()], ["orbit.db"])
+        self.assertEqual(memory.update_copies(self.copies), [made])
+
     def test_a_copy_that_fails_leaves_no_half_one(self):
         self.use("1.0.0", "x")
         with mock.patch.object(memory, "_copy_database", side_effect=OSError("disk full")), self.assertRaises(OSError):
             self.copy("2.0.0")
-        self.assertEqual(memory.update_copies(self.copies), [])
+        self.assertEqual(list(self.copies.iterdir()), [])
 
 
 class Backups(unittest.TestCase):

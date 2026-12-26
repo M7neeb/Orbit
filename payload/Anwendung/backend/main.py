@@ -30,10 +30,19 @@ from . import calendars, desk, mail, mail_client, net, notify, pc, pc_driver, ph
 from . import planner as plan
 from .workshop import Workshop
 
-APP_DIR = Path(__file__).resolve().parents[1]
+
+def plain(path: str | Path) -> Path:
+    r"""The desktop app passes its folder as \\?\D:\ORBIT. People, git and comparisons need D:\ORBIT."""
+    text = str(path)
+    if text.startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + text[8:])
+    return Path(text.removeprefix("\\\\?\\"))
+
+
+APP_DIR = plain(Path(__file__).resolve()).parents[1]
 # The workshop's start probe runs a second ORBIT with its own data folder and settings.
-ROOT = Path(os.environ.get("ORBIT_DATA_ROOT") or APP_DIR.parent)
-CONFIG_PATH = Path(os.environ.get("ORBIT_CONFIG") or APP_DIR / "config" / "settings.json")
+ROOT = plain(os.environ.get("ORBIT_DATA_ROOT") or APP_DIR.parent)
+CONFIG_PATH = plain(os.environ.get("ORBIT_CONFIG") or APP_DIR / "config" / "settings.json")
 DB_PATH = ROOT / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db"
 FRONTEND = APP_DIR / "frontend"
 UPDATE_COPIES = ROOT / "Backups_und_Versionen" / "Before updates"
