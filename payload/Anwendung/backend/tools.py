@@ -21,9 +21,8 @@ from fastapi import HTTPException
 
 from . import calendars, desk, mail, pc, pc_driver, planner, skills, weather, web
 
-MAX_ROUNDS = 6
-# With full access a job on the PC may take many steps.
-MAX_ROUNDS_FULL = 40
+# Going through a folder of notes or a job on the PC takes many steps. This only ends a model that goes round in circles.
+MAX_ROUNDS = 40
 # Programs that show what strangers wrote.
 STRANGERS_WRITE = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "librewolf", "zen", "tor", "iexplore", "outlook", "olk", "hxoutlook", "thunderbird",
                    "whatsapp", "telegram", "discord", "signal", "slack", "teams", "ms-teams", "msteams", "skype", "steam", "steamwebhelper"}

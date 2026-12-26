@@ -1,7 +1,8 @@
 """Stands in for llama-server so tests run without a model. The file in ORBIT_FAKE_LLAMA steers it:
 
 pieces: the answer in pieces (default: repeats the question), pause: seconds between pieces, reading: progress steps,
-die_after: ends the program after that many pieces, refuse_after: refuses once that many rounds of tools are done, tools: tool calls to make, one list per question,
+die_after: ends the program after that many pieces, refuse_after: refuses once that many rounds of tools are done, tools: tool calls to make, one list per question
+(a text instead of a list is written into the answer, as some models do),
 context: size it accepts, counted in words. Every question is written to "asked" next to the file.
 """
 from __future__ import annotations
@@ -82,7 +83,11 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(now.get("pause", 0))
         rounds = sum(1 for m in body["messages"] if m.get("tool_calls"))
         calls = now.get("tools", [])[rounds:rounds + 1]
-        if calls and body.get("tools"):
+        if calls and isinstance(calls[0], str):
+            for at in range(0, len(calls[0]), 7):
+                self.send(choices=[{"delta": {"content": calls[0][at:at + 7]}}])
+            self.send(choices=[{"delta": {}, "finish_reason": "stop"}])
+        elif calls and body.get("tools"):
             self.send(choices=[{"delta": {"tool_calls": [{"index": i, "id": f"c{rounds}{i}", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}
                                                          for i, c in enumerate(calls[0])]}}])
             self.send(choices=[{"delta": {}, "finish_reason": "tool_calls"}])

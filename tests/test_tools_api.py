@@ -314,3 +314,45 @@ def test_sources_of_older_answers_are_a_list(orbit, tmp_path):
         answer = api("/api/history?conversation_id=old")[1]["messages"][-1]
         assert answer["content"] == "It started."
         assert answer["sources"] == [{"title": "Moon – now", "url": "https://a.example/x"}, {"title": "Two", "url": "https://b.example/"}]
+
+
+def look(number):
+    return ("note_find", {"query": f"word{number}"})
+
+
+def test_a_long_job_is_finished(orbit, data, llama):
+    """Reading through many notes took more than six rounds. Then the tools were gone, and the next call stood in the answer as text."""
+    with server(orbit, data) as api:
+        llama.use(api)
+        use(llama, *map(look, range(17)), pieces=("All read.",))
+        events = ask(api, "Read everything")
+        assert [s["state"] for s in steps(events)] == ["done"] * 17 and text(events) == "All read."
+        asked = llama.asked()[-18:]
+        assert all(a["tools"] == asked[0]["tools"] and a["messages"][:2] == asked[0]["messages"][:2] for a in asked), "nothing has to be read twice"
+
+
+def test_a_model_that_goes_round_in_circles_is_stopped(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        use(llama, *map(look, range(60)))
+        events = ask(api, "Read everything")
+        assert len(steps(events)) == 40 and "Write “go on”" in text(events) and events[-1]["status"] == "done"
+        assert "Do not use any more" in llama.asked()[-1]["messages"][-1]["content"]
+        use(llama, *map(look, range(40)), pieces=("This is what I found.",))
+        assert text(ask(api, "Read everything", "two")) == "This is what I found."
+
+
+def test_a_call_written_as_text_is_carried_out(orbit, data, llama):
+    written = "<tool_call>\n<function=task_add>\n<parameter=title>\nBuy bread\n</parameter>\n</function>\n</tool_call>"
+    with server(orbit, data) as api:
+        llama.use(api)
+        llama.steer(tools=["I write it down.\n\n" + written], pieces=["Done."])
+        events = ask(api, "Remember the bread")
+        assert [s["state"] for s in steps(events)] == ["done"] and "<" not in text(events) and text(events).endswith("Done.")
+        assert table(data, "SELECT title FROM plan_tasks") == [("Buy bread",)]
+        assert history(api)["messages"][-1]["content"] == "I write it down.\n\nDone."
+        with sqlite3.connect(next(data.rglob("orbit.db"))) as con:
+            con.execute("UPDATE messages SET content=? WHERE role='assistant'", (written,))
+        llama.steer(tools=[], pieces=["Fine."])
+        ask(api, "And now?")
+        assert "<function=" not in str(llama.asked()[-1]["messages"]), "the model would copy it"

@@ -235,5 +235,37 @@ class NobodyThereTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, "timeout")
 
 
+class WrittenCallsTest(unittest.TestCase):
+    """What Qwen 4 wrote into its answer when it meant to use a tool."""
+    READ = "<tool_call>\n<function=brain_read>\n<parameter=name>\nPersonal\\My Life (2026).txt\n</parameter>\n<parameter=from_line>\n1\n</parameter>\n</function>\n</tool_call>"
+
+    def run_through(self, text, size=5):
+        async def go():
+            async def events():
+                for at in range(0, len(text), size):
+                    yield {"type": "text", "text": text[at:at + size]}
+                yield {"type": "done", "reason": "stop", "stats": {}}
+            return [e async for e in engine.written_calls(events())]
+        out = asyncio.run(go())
+        self.assertEqual(out[-1]["type"], "done")
+        return "".join(e["text"] for e in out if e["type"] == "text"), [(e["name"], e["arguments"]) for e in out if e["type"] == "tool"]
+
+    def test_becomes_calls_again_however_it_arrives(self):
+        read = ("brain_read", {"name": "Personal\\My Life (2026).txt", "from_line": "1"})
+        for size in (1, 5, 4000):
+            self.assertEqual(self.run_through("Let me look.\n" + self.READ + self.READ, size), ("Let me look.\n", [read, read]))
+        self.assertEqual(self.run_through('<tool_call>\n{"name": "task_list", "arguments": {"day": "today"}}\n</tool_call>'), ("", [("task_list", {"day": "today"})]))
+
+    def test_other_text_stays_as_it_is(self):
+        for text in ("a < b and <tool", "A `<tool_call>` marks it.", "```\n" + self.READ + "\n```\nThat is how it looks.", "<tool_call>not a call</tool_call>", "<tool_call>\n<function=brain_read>"):
+            for size in (1, 5, 4000):
+                self.assertEqual(self.run_through(text, size), (text, []))
+
+    def test_leaves_older_answers_without_calls(self):
+        self.assertEqual(engine.without_calls("I look.\n\n" + self.READ + self.READ), "I look.")
+        self.assertEqual(engine.without_calls(self.READ[:-20]), "")
+        self.assertEqual(engine.without_calls("The mark <tool_call> starts it."), "The mark <tool_call> starts it.")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ does not need to know which one is running.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict, dataclass
 from typing import AsyncIterator, Literal, Optional
@@ -216,6 +217,58 @@ async def _read_openai(response: httpx.Response, clock: _Clock) -> AsyncIterator
     for index, call in sorted(calls.items()):
         yield {"type": "tool", "id": call["id"] or f"call_{index}", "name": call["name"], "arguments": _arguments(call["arguments"])}
     yield {"type": "done", "reason": reason, "stats": clock.public()}
+
+
+CALL, CALL_END = "<tool_call>", "</tool_call>"
+
+
+def _written(text: str) -> Optional[list[dict]]:
+    """The tool calls in a text, in the two ways models write them. None when it is something else."""
+    calls = []
+    for body in re.findall(rf"{CALL}(.*?){CALL_END}", text, re.S):
+        if match := re.fullmatch(r"\s*<function=([\w.-]+)>(.*?)(?:</function>)?\s*", body, re.S):
+            calls.append({"name": match[1], "arguments": {k: v.strip() for k, v in re.findall(r"<parameter=([\w.-]+)>(.*?)(?:</parameter>|(?=<parameter=)|\Z)", match[2], re.S)}})
+            continue
+        try:
+            call = json.loads(body)
+            calls.append({"name": str(call["name"]), "arguments": _arguments(call.get("arguments") or {})})
+        except (ValueError, KeyError, TypeError):
+            return None
+    return calls or None
+
+
+async def written_calls(events: AsyncIterator[dict]) -> AsyncIterator[dict]:
+    """Some models write the use of a tool into their answer, and the model program lets it through as text. It becomes a call again."""
+    held = said = ""
+    async for event in events:
+        if event["type"] == "text":
+            held += event["text"]
+            at = held.find(CALL)
+            if at >= 0 and (said + held[:at]).count("```") % 2:
+                # An example in a block of code is meant to be read.
+                yield {"type": "text", "text": held}
+                said, held = said + held, ""
+                continue
+            # The mark can arrive in pieces, so what may be its beginning waits for the rest.
+            free = at if at >= 0 else len(held) - next((n for n in range(min(len(held), len(CALL) - 1), 0, -1) if held.endswith(CALL[:n])), 0)
+            if free:
+                yield {"type": "text", "text": held[:free]}
+                said, held = said + held[:free], held[free:]
+            continue
+        if event["type"] == "done" and held:
+            calls = _written(held)
+            text = re.sub(rf"{CALL}.*?(?:{CALL_END}|\Z)", "", held, flags=re.S) if calls else held
+            if text.strip():
+                yield {"type": "text", "text": text}
+            for number, call in enumerate(calls or []):
+                yield {"type": "tool", "id": f"written_{number}", **call}
+            held = ""
+        yield event
+
+
+def without_calls(text: str) -> str:
+    """An older answer without tool calls that were left in it. The model would write its next ones the same way."""
+    return re.sub(rf"{CALL}\s*(?:<function=|\{{).*?(?:{CALL_END}|\Z)", "", text, flags=re.S).strip()
 
 
 async def _read_ollama(response: httpx.Response, clock: _Clock) -> AsyncIterator[dict]:

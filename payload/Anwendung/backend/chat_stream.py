@@ -38,6 +38,8 @@ WITH_TOOLS = (
     "Do what the user asked for and nothing more. Appointments, tasks, notes and mails are only known from the tools: look before you answer. "
     "Work out dates from today's date in the notes. When something is unclear, ask. Tools that delete, send or switch off show the user a button by themselves."
 )
+ENOUGH = "You have used many tools for this. Do not use any more now. Answer with what you have found, and say what is still open."
+STOPPED = "I stopped here because this took too many steps. Write “go on” and I carry on."
 SUM_UP = (
     "You sum up a conversation between a user and their assistant ORBIT, so that ORBIT can go on with it without reading it again. "
     "Write in the language of the conversation, as short plain points. Keep what the user wants, what was decided, facts, names, numbers, dates, links and "
@@ -221,10 +223,11 @@ async def prepare(run: Run, off: str) -> list[dict]:
     for r in reversed(rows):
         if r["id"] == run.user_id:
             continue
+        said = r["content"] if r["role"] == "user" else engine.without_calls(r["content"]) or "(I stopped before I was done.)"
         if len(history) > run.pinned and history[-1]["role"] == r["role"]:
-            history[-1]["content"] += "\n\n" + r["content"]
+            history[-1]["content"] += "\n\n" + said
         else:
-            history.append({"role": r["role"], "content": r["content"]})
+            history.append({"role": r["role"], "content": said})
     if known:
         notes.append(known)
     if off:
@@ -275,15 +278,26 @@ async def answer(run: Run) -> None:
     named = skills.pick_explicit(run.question, next((t.fields["name"]["enum"] for t in usable if t.name == "use_skill"), []))
     if named:
         await use(run, [{"id": "call_skill", "name": "use_skill", "arguments": {"name": named[0], "request": named[1] or run.question}}], usable, work_done)
-    most = tools.MAX_ROUNDS_FULL if run.turn.full else tools.MAX_ROUNDS
-    for number in range(most + 1):
-        calls = await one_round(run, history, work_done, usable if number < most else [])
+    for number in range(tools.MAX_ROUNDS + 1):
+        if number == tools.MAX_ROUNDS:
+            # The tools stay in the question. Without them the model has to read everything again, and writes its calls as text.
+            work_done.append({"role": "user", "content": ENOUGH})
+        calls = await one_round(run, history, work_done, usable)
         if not calls:
+            return
+        if number == tools.MAX_ROUNDS:
+            await add_text(run, STOPPED)
             return
         if run.text and not run.text.endswith("\n\n"):
             run.text += "\n\n"
             await run.say({"type": "text", "text": "\n\n"})
         await use(run, calls, usable, work_done)
+
+
+async def add_text(run: Run, text: str) -> None:
+    text = ("\n\n" if run.text and not run.text.endswith("\n\n") else "") + text
+    run.text += text
+    await run.say({"type": "text", "text": text})
 
 
 WARMER: dict = {"task": None}
@@ -329,8 +343,8 @@ async def one_round(run: Run, history: list[dict], work_done: list[dict], usable
         history[:] = fitting
         calls: list[dict] = []
         try:
-            async for event in orbit.model_events([{"role": "system", "content": system}, *history, *work_done], think=run.think,
-                                                  max_tokens=most_now, tools=schemas or None):
+            events = orbit.model_events([{"role": "system", "content": system}, *history, *work_done], think=run.think, max_tokens=most_now, tools=schemas or None)
+            async for event in engine.written_calls(events) if usable else events:
                 if event["type"] == "tool":
                     calls.append(event)
                     continue
@@ -394,7 +408,7 @@ async def sum_up(run: Run) -> None:
     with orbit.db() as con:
         if run.read_from & brains.kept_back(con):
             raise engine.EngineError("This chat has answers from notes that must stay on this PC. Choose a model on this PC to sum it up.", "refused")
-    left = "\n\n".join(f"{'User' if r['role'] == 'user' else 'ORBIT'}: {r['content']}" for r in rows)
+    left = "\n\n".join(f"{'User' if r['role'] == 'user' else 'ORBIT'}: {r['content'] if r['role'] == 'user' else engine.without_calls(r['content'])}" for r in rows)
     known = old["content"] if old else ""
     if orbit.MODEL_LOCK.locked():
         await run.say({"type": "waiting"})
