@@ -79,3 +79,10 @@ def test_a_full_brain_stays_quick_and_counts_everything(orbit, tmp_path):
         assert time.monotonic() - started < 4  # twice what the PC needs, for a busy test machine
         assert body["totals"] == {"notes": 25_000, "links": 0, "parts": 100_000}
         assert len(body["nodes"]) == 20_000 and counts(body)["chats"] == 25_000
+
+
+def test_a_note_without_a_title_is_called_by_its_words(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        for body in ("\n## To **pack**\n- [ ] Charger", "- [x] Charger", "3. Museum", "#tag", "-5 degrees"):
+            assert api("/api/plan/notes", {"body": body})[0] == 200
+        assert {n["title"] for n in api("/api/brain")[1]["nodes"]} == {"To pack", "Charger", "Museum", "#tag", "-5 degrees"}

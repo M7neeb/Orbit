@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Request
 
-from . import brains
+from . import brains, planner
 from . import main as orbit
 
 router = APIRouter()
@@ -56,7 +56,7 @@ def collect(con: sqlite3.Connection) -> dict:
         add("projects", row["id"], row["name"], row["created_at"])
     for row in con.execute("SELECT id,title,body,project_id,created_at FROM plan_notes"):
         count, made = paragraphs(row["body"]), day_of(row["created_at"])
-        add("notes", row["id"], row["title"] or (row["body"] or "").split("\n")[0], row["created_at"], [(made, count)] if count else [])
+        add("notes", row["id"], row["title"] or planner.first_words(row["body"] or ""), row["created_at"], [(made, count)] if count else [])
         links.append((f"notes:{row['id']}", f"projects:{row['project_id']}"))
     for row in con.execute("SELECT id,title,project_id,created_at FROM plan_tasks"):
         add("plans", f"t{row['id']}", row["title"], row["created_at"])

@@ -37,6 +37,12 @@ _WD = "|".join(WEEKDAYS)
 _MO = "|".join(MONTHS)
 _NUM = r"\d+|" + "|".join(NUMBER_WORDS)
 
+def first_words(text: str) -> str:
+    """The first line of a note that has no title, without the signs that shape it."""
+    line = next((part for part in text.splitlines() if part.strip()), "")
+    return re.sub(r"^\s*(?:#{1,6}|>|(?:[-*+]|\d+[.)])(?:\s+\[[ xX]\])?)\s+", "", line).replace("**", "")
+
+
 def init(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS plan_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 "name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '', due_date TEXT, "

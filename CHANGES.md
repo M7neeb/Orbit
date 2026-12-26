@@ -7,6 +7,8 @@
 - ORBIT does things by itself while it answers: it looks up the web, reads your notes, adds tasks and appointments, drafts mails and works on the PC. Anything risky asks you first.
 - The start screen shows your day: appointments, tasks to tick off and new mail.
 - After a restart the first answer from llama.cpp comes sooner: what the model has read of ORBIT's instructions is kept on disk.
+- Notes can have headings, bold text, lists and checklists. A checklist is ticked where it is read.
+- A numbered list in an answer keeps the number it starts with.
 - The calendar has a week view. A click on an empty hour starts an appointment there.
 - Work on the PC goes further: files and folders, commands and other programs, with undo.
 - Brains: connect folders of notes or code, and choose for each chat which ones ORBIT may read.

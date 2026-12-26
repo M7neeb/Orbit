@@ -1366,7 +1366,7 @@ def add_event(con, title: str, day: str, *, time_=None, place="", remind_before=
 def add_note(con, body: str, *, title: str = "", project_id=None, key: Optional[str] = None) -> int:
     stamp = now_iso()
     if not key:  # with a key it is still being written, and its first line may be half a word
-        title = title or body.strip().split("\n", 1)[0][:60]
+        title = title or plan.first_words(body)[:60]
     cur = con.execute("INSERT INTO plan_notes(title,body,project_id,created_at,updated_at,key) VALUES(?,?,?,?,?,?)", (title, body, project_id, stamp, stamp, key))
     return cur.lastrowid
 

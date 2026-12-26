@@ -19,3 +19,8 @@ it('survives an answer that is cut in the middle', () => {
   const full = '# Title\n\nText with `code` and **bold**.\n\n```py\nprint(1)\n```\n\n1. a\n2. b';
   for (let i = 0; i <= full.length; i++) expect(typeof render(full.slice(0, i))).toBe('string');
 });
+
+it('keeps the number a list starts with and the side of a column', () => {
+  expect(render('3. three\n4. four')).toContain('<ol start="3">');
+  expect(render('| a |\n|--:|\n| 1 |')).toContain('<td align="right">');
+});

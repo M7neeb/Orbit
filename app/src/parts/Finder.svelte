@@ -7,6 +7,7 @@
   import type { Mail } from '../lib/mail.svelte';
   import type { Data } from '../lib/plan.svelte';
   import { view, type Screen } from '../lib/view.svelte';
+  import { plain } from '../lib/writing';
   import { PARTS } from '../screens/Settings.svelte';
   import type { IconName } from './Icon.svelte';
 
@@ -36,7 +37,7 @@
     const things: Hit[] = [
       ...chat.conversations.filter((c) => has(c.title)).map((c) => ({ id: `chats:${c.id}`, text: c.title, what: 'Chat', run: () => void chat.show(c.id) })),
       ...(plan?.projects ?? []).filter((p) => has(p.name)).map((p) => ({ id: `projects:${p.id}`, text: p.name, what: 'Project', run: () => view.go('tasks', `p${p.id}`) })),
-      ...(plan?.notes ?? []).filter((n) => has(`${n.title} ${n.body}`)).map((n) => ({ id: `notes:${n.id}`, text: n.title || n.body.slice(0, 80), what: 'Note', run: () => view.go('notes', String(n.id)) })),
+      ...(plan?.notes ?? []).filter((n) => has(`${n.title} ${n.body}`)).map((n) => ({ id: `notes:${n.id}`, text: n.title || plain(n.body).slice(0, 80), what: 'Note', run: () => view.go('notes', String(n.id)) })),
       ...(plan?.tasks ?? []).filter((t) => has(t.title)).map((t) => ({ id: `tasks:${t.id}`, text: t.title, more: t.done_at ? 'Done' : undefined, what: 'Task', run: () => view.go('tasks', String(t.id)) })),
       ...(plan?.events ?? []).filter((e) => has(`${e.title} ${e.place}`)).map((e) => ({ id: `events:${e.id}`, text: e.title, more: [say(e.date, plan!.today), e.time, e.place].filter(Boolean).join(', '), what: 'Appointment', run: () => view.go('calendar', `e${e.id}`) })),
     ];

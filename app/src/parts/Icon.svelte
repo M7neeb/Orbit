@@ -21,6 +21,9 @@
     share: 'M12 14.5V3.5M8 7l4-4 4 4M6 11H5v9.5h14V11h-1',
     again: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v4.4h-4.4',
     settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
+    heading: 'M6 5v14M18 5v14M6 12h12',
+    bold: 'M7.5 5h5.8a3.4 3.4 0 0 1 0 6.8H7.5zM7.5 11.8h6.7a3.6 3.6 0 0 1 0 7.2H7.5z',
+    points: 'M5 7h.1M5 12h.1M5 17h.1M9.5 7H20M9.5 12H20M9.5 17H20',
     more: 'M5.5 12h.1M12 12h.1M18.5 12h.1',
   };
   export type IconName = keyof typeof paths;

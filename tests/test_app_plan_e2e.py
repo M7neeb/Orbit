@@ -234,6 +234,59 @@ def test_notes(orbit, tmp_path, size):  # noqa: F811
         assert not errors, errors
 
 
+def test_a_note_with_a_checklist(orbit, tmp_path, size):  # noqa: F811
+    def body():
+        return next((n["body"] for n in plan(api, "notes")), "")
+
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        page, errors = open_page(pw, api.url, size)
+        nav(page, "Notes")
+        page.get_by_role("button", name="New note").click()
+        box = page.get_by_label("Note", exact=True)
+        box.press_sequentially("To pack")
+        page.get_by_role("button", name="Heading").click()
+        box.press("End")
+        box.press("Enter")
+        page.get_by_role("button", name="Checklist").click()
+        for word in ("Charger", "Passport"):
+            box.press_sequentially(word)
+            box.press("Enter")
+        box.press("Enter")
+        box.press_sequentially("See ")
+        box.press("Control+b")
+        box.press_sequentially("you")
+        text = "## To pack\n- [ ] Charger\n- [ ] Passport\n\nSee **you**"
+        assert box.input_value() == text
+        box.press("Control+z")
+        assert box.input_value() != text, "typing can be taken back"
+        box.press("Control+Shift+z")
+        assert box.input_value() == text
+        assert wait(lambda: body() == text)
+
+        page.get_by_role("button", name="Read", exact=True).click()
+        page.get_by_role("heading", name="To pack").wait_for()
+        first = page.get_by_role("checkbox", name="Charger")
+        first.click()
+        assert wait(lambda: body() == text.replace("[ ] Charger", "[x] Charger"))
+        assert first.is_checked() and first.evaluate("el => el === document.activeElement"), "the keyboard stays on the box"
+        page.locator("li", has_text="Passport").last.click()
+        assert wait(lambda: "[x] Passport" in body()), "the words tick it too"
+        first.press("Space")
+        assert wait(lambda: "[ ] Charger" in body())
+        no_overflow(page)
+
+        page.reload()
+        page.get_by_role("checkbox", name="Passport").wait_for()
+        assert page.get_by_role("checkbox", name="Passport").is_checked()
+        assert box.count() == 0, "a note with a shape opens to be read"
+        page.locator(".read strong").click()
+        assert box.evaluate("el => el === document.activeElement"), "a click into the text goes on writing"
+        nav(page, "Notes")
+        page.locator("li small", has_text="1 of 2 done").wait_for()
+        assert page.locator(".list li b").inner_text() == "To pack"
+        assert not errors, errors
+
+
 def test_a_note_that_cannot_be_saved_is_kept(orbit, tmp_path):
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url)

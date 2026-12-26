@@ -1,6 +1,7 @@
 <script lang="ts">
   import { render } from '../lib/markdown';
-  let { text, live = false }: { text: string; live?: boolean } = $props();
+  /** `ontick` makes the boxes of a checklist work; it gets the line of the text. */
+  let { text, live = false, ontick }: { text: string; live?: boolean; ontick?: (line: number) => void } = $props();
   let shown = $state('');
   let last = 0, timer = 0;
 
@@ -13,6 +14,33 @@
     else timer = window.setTimeout(draw, rest);
     return () => clearTimeout(timer);
   });
+
+  let again: string | null = null;
+  function ticks(box: HTMLElement) {
+    shown;
+    if (!ontick) return;
+    const set = (input: HTMLInputElement) => { again = input.value; ontick(+input.value); };
+    box.querySelectorAll<HTMLInputElement>('input[value]').forEach((input) => {
+      const words = document.createRange();
+      words.selectNodeContents(input.parentElement!);
+      const inner = input.closest('li')?.querySelector('ul, ol');
+      if (inner && input.parentElement!.contains(inner)) words.setEndBefore(inner);
+      input.setAttribute('aria-label', words.toString().trim() || 'Empty point');
+      input.disabled = false;
+      input.onchange = () => set(input);
+      // The text was drawn anew: the keyboard stays where it was.
+      if (input.value === again) { input.focus({ preventScroll: true }); again = null; }
+    });
+    // The words beside a box tick it too.
+    const click = (e: MouseEvent) => {
+      const on = e.target as Element, input = on.closest('li')?.querySelector<HTMLInputElement>(':scope > input[value], :scope > p > input[value]');
+      if (!input || on.closest('a, button, input') || getSelection()?.toString()) return;
+      e.preventDefault();
+      set(input);
+    };
+    box.addEventListener('click', click);
+    return () => box.removeEventListener('click', click);
+  }
 
   function code(box: HTMLElement) {
     shown;
@@ -33,7 +61,7 @@
   }
 </script>
 
-<div class="text" {@attach code}>{@html shown}</div>
+<div class={['text', { ticks: ontick }]} {@attach code} {@attach ticks}>{@html shown}</div>
 
 <style>
   .text { font-size: 16px; line-height: 1.62; overflow-wrap: anywhere; max-width: 70ch; }
@@ -43,6 +71,16 @@
   .text :global(> :first-child) { margin-top: 0; }
   .text :global(:is(ul, ol)) { padding-left: 1.3em; }
   .text :global(li) { margin: .25em 0; }
+  .text :global(li:has(> input, > p > input)) { list-style: none; position: relative; }
+  .text :global(li:has(> input:checked, > p > input:checked)) { color: var(--mute); }
+  .text :global(li li:has(> input:not(:checked), > p > input:not(:checked))) { color: var(--ink); }
+  .text :global(input) { appearance: none; position: absolute; left: -1.5em; top: .2em; width: 18px; height: 18px; border: 1.5px solid var(--edge); background: center / 13px no-repeat; }
+  .text :global(input:checked) { border-color: var(--mute); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f6f8' stroke-width='3'%3E%3Cpath d='M4 12.5l5.5 5.5L20 6.5'/%3E%3C/svg%3E"); }
+  .text :global(:is(ul, ol):has(> li > input, > li > p > input)) { padding-left: 1.75em; }
+  .ticks :global(input) { cursor: pointer; }
+  .ticks :global(input::before) { content: ''; position: absolute; inset: -9px; }
+  .ticks :global(input:hover) { border-color: #fff; }
+  .ticks :global(li:has(> input, > p > input)) { cursor: pointer; }
   .text :global(a) { color: inherit; text-underline-offset: 3px; }
   .text :global(code) { font: .88em/1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace; background: #171b20; padding: .1em .35em; }
   .text :global(pre) { position: relative; background: #0c0f12; border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto; }
