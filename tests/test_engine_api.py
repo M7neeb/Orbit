@@ -139,6 +139,21 @@ def test_install_with_winget(orbit, data, llama, tmp_path, monkeypatch):
         assert json.loads(state.read_text())["calls"] == [["install", ["ggml.llamacpp"]]]
 
 
+def test_a_folder_without_a_model_says_so(orbit, data, llama, tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    program = tmp_path / "llama.cpp" / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
+    program.parent.mkdir()
+    program.write_bytes(b"x")
+    with server(orbit, data) as api:
+        status, body = api("/api/engine", {"folder": str(empty)})
+        assert status == 404 and "no model file" in body["detail"]
+        assert api("/api/engine")[1]["llama"]["folders"] == []
+        # The folder llama.cpp itself is in tells ORBIT which program to use.
+        status, body = api("/api/engine", {"folder": str(program.parent)})
+        assert status == 200 and (body["llama"]["program"], body["llama"]["folders"]) == (str(program), [])
+
+
 def test_llama_ends_with_orbit(orbit, data, llama):
     with server(orbit, data) as api:
         llama.use(api)

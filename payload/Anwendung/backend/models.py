@@ -216,8 +216,13 @@ async def engine_set(body: EngineChoice, request: Request):
     if body.folder:
         if not Path(body.folder).is_dir():
             raise HTTPException(status_code=404, detail="This folder does not exist.")
-        folders = orbit.settings.get("model_folders") or []
-        changes["model_folders"] = folders if body.folder in folders else [*folders, body.folder]
+        folders, added = orbit.settings.get("model_folders") or [], Path(body.folder)
+        if await asyncio.to_thread(llama_server.find_models, [added]):
+            changes["model_folders"] = folders if body.folder in folders else [*folders, body.folder]
+        elif (added / llama_server.PROGRAM).is_file():
+            changes["llama_program"] = str(added / llama_server.PROGRAM)
+        else:
+            raise HTTPException(status_code=404, detail="There is no model file (.gguf) in this folder.")
     if body.program:
         if not Path(body.program).is_file():
             raise HTTPException(status_code=404, detail="This program does not exist.")

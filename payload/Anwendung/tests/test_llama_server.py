@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import stat
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
@@ -80,6 +82,32 @@ class FindTest(Folder):
         chosen, own = write(self.dir / "mine" / "server"), write(self.dir / "own" / "b1" / ls.PROGRAM)
         self.assertEqual(ls.find_program(self.dir / "own", str(chosen)), chosen)
         self.assertEqual(ls.find_program(self.dir / "own", str(self.dir / "gone")), own)
+
+    def look(self, *on_path: Path) -> Path | None:
+        """Searches a PC where only these programs are on the PATH ORBIT was started with."""
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.dir)}), mock.patch.object(ls, "WINDOWS", True), \
+                mock.patch.object(ls.shutil, "which", lambda name: next((str(p) for p in on_path if p.name == name), None)):
+            return ls.find_program(self.dir / "own")
+
+    def test_winget_without_a_link(self):
+        self.assertIsNone(self.look())
+        packed = write(self.dir / "Microsoft/WinGet/Packages/ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe" / ls.PROGRAM)
+        self.assertEqual(self.look(), packed)
+        self.assertEqual(self.look(self.dir / "bin" / ls.ALL_IN_ONE), packed, "the plain server comes first")
+        link = write(self.dir / "Microsoft/WinGet/Links" / ls.PROGRAM)
+        self.assertEqual(self.look(), link)
+
+    def test_llama_cpp_from_its_own_installer(self):
+        alone = write(self.dir / "Microsoft/WindowsApps" / ls.ALL_IN_ONE)
+        self.assertEqual(self.look(), alone)
+        self.assertEqual(self.look(self.dir / "bin" / ls.ALL_IN_ONE), self.dir / "bin" / ls.ALL_IN_ONE)
+        self.assertEqual(ls.command(alone), [str(alone), "serve"])
+        self.assertEqual(ls.command(self.dir / ls.PROGRAM), [str(self.dir / ls.PROGRAM)])
+
+    def test_model_folders_on_every_disk(self):
+        write(self.dir / "AI" / "Models" / "Qwen4-35B" / "Qwen4-35B.gguf")
+        with mock.patch.object(ls, "drives", lambda: [self.dir]):
+            self.assertEqual([m.name for m in ls.find_models(ls.usual_folders(self.dir / "home"))], ["Qwen4-35B"])
 
     def test_only_this_pc_can_reach_it(self):
         args = ls.arguments("m.gguf", 5000, 16384, ls.Setup("x", ("--threads", "5")))

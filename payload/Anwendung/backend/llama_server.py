@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import socket
+import string
 import subprocess
 import sys
 import time
@@ -21,6 +22,8 @@ from . import engine
 
 WINDOWS = sys.platform == "win32"
 PROGRAM = "llama-server.exe" if WINDOWS else "llama-server"
+# llama.cpp's own installer brings one program for everything; "llama serve" is its server.
+ALL_IN_ONE = "llama.exe" if WINDOWS else "llama"
 SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 # A 20 GB model comes from disk on the first start.
 LOAD_TIMEOUT_S = 600
@@ -61,14 +64,38 @@ def find_program(own_folder: Path, chosen: Optional[str] = None) -> Optional[Pat
     found = shutil.which(PROGRAM)
     if found:
         return Path(found)
-    # winget puts its links here; a program installed while ORBIT runs is not on ORBIT's PATH yet.
-    link = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / PROGRAM
-    return link if WINDOWS and link.is_file() else None
+    microsoft = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Microsoft"
+    if WINDOWS:
+        # A program installed while ORBIT runs is not on ORBIT's PATH yet. winget makes a link, or without
+        # the right to do so leaves the program in its package folder.
+        packages = sorted((microsoft / "WinGet" / "Packages").glob(f"ggml.llamacpp_*/**/{PROGRAM}"))
+        for path in (microsoft / "WinGet" / "Links" / PROGRAM, *packages):
+            if path.is_file():
+                return path
+    found = shutil.which(ALL_IN_ONE)
+    if found:
+        return Path(found)
+    alone = microsoft / "WindowsApps" / ALL_IN_ONE
+    return alone if WINDOWS and alone.is_file() else None
+
+
+def command(program: Path) -> list[str]:
+    return [str(program), "serve"] if program.name.lower() == ALL_IN_ONE else [str(program)]
+
+
+def drives() -> list[Path]:
+    """The disks built into this PC. A network drive could take minutes to search."""
+    if not WINDOWS:
+        return []
+    import ctypes
+    fixed = 3
+    return [Path(d) for d in (f"{letter}:\\" for letter in string.ascii_uppercase) if ctypes.windll.kernel32.GetDriveTypeW(d) == fixed]
 
 
 def usual_folders(home: Path) -> list[Path]:
     return [home / ".lmstudio" / "models", home / ".cache" / "lm-studio" / "models", home / ".cache" / "huggingface" / "hub",
-            home / ".cache" / "llama.cpp", home / "AppData" / "Local" / "llama.cpp"]
+            home / ".cache" / "llama.cpp", home / "AppData" / "Local" / "llama.cpp", home / "Models",
+            *(drive / name for drive in drives() for name in ("Models", "AI/Models"))]
 
 
 def find_models(folders: Iterable[Path], ollama_folder: Optional[Path] = None) -> list[Model]:
@@ -220,7 +247,7 @@ class Server:
             with self.log_path.open("wb") as out:
                 try:
                     self.process = subprocess.Popen(
-                        [str(self.program), *arguments(model, self.port, self.context, setup)], stdout=out, stderr=subprocess.STDOUT,
+                        [*command(self.program), *arguments(model, self.port, self.context, setup)], stdout=out, stderr=subprocess.STDOUT,
                         stdin=subprocess.DEVNULL, env={**os.environ, "LLAMA_API_KEY": self.key},
                         creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
                 except OSError as exc:
