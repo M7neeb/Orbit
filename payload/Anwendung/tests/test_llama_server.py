@@ -52,7 +52,7 @@ def write(path: Path, size: int = 10) -> Path:
 
 class Folder(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows lets go of the log a moment later
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
