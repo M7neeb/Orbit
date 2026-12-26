@@ -177,7 +177,8 @@ def test_the_week(orbit, tmp_path, size):  # noqa: F811
         page.get_by_role("button", name="Cancel").click()
 
         if wide:
-            # An empty hour of the next day.
+            # An empty hour of the next day. On a slow PC the next picture takes a while, and nothing typed may get lost.
+            page.evaluate("() => { const draw = requestAnimationFrame; window.requestAnimationFrame = f => setTimeout(() => draw(f), 1500); }")
             week.locator(".day").nth(2).click(position={"x": 20, "y": 5})
             box = page.get_by_label("New appointment", exact=True)
             hour = box.input_value().strip().removeprefix("at ")

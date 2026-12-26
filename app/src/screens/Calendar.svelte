@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import { lookOf } from '../lib/brain/scene';
   import { add, addMonths, at, inMonth, long, say, week, weeks } from '../lib/dates';
   import { plan, type Appointment } from '../lib/plan.svelte';
@@ -50,7 +50,10 @@
   function free(d: string, time: string) {
     go(d);
     quick = ` at ${time}`;
-    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(0, 0); });
+    // At once, or the first letters are lost on a slow PC and a phone does not open its keyboard.
+    flushSync();
+    field?.focus();
+    field?.setSelectionRange(0, 0);
   }
   /** In a narrow window the day stands below the week. */
   function pick(d: string) {
@@ -88,7 +91,8 @@
     if (!to) return;
     e.preventDefault();
     go(to);
-    requestAnimationFrame(() => grid?.querySelector<HTMLElement>('[tabindex="0"]')?.focus());
+    flushSync();
+    grid?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
   }
   const count = (n: number, one: string) => (n ? `, ${n} ${one}${n === 1 ? '' : 's'}` : '');
 
