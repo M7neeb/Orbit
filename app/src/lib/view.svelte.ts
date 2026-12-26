@@ -19,6 +19,7 @@ const read = (): { screen: Screen; item: string | null } => {
 export function placeOf(id: string): [Screen, string, string] | null {
   const [group, key] = id.split(/:(.*)/);
   if (group === 'chats') return ['chat', key, 'Open chat'];
+  if (group === 'notes' && /^b\d+:/.test(key)) return ['memory', key, 'Read note'];
   if (group === 'notes') return ['notes', key, 'Open note'];
   if (group === 'facts') return ['memory', key, 'Open in Memory'];
   if (group === 'projects') return ['tasks', 'p' + key, 'Show its tasks'];

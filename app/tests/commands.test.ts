@@ -9,7 +9,7 @@ it('tells commands from messages', () => {
 
 it('offers what fits, with skills behind the commands', () => {
   const skills = [{ name: 'pdf-tools', what: '' }, { name: 'new', what: 'a skill of the same name' }];
-  expect(offers('/', skills)).toHaveLength(8);
+  expect(offers('/', skills)).toHaveLength(9);
   expect(offers('/re', skills).map((c) => c.name)).toEqual(['retry', 'rename']);
   expect(offers('/pdf-', skills).map((c) => c.name)).toEqual(['pdf-tools']);
   for (const text of ['', 'hello', '/compact ', '/compact the', '/zzz']) expect(offers(text, skills)).toEqual([]);

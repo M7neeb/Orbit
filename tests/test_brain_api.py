@@ -70,7 +70,7 @@ def test_a_fact_hangs_on_its_chat_and_the_past_is_kept(orbit, tmp_path):
 def test_a_full_brain_stays_quick_and_counts_everything(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
         with database(tmp_path) as con:
-            con.executemany("INSERT INTO conversations VALUES(?,?,?,?)", [(f"c{n}", f"Chat {n}", f"2026-{n % 12 + 1:02d}-01T10:00:00+00:00", "2026-12-01") for n in range(25_000)])
+            con.executemany("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)", [(f"c{n}", f"Chat {n}", f"2026-{n % 12 + 1:02d}-01T10:00:00+00:00", "2026-12-01") for n in range(25_000)])
             con.executemany("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,'user','x',?)",
                             [(f"c{n % 25_000}", f"2026-{n % 12 + 1:02d}-02T{n % 24:02d}:00:00+00:00") for n in range(100_000)])
         started = time.monotonic()

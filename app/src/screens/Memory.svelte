@@ -8,13 +8,17 @@
   import { Setting } from '../lib/setting.svelte';
   import { view } from '../lib/view.svelte';
   import Sure from '../parts/Sure.svelte';
+  import Brains from '../parts/Brains.svelte';
+  import NoteView from '../parts/NoteView.svelte';
   import Work from '../parts/Work.svelte';
 
   type Fact = { id: number; text: string; source: string; conversation_id: string | null; updated_at: string };
+  type Hit = { id: string; title: string; brain: string; text: string };
   type Found = { mode: 'meaning' | 'words' | 'none'; memories: Fact[]; messages: { conversation_id: string; role: 'user' | 'assistant'; content: string; created_at: string }[] };
   const memory = new Setting<{ memories: Fact[]; auto: boolean; meaning_search: boolean; messages_hidden: number }>('/api/memory');
   let search = $state('');
   let found = $state.raw<Found | null>(null);
+  let notes = $state.raw<Hit[]>([]);
   let searching = $state('');
   let text = $state('');
   /** Goes up when the same words have to be looked up again. */
@@ -26,12 +30,12 @@
   $effect(() => {
     const q = search.trim();
     again;
-    if (!q) { [found, searching] = [null, '']; return; }
+    if (!q) { [found, searching, notes] = [null, '', []]; return; }
     let gone = false;
     const timer = setTimeout(async () => {
       try {
-        const answer = await api<Found>(`/api/memory/search?q=${encodeURIComponent(q)}`);
-        if (!gone) [found, searching] = [answer, ''];
+        const [answer, read] = await Promise.all([api<Found>(`/api/memory/search?q=${encodeURIComponent(q)}`), api<{ notes: Hit[] }>(`/api/brains/search?q=${encodeURIComponent(q)}`)]);
+        if (!gone) [found, searching, notes] = [answer, '', read.notes];
       } catch (error) {
         if (!gone) [found, searching] = [null, error instanceof Error ? error.message : String(error)];
       }
@@ -39,11 +43,13 @@
     return () => { gone = true; clearTimeout(timer); };
   });
   const open = $derived(view.item === null ? null : memory.data?.memories.find((f) => String(f.id) === view.item) ?? null);
+  /** A note of a connected brain, such as b3:Trip.md. */
+  const note = $derived(view.item !== null && /^b\d+:/.test(view.item) ? view.item : null);
   // The address may name a fact learned since the list was read, or one that is gone.
   let looked = '';
   $effect(() => {
     const item = view.item;
-    if (!memory.data || item === null || open) return;
+    if (!memory.data || item === null || open || note) return;
     untrack(() => {
       if (looked === item) return view.go('memory', null, true);
       looked = item;
@@ -82,16 +88,22 @@
 
 <Work title="Memory" problem={memory.problem || searching} onretry={() => { searching = ''; again++; void memory.retry(); }}>
   {#snippet tools()}<button class="link" onclick={() => view.go('settings', 'memory')}>Settings</button>{/snippet}
+  {#if note}
+    <div class="page"><button class="link back" onclick={() => view.back()}>Back</button><NoteView id={note} /></div>
+  {:else}
   <div class="page">
-    <input class="in" type="search" bind:value={search} placeholder="Search facts and old chats" aria-label="Search facts and old chats" maxlength="300">
+    <input class="in" type="search" bind:value={search} placeholder="Search facts, old chats and notes" aria-label="Search facts, old chats and notes" maxlength="300">
     {#if search.trim()}
       {#if !found}<p class="quiet">{searching ? '' : 'Searching'}</p>
       {:else}
         {#if found.memories.length}<section><h2>Facts</h2><ul>{#each found.memories as f (f.id)}{@render fact(memory.data?.memories.find((m) => m.id === f.id) ?? f)}{/each}</ul></section>{/if}
         {#if found.messages.length}<section><h2>From your chats</h2><ul>{#each found.messages as m, i (i)}<li><button class="said" onclick={() => chat.show(m.conversation_id)}><span>{m.content}</span><small>{when(m.created_at)}, {m.role === 'user' ? 'you' : 'ORBIT'}</small></button></li>{/each}</ul></section>{/if}
-        {#if !found.memories.length && !found.messages.length}<p class="quiet">Nothing found for “{search.trim()}”.{found.mode === 'words' ? ' ORBIT looked for the exact words only. Searching by meaning can be set up in the settings.' : ''}</p>{/if}
+        {#if notes.length}<section><h2>From your notes and repos</h2><ul>{#each notes as h, i (i)}<li><button class="said" onclick={() => view.go('memory', h.id)}><b>{h.title}</b><span>{h.text}</span><small>{h.brain}</small></button></li>{/each}</ul></section>{/if}
+        {#if !found.memories.length && !found.messages.length && !notes.length}<p class="quiet">Nothing found for “{search.trim()}”.{found.mode === 'words' ? ' ORBIT looked for the exact words only. Searching by meaning can be set up in the settings.' : ''}</p>{/if}
       {/if}
     {:else}
+      <Brains />
+      <h2>Facts about you</h2>
       <form class="quick" onsubmit={add}><input class="in" bind:value={text} required minlength="2" maxlength="500" placeholder="I am allergic to nuts" aria-label="Something ORBIT should remember" autocomplete="off"><button class="b" disabled={memory.busy || text.trim().length < 2}>Remember</button></form>
       {#if memory.waiting}<p class="quiet">Loading</p>{/if}
       {#if memory.data}
@@ -101,9 +113,11 @@
       {/if}
     {/if}
   </div>
+  {/if}
 </Work>
 
 <style>
+  .back { justify-self: start; min-height: 44px; }
   .page { display: grid; gap: 18px; max-width: 760px; align-content: start; }
   section { display: grid; gap: 4px; }
   h2 { font-size: 16px; font-weight: 500; }

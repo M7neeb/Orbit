@@ -205,6 +205,30 @@ def test_retry_replaces_only_a_better_answer(orbit, data, llama):
         assert gone.value.code == 409
 
 
+def test_a_retry_that_dies_halfway_keeps_the_good_answer(orbit, data, llama):
+    llama.steer(pieces=["first"])
+    with server(orbit, data) as api:
+        llama.use(api)
+        old = ask(api)[0]["answer_id"]
+        llama.steer(pieces=["half", " of", " it"], die_after=2, pause=0.1)
+        end = ask(api, retry_of=old)[-1]
+        assert end["status"] == "failed" and end["kept_old"]
+        assert [m["content"] for m in history(api)["messages"]] == ["Hello", "first"]
+
+
+def test_an_edit_that_cannot_be_saved_loses_nothing(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        first = ask(api, "one")[0]["user_id"]
+        ask(api, "two")
+        before = [m["content"] for m in history(api)["messages"]]
+        with sqlite3.connect(data / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db") as con:
+            con.execute("CREATE TRIGGER full BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        with pytest.raises(urllib.error.HTTPError):
+            ask(api, "changed", edit_of=first)
+        assert [m["content"] for m in history(api)["messages"]] == before
+
+
 def test_edit_cuts_everything_after_the_message(orbit, data, llama):
     with server(orbit, data) as api:
         llama.use(api)
@@ -253,7 +277,7 @@ def test_rename_think_and_delete_while_answering(orbit, data, llama):
         assert api("/api/conversations/main", {"title": "  Tea   time "}, "PUT")[1]["title"] == "Tea time"
         assert api("/api/conversations/nope", {"title": "x"}, "PUT")[0] == 404
         assert api("/api/conversations/main", method="DELETE")[0] == 200
-        assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False}
+        assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False, "sees": {"own": True, "brains": []}}
 
 
 def database(data):

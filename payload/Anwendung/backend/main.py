@@ -164,6 +164,7 @@ def init_db() -> None:
         mem.init(con)
         chat_stream.init(con)
         brain.init(con)
+        brains.init(con)
         plan.init(con)
         phone.init(con)
         push.init(con)
@@ -399,10 +400,11 @@ async def shutdown() -> None:
 OTHER_TASKS: set[asyncio.Task] = set()
 
 
-def spawn_background(coro) -> None:
+def spawn_background(coro) -> asyncio.Task:
     task = asyncio.create_task(coro)
     OTHER_TASKS.add(task)
     task.add_done_callback(OTHER_TASKS.discard)
+    return task
 
 
 def load_extensions() -> None:
@@ -935,17 +937,18 @@ async def store_fact(text: str, source: str, conversation_id: Optional[str] = No
 def scored_messages(con, query: str, vector: Optional[list[float]], *, exclude: Optional[str] = None) -> list[tuple[float, sqlite3.Row]]:
     """Old chat messages ranked by meaning (needs vectors) or, without vectors, by words."""
     if vector is not None:
-        rows = con.execute("SELECT m.id,m.conversation_id,m.role,m.content,m.created_at,v.vector FROM message_vectors v "
+        rows = con.execute("SELECT m.id,m.conversation_id,m.role,m.content,m.created_at,m.brains,v.vector FROM message_vectors v "
                            "JOIN messages m ON m.id=v.message_id WHERE m.forgotten=0 AND v.vector_model=? AND m.conversation_id IS NOT ?",
                            (embed_model(), exclude)).fetchall()
         return list(zip(mem.similarities(vector, [r["vector"] for r in rows]), rows))
-    rows = con.execute("SELECT id,conversation_id,role,content,created_at FROM messages WHERE forgotten=0 AND conversation_id IS NOT ? "
+    rows = con.execute("SELECT id,conversation_id,role,content,created_at,brains FROM messages WHERE forgotten=0 AND conversation_id IS NOT ? "
                        "ORDER BY id DESC LIMIT 5000", (exclude,)).fetchall()
     return [(mem.word_score(query, r["content"]), r) for r in rows]
 
 
-async def recall(message: str, conversation_id: str, used: Optional[list[str]] = None) -> str:
-    """What ORBIT knows that fits this message, as text for the system prompt. used collects which facts and chats it took."""
+async def recall(message: str, conversation_id: str, used: Optional[list[str]] = None, may_see: frozenset[int] = frozenset()) -> str:
+    """What ORBIT knows that fits this message, as text for the system prompt. used collects which facts and chats it took.
+    An old answer made from a brain comes back only where that brain may be seen (may_see)."""
     vector = await embed_one(message)
     with db() as con:
         facts = scored_memories(con, message, vector)
@@ -953,7 +956,8 @@ async def recall(message: str, conversation_id: str, used: Optional[list[str]] =
             facts = sorted((f for f in facts if f[0] >= mem.FACT_MATCH), key=lambda f: f[0], reverse=True)[:12]
         old = []
         if vector is not None:
-            old = sorted((m for m in scored_messages(con, message, vector, exclude=conversation_id) if m[0] >= mem.MESSAGE_MATCH),
+            old = sorted((m for m in scored_messages(con, message, vector, exclude=conversation_id)
+                          if m[0] >= mem.MESSAGE_MATCH and may_see.issuperset(json.loads(m[1]["brains"] or "[]"))),
                          key=lambda m: m[0], reverse=True)[:3]
     if used is not None:
         used += dict.fromkeys([f"facts:{r['id']}" for _, r in facts] + [f"chats:{r['conversation_id']}" for _, r in old])
@@ -1248,7 +1252,8 @@ async def history(conversation_id: str = "main", limit: int = 100):
     for m in messages:
         if m["status"] == "running" and not running:
             m.update(status="failed", error=chat_stream.NOT_SAVED)
-    return {"messages": messages, "running": running}
+    with db() as con:
+        return {"messages": messages, "running": running, "sees": brains.sees(con, conversation_id)}
 
 
 @app.get("/api/conversations")
@@ -4908,8 +4913,9 @@ async def ollama_test():
     return result
 
 
-from . import brain, chat_stream, models, tools  # noqa: E402  (they use the functions above)
+from . import brain, brains, chat_stream, models, tools  # noqa: E402  (they use the functions above)
 
 app.include_router(models.router)
 app.include_router(chat_stream.router)
 app.include_router(brain.router)
+app.include_router(brains.router)

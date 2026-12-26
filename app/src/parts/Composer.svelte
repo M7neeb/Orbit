@@ -5,6 +5,7 @@
   import type { Skill } from '../lib/skills';
   import { view } from '../lib/view.svelte';
   import Meter from './Meter.svelte';
+  import Sees from './Sees.svelte';
   let { onsend }: { onsend: () => void } = $props();
   let box: HTMLTextAreaElement;
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -36,6 +37,7 @@
     if (name === 'compact') void chat.compact(rest);
     else if (name === 'new') { chat.fresh(); view.go('chat', null); }
     else if (name === 'model') view.go('settings', 'model');
+    else if (name === 'brains') chat.choosing = true;
     else if (name === 'context') chat.note = fullness(chat.lastAnswer?.stats);
     else if (name === 'think') {
       chat.setThink(!chat.think);
@@ -100,6 +102,7 @@
   {#if chat.editing !== null}
     <p class="note">Everything after this message will be replaced. <button class="link" onclick={() => chat.cancelEdit()}>Cancel</button></p>
   {/if}
+  {#if !open.length}<Sees />{/if}
   <form onsubmit={(e) => { e.preventDefault(); send(); }}>
     <textarea bind:this={box} bind:value={chat.draft} onkeydown={key} rows="1" placeholder="Ask ORBIT, or / for commands" aria-label="Your message"
       aria-autocomplete="list" aria-controls={open.length ? 'commands' : undefined} aria-activedescendant={open.length ? `command-${at}` : undefined}></textarea>

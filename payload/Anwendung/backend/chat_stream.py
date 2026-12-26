@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import engine, main as orbit, models, skills, tools, web
+from . import brains, engine, main as orbit, models, skills, tools, web
 
 router = APIRouter()
 RUNS: dict[str, "Run"] = {}
@@ -24,7 +24,9 @@ PING_S = 10
 # Learning from a chat uses the model too, so it waits for a quiet moment.
 LEARN_AFTER_S = 20
 COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("used", "TEXT"), ("steps", "TEXT"), ("asks", "TEXT"), ("sources", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"),
-           ("summary", "INTEGER NOT NULL DEFAULT 0"), ("raw", "INTEGER NOT NULL DEFAULT 0"))
+           ("summary", "INTEGER NOT NULL DEFAULT 0"), ("raw", "INTEGER NOT NULL DEFAULT 0"),
+           # The numbers of the brains an answer was made from.
+           ("brains", "TEXT"))
 SYSTEM = (
     "You are ORBIT, the personal assistant of the person you are talking to. You run on their own PC. "
     "Answer in the language they write in, clearly and to the point. Say so when you do not know something. "
@@ -84,6 +86,7 @@ class Run:
     private: bool = False
     # What raw_of says about the part that is summed up.
     raw: int = 0
+    read_from: set[int] = field(default_factory=set)
     # The summary at the front of the history, which stays when older messages have to go.
     pinned: int = 0
     left_out: int = 0
@@ -152,7 +155,7 @@ def fit(system: str, history: list[dict], room: int, pinned: int = 0) -> list[di
 
 
 def last_summary(con: sqlite3.Connection, chat: str, before: int) -> Optional[sqlite3.Row]:
-    return con.execute("SELECT id,content,summary,raw FROM messages WHERE conversation_id=? AND summary>0 AND status='done' AND id<? ORDER BY id DESC LIMIT 1", (chat, before)).fetchone()
+    return con.execute("SELECT id,content,summary,raw,brains FROM messages WHERE conversation_id=? AND summary>0 AND status='done' AND id<? ORDER BY id DESC LIMIT 1", (chat, before)).fetchone()
 
 
 def raw_of(summary: Optional[sqlite3.Row], rows: list[sqlite3.Row]) -> int:
@@ -160,16 +163,45 @@ def raw_of(summary: Optional[sqlite3.Row], rows: list[sqlite3.Row]) -> int:
     return max((r["raw"] for r in (*rows, *([summary] if summary else []))), default=0)
 
 
+def read_from(row: sqlite3.Row) -> set[int]:
+    return set(json.loads(row["brains"] or "[]"))
+
+
 async def prepare(run: Run, off: str) -> list[dict]:
     with orbit.db() as con:
         summary = last_summary(con, run.conversation_id, run.user_id)
-        rows = con.execute("SELECT id,role,content,forgotten,raw FROM messages WHERE conversation_id=? AND forgotten!=1 AND id>? AND id<=? AND id IS NOT ? AND content!='' "
+        rows = con.execute("SELECT id,role,content,forgotten,raw,brains FROM messages WHERE conversation_id=? AND forgotten!=1 AND id>? AND id<=? AND id IS NOT ? AND content!='' "
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, summary["id"] if summary else 0, run.user_id, run.replaces)).fetchall()
         notes = [now_notes(con)]
+        choice = brains.sees(con, run.conversation_id)
+        run.turn.brains = brains.open_to(con, choice)
+        closed = brains.kept_back(con)
+    # What was read from a brain that is kept offline stays out of a question to a model on the internet, also when it is in this chat already.
+    if closed:
+        left = [r for r in rows if not closed & read_from(r)]
+        if summary and closed & read_from(summary):
+            summary = None
+            left.append(None)
+        if len(left) != len(rows):
+            notes.append("Some earlier answers in this chat are not shown to you, because they come from notes that must stay on this PC.")
+        rows = [r for r in left if r is not None]
+    run.turn.read_from.update(*map(read_from, rows), read_from(summary) if summary else ())
+    may_see = frozenset(b["id"] for b in run.turn.brains)
     used: list[str] = []
-    known = await orbit.recall(run.question, run.conversation_id, used)
-    if used:
-        run.used = named(used)
+    known = await orbit.recall(run.question, run.conversation_id, used, may_see) if choice["own"] else ""
+    run.used = named(used)
+    if run.turn.brains:
+        await brains.refresh(run.turn.brains)
+        vector = await orbit.embed_one(run.question)
+        hits = await asyncio.to_thread(brains.search, run.question, list(may_see), vector)
+        found, places = brains.as_notes(hits, run.turn.brains, min(9000, models.context_size() // 2))
+        notes.append(await asyncio.to_thread(brains.about, run.turn.brains))
+        if found:
+            notes.append(found)
+            run.turn.notes = True
+            run.turn.read_from.update(int(p["id"].split(":")[1][1:]) for p in places)
+            run.used += places
+    if run.used:
         await run.say({"type": "used", "items": run.used})
     # Follow-up answers about a mail are about the mail too.
     run.turn.private |= any(r["forgotten"] == PRIVATE for r in rows) or bool(summary and summary["summary"] == SUMMARY_PRIVATE)
@@ -231,6 +263,8 @@ async def answer(run: Run) -> None:
     run.turn = tools.Turn(run.origin, run.conversation_id, run.question)
     usable, off = await tools.available(run.origin)
     history = await prepare(run, off)
+    if not run.turn.brains:
+        usable = [t for t in usable if not t.name.startswith("brain_")]
     # Everything this answer adds after the question: calls and their results.
     work_done: list[dict] = []
     named = skills.pick_explicit(run.question, next((t.fields["name"]["enum"] for t in usable if t.name == "use_skill"), []))
@@ -323,10 +357,14 @@ async def sum_up(run: Run) -> None:
     await rest_learning()
     with orbit.db() as con:
         old = last_summary(con, run.conversation_id, run.answer_id)
-        rows = con.execute("SELECT role,content,forgotten,raw FROM messages WHERE conversation_id=? AND forgotten!=1 AND summary=0 AND content!='' AND id>? AND id<? ORDER BY id",
+        rows = con.execute("SELECT role,content,forgotten,raw,brains FROM messages WHERE conversation_id=? AND forgotten!=1 AND summary=0 AND content!='' AND id>? AND id<? ORDER BY id",
                            (run.conversation_id, old["id"] if old else 0, run.answer_id)).fetchall()
     run.private = any(r["forgotten"] == PRIVATE for r in rows) or bool(old and old["summary"] == SUMMARY_PRIVATE)
     run.raw = raw_of(old, rows)
+    run.read_from = set().union(*map(read_from, rows), read_from(old) if old else ())
+    with orbit.db() as con:
+        if run.read_from & brains.kept_back(con):
+            raise engine.EngineError("This chat has answers from notes that must stay on this PC. Choose a model on this PC to sum it up.", "refused")
     left = "\n\n".join(f"{'User' if r['role'] == 'user' else 'ORBIT'}: {r['content']}" for r in rows)
     known = old["content"] if old else ""
     if orbit.MODEL_LOCK.locked():
@@ -503,23 +541,23 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
                 con.execute("DELETE FROM messages WHERE id=?", (run.answer_id,))
                 return False
             # Hidden from the memory and from other chats: the messages themselves are found there.
-            con.execute("UPDATE messages SET content=?, status='done', stats=?, forgotten=?, summary=?, raw=? WHERE id=?",
-                        (run.text.strip(), json.dumps(run.stats) if run.stats else None, PRIVATE, SUMMARY_PRIVATE if run.private else SUMMARY, run.raw, run.answer_id))
+            con.execute("UPDATE messages SET content=?, status='done', stats=?, forgotten=?, summary=?, raw=?, brains=? WHERE id=?",
+                        (run.text.strip(), json.dumps(run.stats) if run.stats else None, PRIVATE, SUMMARY_PRIVATE if run.private else SUMMARY, run.raw, json.dumps(sorted(run.read_from)) if run.read_from else None, run.answer_id))
             return True
         if run.replaces is not None:
-            if not run.text.strip() and not run.steps:
+            if not run.steps and (status == "failed" or not run.text.strip()):
                 con.execute("DELETE FROM messages WHERE id=?", (run.answer_id,))
                 return False
             # A retry that broke off after using a tool stays next to the old answer: what it did must not vanish.
-            if run.text.strip() or status == "done":
+            if status != "failed" and (run.text.strip() or status == "done"):
                 delete_messages(con, "conversation_id=? AND id>? AND id<?", (run.conversation_id, run.user_id, run.answer_id))
         turn = run.turn or tools.Turn(run.origin, run.conversation_id, run.question)
         # Someone else's text and what a skill shaped must not end up in the memory.
         learn = int(status == "done" and not (turn.foreign or turn.local or turn.private or turn.skill) and bool(orbit.settings.get("memory_auto", True)))
         pack = lambda value: json.dumps(value, ensure_ascii=False) if value else None  # noqa: E731
-        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, steps=?, asks=?, sources=?, forgotten=?, learn=? WHERE id=?",
+        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, steps=?, asks=?, sources=?, forgotten=?, learn=?, brains=? WHERE id=?",
                     (run.text.strip(), status, error, pack(run.stats), run.thinking or None, pack(run.used), pack(run.steps), pack(turn.asks), pack(turn.sources),
-                     PRIVATE if turn.private else 0, learn, run.answer_id))
+                     PRIVATE if turn.private else 0, learn, pack(sorted(turn.read_from)), run.answer_id))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (orbit.now_iso(), run.conversation_id))
         if run.text.strip():
             try:
@@ -578,13 +616,14 @@ async def learn_when_quiet() -> None:
         if RUNS or orbit.MODEL_LOCK.locked():
             continue
         with orbit.db() as con:
-            row = con.execute("SELECT id,conversation_id,content,forgotten FROM messages WHERE learn=1 ORDER BY id LIMIT 1").fetchone()
+            row = con.execute("SELECT id,conversation_id,content,forgotten,brains FROM messages WHERE learn=1 ORDER BY id LIMIT 1").fetchone()
             asked = row and con.execute("SELECT content,forgotten FROM messages WHERE conversation_id=? AND role='user' AND id<? ORDER BY id DESC LIMIT 1",
                                         (row["conversation_id"], row["id"])).fetchone()
         if row is None:
             return
         if asked and not asked["forgotten"] and not row["forgotten"] and orbit.settings.get("memory_auto", True):
-            LEARNER["job"] = asyncio.create_task(orbit.learn(row["conversation_id"], asked["content"], row["content"]))
+            # An answer made from notes is not something the user said, and the notes stay in their brain.
+            LEARNER["job"] = asyncio.create_task(orbit.learn(row["conversation_id"], asked["content"], "" if row["brains"] else row["content"]))
             try:
                 await LEARNER["job"]
             except asyncio.CancelledError:
@@ -600,6 +639,11 @@ async def learn_when_quiet() -> None:
 MAX_ID = 2 ** 63 - 1
 
 
+class Sees(BaseModel):
+    own: bool = True
+    brains: list[int] = Field(default_factory=list, max_length=200)
+
+
 class StreamRequest(BaseModel):
     message: str = Field(default="", max_length=200_000)
     conversation_id: str = Field(default="main", min_length=1, max_length=100)
@@ -609,6 +653,8 @@ class StreamRequest(BaseModel):
     edit_of: Optional[int] = Field(default=None, ge=1, le=MAX_ID)
     # Sum the chat up. The message then says what must be kept.
     compact: bool = False
+    # For the first message of a chat: what was chosen before there was one.
+    sees: Optional[Sees] = None
 
 
 def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run:
@@ -640,9 +686,14 @@ def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run
         elif body.edit_of is not None:
             if not con.execute("SELECT 1 FROM messages WHERE id=? AND conversation_id=? AND role='user'", (body.edit_of, chat)).fetchone():
                 raise HTTPException(status_code=404, detail="This message does not exist any more.")
-            delete_messages(con, "conversation_id=? AND id>=?", (chat, body.edit_of))
     if body.retry_of is None and not body.compact:
         user_id = orbit.save_message(chat, "user", question, model)
+        with orbit.db() as con:
+            # Only now, so nothing is lost if the new message cannot be saved.
+            if body.edit_of is not None:
+                delete_messages(con, "conversation_id=? AND id>=? AND id<?", (chat, body.edit_of, user_id))
+            # Written down once, so a chat keeps what it started with when a brain is added later.
+            brains.keep(con, chat, body.sees.model_dump() if body.sees else brains.sees(con, chat))
     with orbit.db() as con:
         # Hidden from memory and search until it is finished.
         answer_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten,status,summary) VALUES(?,'assistant','',?,?,1,'running',?)",
@@ -668,6 +719,19 @@ async def chat_stream(body: StreamRequest, request: Request):
         async with busy.changed:
             await busy.changed.wait_for(lambda: busy.over)
     return live(begin(body, device["id"] if device is not None else None, orbit.origin_of(request)))
+
+
+class ChatSees(Sees):
+    conversation_id: str = Field(min_length=1, max_length=100)
+
+
+@router.post("/api/chat/sees")
+async def chat_sees(body: ChatSees):
+    with orbit.db() as con:
+        if not con.execute("SELECT 1 FROM conversations WHERE id=?", (body.conversation_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="This chat does not exist any more.")
+        brains.keep(con, body.conversation_id, {"own": body.own, "brains": body.brains})
+        return brains.sees(con, body.conversation_id)
 
 
 @router.get("/api/chat/stream/{conversation_id}")

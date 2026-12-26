@@ -123,7 +123,8 @@ def test_calendar(orbit, tmp_path, size):  # noqa: F811
         page.keyboard.press("ArrowUp")
         page.keyboard.press("ArrowUp")
         page.wait_for_function(f"location.hash.endsWith('{day(0)}')")
-        assert page.evaluate("document.activeElement.getAttribute('aria-current')") == "date"
+        # The focus follows on the next frame.
+        page.wait_for_function("document.activeElement.getAttribute('aria-current') === 'date'", timeout=5000)
 
         while old.isoformat()[:7] not in page.url:
             page.get_by_role("button", name="Month before").click()

@@ -49,9 +49,10 @@
     let gone = false;
     const timer = setTimeout(async () => {
       // Each of them may fail alone, for example mail without an account.
-      const [said, mail] = await Promise.allSettled([
+      const [said, mail, read] = await Promise.allSettled([
         api<{ memories: { id: number; text: string }[]; messages: { conversation_id: string; content: string }[] }>(`/api/memory/search?q=${encodeURIComponent(wanted)}`),
         api<{ mails: Mail[] }>(`/api/mail?q=${encodeURIComponent(wanted)}`),
+        api<{ notes: { id: string; title: string; brain: string; text: string }[] }>(`/api/brains/search?q=${encodeURIComponent(wanted)}`),
       ]);
       if (gone) return;
       const hits: Hit[] = [], seen: string[] = [];
@@ -61,6 +62,7 @@
         seen.push(m.conversation_id);
         hits.push({ id: `chats:${m.conversation_id}`, text: chat.conversations.find((c) => c.id === m.conversation_id)?.title ?? 'Chat', more: m.content.slice(0, 160), what: 'Chat', run: () => void chat.show(m.conversation_id) });
       }
+      if (read.status === 'fulfilled') hits.push(...read.value.notes.filter((h, i, all) => all.findIndex((o) => o.id === h.id) === i).slice(0, FEW).map((h) => ({ id: `notes:${h.id}`, text: h.title, more: h.text.slice(0, 160), what: h.brain, run: () => view.go('memory', h.id) })));
       if (mail.status === 'fulfilled') hits.push(...mail.value.mails.slice(0, FEW).map((m) => ({ id: `mail:${m.id}`, text: m.subject || 'No subject', more: m.from_name || m.from_addr, what: 'Mail', run: () => view.go('mail', String(m.id)) })));
       if (said.status === 'rejected' && mail.status === 'rejected') problem = said.reason instanceof Error ? said.reason.message : String(said.reason);
       far = { q: wanted, hits };

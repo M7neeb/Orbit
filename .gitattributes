@@ -6,4 +6,5 @@
 *.txt text eol=crlf
 *.bin binary
 # The page names these by their checksum, so no line ending in them may change.
-payload/Anwendung/frontend/next/** -text
+payload/Anwendung/frontend/next/*.js -text
+payload/Anwendung/frontend/next/*.css -text

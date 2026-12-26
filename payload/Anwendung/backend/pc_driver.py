@@ -149,7 +149,7 @@ if (Test-Path -LiteralPath $path -PathType Container) {
 """
 
 
-COMMAND_END = "\n$orbitOk = $?; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $orbitOk) { exit 1 }"
+COMMAND_END = "\n$orbitOk = $?; if ($orbitOk) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1"
 
 # Reads and uses another program's window the way a screen reader does, so it needs no picture and does not move the mouse.
 # Without the last assembly, classic programs name every part "Pane" and give the text of a password field as its name.

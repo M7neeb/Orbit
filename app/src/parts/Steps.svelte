@@ -3,6 +3,8 @@
   const opened = $state<Record<string, string>>({});
   /** The same for changes that were taken back. */
   const undone = $state<Record<number, string>>({});
+  /** Why one could not be. The button stays, to try again. */
+  const refused = $state<Record<number, string>>({});
 </script>
 <script lang="ts">
   // What ORBIT did for this answer, one line each. A line opens to show what came back.
@@ -21,9 +23,10 @@
     opened[step.search!] = says;
   }
   async function undo(change: number) {
+    delete refused[change];
     try {
       undone[change] = (await api<{ response: string }>('/api/pc/undo', { id: change })).response;
-    } catch (error) { undone[change] = error instanceof Error ? error.message : String(error); }
+    } catch (error) { refused[change] = error instanceof Error ? error.message : String(error); }
   }
   const said = { done: 'done', failed: 'did not work', asked: 'waiting for you', running: 'working' };
 </script>
@@ -35,7 +38,7 @@
         <summary>{#if icon[step.state]}<Icon name={icon[step.state]!} />{:else}<i></i>{/if}<span>{step.label}</span><span class="sr">, {said[step.state]}</span></summary>
         {#if step.detail}<pre>{step.detail}</pre>{/if}
       </details>
-      {#if step.undo}<p role="status">{#if undone[step.undo]}{undone[step.undo]}{:else}<button class="link" onclick={() => undo(step.undo!)}>Undo</button>{/if}</p>{/if}
+      {#if step.undo}<p role="status">{#if undone[step.undo]}{undone[step.undo]}{:else}<button class="link" onclick={() => undo(step.undo!)}>Undo</button>{#if refused[step.undo]} <span class="bad">{refused[step.undo]}</span>{/if}{/if}</p>{/if}
       {#if step.files?.length}
         <ul class="files" aria-label="Files">{#each step.files as f, i (i)}<li><span><b>{f.name}</b><small>{f.folder}</small></span><button class="link" aria-label={`Open ${f.name}`} onclick={() => open(step, i, f.name)}>Open</button></li>{/each}</ul>
         <p role="status">{opened[step.search!] ?? ''}</p>

@@ -3,6 +3,7 @@
   import { lookOf } from '../lib/brain/scene';
   import { chat, type Live, type Message, type Used } from '../lib/chat.svelte';
   import { reader } from '../lib/reader.svelte';
+  import { view } from '../lib/view.svelte';
   import Asking from './Asking.svelte';
   import Steps from './Steps.svelte';
   import Text from './Text.svelte';
@@ -21,6 +22,12 @@
     return [s.write_per_s && `${s.write_per_s.toFixed(1)} tokens/s`, s.output_tokens && `${s.output_tokens.toLocaleString('en-GB')} tokens`, `${Math.round(s.seconds)} s`, s.model].filter(Boolean).join(', ');
   });
 
+  /** A note is opened to read. Everything else is shown in the brain. */
+  function show(id: string) {
+    if (/^notes:b\d+:/.test(id)) return view.go('memory', id.slice(6));
+    brain.picked = id;
+    brain.scene?.pick(id);
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -54,9 +61,9 @@
       <ol class="sources" aria-label="Sources">{#each sources as s, i (s.url)}<li><a href={s.url} target="_blank" rel="noopener noreferrer" onclick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); reader.go({ url: s.url }); }}><b>{i + 1}</b>{s.title || s.url}</a></li>{/each}</ol>
     {/if}
     {#if used.length}
-      <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} from memory</summary>
+      <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} {used.some((u) => u.id.startsWith('notes:')) ? 'from memory and notes' : 'from memory'}</summary>
         <ul>{#each used as u (u.id)}
-          <li><button style:--c={lookOf(u.id.split(':')[0]).css} onclick={() => { brain.picked = u.id; brain.scene?.pick(u.id); }}><i></i>{u.title}</button></li>
+          <li><button style:--c={lookOf(u.id.split(':')[0]).css} onclick={() => show(u.id)}><i></i>{u.title}</button></li>
         {/each}</ul>
       </details>
     {/if}

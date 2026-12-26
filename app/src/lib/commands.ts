@@ -3,6 +3,7 @@ export const COMMANDS: Command[] = [
   { name: 'compact', what: 'Sum up this chat so ORBIT has room again', more: 'what to keep' },
   { name: 'new', what: 'Start a new chat', always: true },
   { name: 'context', what: 'Show how full this chat is', always: true },
+  { name: 'brains', what: 'Choose the brains and repos for this chat', always: true },
   { name: 'think', what: 'Turn thinking first on or off', always: true },
   { name: 'model', what: 'Choose the model and its context', always: true },
   { name: 'retry', what: 'Write the last answer again' },

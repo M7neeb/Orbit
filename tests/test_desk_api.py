@@ -188,6 +188,8 @@ def test_real_commands(monkeypatch, tmp_path):
     assert run("cmd /c exit 3", str(tmp_path))[0] == 3
     code, out = run("Get-Item nothing-here", str(tmp_path))
     assert code == 1 and "nothing-here" in out
+    assert run("cmd /c exit 0; Get-Item nothing-here", str(tmp_path))[0] == 1
+    assert run("cmd /c exit 3; Write-Output fine", str(tmp_path)) == (0, "fine")
     assert run("Start-Sleep 30", str(tmp_path), 1)[0] is None
 
 

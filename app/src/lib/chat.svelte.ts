@@ -1,4 +1,5 @@
 import { api, ApiError, lines } from './api';
+import type { Sees } from './brains.svelte';
 import { reader } from './reader.svelte';
 import { view } from './view.svelte';
 
@@ -46,6 +47,9 @@ class Chat {
   draft = $state('');
   /** The message that is being changed. */
   editing = $state<number | null>(null);
+  /** The brains ORBIT may look into in this chat. Null in a new chat where nothing was chosen. */
+  sees = $state.raw<Sees | null>(null);
+  choosing = $state(false);
   /** Goes up whenever ORBIT may hold something new. */
   changed = $state(0);
   private watcher: AbortController | null = null;
@@ -79,6 +83,18 @@ class Chat {
     void this.refresh();
   }
 
+  setSees(sees: Sees): void {
+    const id = this.id, before = this.sees;
+    this.sees = sees;
+    // A new chat takes it along with its first message.
+    if (!this.messages.length && !this.live) return;
+    api<Sees>('/api/chat/sees', { conversation_id: id, ...sees }).catch((error) => {
+      if (this.id !== id) return;
+      this.sees = before;
+      this.problem = says(error);
+    });
+  }
+
   fresh(): void {
     this.leave();
     this.id = newId();
@@ -110,6 +126,8 @@ class Chat {
     this.live = null;
     this.goesOn = false;
     this.editing = null;
+    this.sees = null;
+    this.choosing = false;
     this.problem = this.note = '';
     // Chosen for one chat only.
     this.thinkChosen = false;
@@ -118,9 +136,10 @@ class Chat {
 
   private async sync(id: string): Promise<void> {
     try {
-      const { messages, running } = await api<{ messages: Message[]; running: boolean }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
+      const { messages, running, sees } = await api<{ messages: Message[]; running: boolean; sees: Sees }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
       if (this.id !== id) return;
       this.messages = messages.filter((m) => m.status !== 'running');
+      if (messages.length) this.sees = sees;
       if (running && !this.watcher) void this.watch(id, null);
     } catch (error) {
       if (this.id === id) this.problem = says(error);
@@ -135,7 +154,7 @@ class Chat {
     if (edit !== null) this.messages = before.slice(0, before.findIndex((m) => m.id === edit));
     this.messages = [...this.messages, { id: 0, role: 'user', content: text }];
     if (ready === undefined) [this.draft, this.editing] = ['', null];
-    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }) });
+    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }), ...(!before.length && this.sees && { sees: this.sees }) });
     if (refused === null) return;
     // Nothing was sent: what was typed must not be lost.
     this.messages = before;

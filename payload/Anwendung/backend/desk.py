@@ -96,9 +96,15 @@ class Desk:
             raise DeskError("ORBIT only works with files on this PC.")
         if ":" in str(given)[len(given.drive):]:
             raise DeskError("This is not a file name.")
+        # Windows drops dots and spaces at the end, so ".git." would become ".git".
+        if any(p != p.rstrip(". ") for p in given.parts if p != ".."):
+            raise DeskError("Names cannot end with a dot or a space.")
         if not given.is_absolute():
-            tries = [f / given for f in self.folders]
-            given = next((t for t in tries if t.exists()), tries[0])
+            first = given.parts[0].lower() if given.parts else ""
+            # "Papers/list.txt" can also mean the list right in the allowed folder Papers.
+            named = [f.joinpath(*given.parts[1:]) for f in self.folders if f.name.lower() == first and not (f / given.parts[0]).exists()]
+            tries = [*(f / given for f in self.folders), *named]
+            given = next((t for t in tries if t.exists()), (named or tries)[0])
         path = Path(os.path.realpath(given))
         if not any(inside(path, Path(os.path.realpath(f))) for f in self.folders):
             raise DeskError(f"{path} is outside the folders the user has allowed: {', '.join(map(str, self.folders))}. They can add one on the PC screen.")
@@ -121,12 +127,15 @@ class Desk:
 # Text --------------------------------------------------------------------------------------------------
 def decode(raw: bytes) -> tuple[str, str]:
     """The text and its encoding."""
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16"), "utf-16"
+    try:
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return raw.decode("utf-16"), "utf-16"
+        if raw.startswith(b"\xef\xbb\xbf"):
+            return raw.decode("utf-8-sig"), "utf-8-sig"
+    except UnicodeDecodeError:
+        raise DeskError("The text in this file is damaged.") from None
     if b"\0" in raw[:8000]:
         raise DeskError("This is not a text file.")
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw.decode("utf-8-sig"), "utf-8-sig"
     try:
         return raw.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
@@ -152,7 +161,7 @@ def read(path: Path, from_line: int = 1) -> str:
         raise DeskError(f"The file has only {len(lines)} lines.")
     out, size, at = [], 0, first - 1
     while at < len(lines) and (not out or size + len(lines[at]) < PAGE):
-        out.append(lines[at][:PAGE])
+        out.append(lines[at] if len(lines[at]) <= PAGE else f"{lines[at][:PAGE]}\n(line {at + 1} goes on for {len(lines[at]) - PAGE:,} more characters)")
         size += len(lines[at]) + 1
         at += 1
     more = f"\n(lines {first} to {at} of {len(lines)}; go on with from_line {at + 1})" if at < len(lines) else ""
@@ -229,7 +238,11 @@ def moved(con: sqlite3.Connection, path: str, target: str, conversation_id: str)
 
 def tidy(con: sqlite3.Connection, store: Path) -> None:
     for row in con.execute("SELECT id FROM pc_changes WHERE id<=(SELECT MAX(id) FROM pc_changes)-?", (KEEP_CHANGES,)).fetchall():
-        (store / str(row[0])).unlink(missing_ok=True)
+        try:
+            (store / str(row[0])).unlink(missing_ok=True)
+        except OSError:
+            # Tried again next time. A change that was just made must not lose its way back over this.
+            continue
         con.execute("DELETE FROM pc_changes WHERE id=?", (row[0],))
 
 

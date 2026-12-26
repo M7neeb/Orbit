@@ -78,15 +78,15 @@ def test_memory(orbit, tmp_path, size):  # noqa: F811
         assert [f["text"] for f in api("/api/memory")[1]["memories"]] == ["Likes black tea"]
 
         api("/api/chat", {"message": "Wann fährt der Zug nach Dortmund?", "conversation_id": "zug"})
-        search = page.get_by_label("Search facts and old chats")
+        search = page.get_by_label("Search facts, old chats and notes")
         search.fill("Dortmund")
         page.get_by_role("button", name="Dortmund").first.click()
         page.get_by_role("heading", name="Wann fährt der Zug").wait_for()
         assert "#/chat/zug" in page.url
         page.go_back()
-        page.get_by_label("Search facts and old chats").fill("qqqq zzzz")
+        page.get_by_label("Search facts, old chats and notes").fill("qqqq zzzz")
         page.get_by_text("Nothing found for").wait_for()
-        page.get_by_label("Search facts and old chats").fill("black tea")
+        page.get_by_label("Search facts, old chats and notes").fill("black tea")
         page.get_by_role("heading", name="Facts").wait_for()
         page.get_by_role("button", name="Forget Likes black tea").click()
         page.get_by_role("group", name="Forget this?").get_by_role("button", name="Forget").click()

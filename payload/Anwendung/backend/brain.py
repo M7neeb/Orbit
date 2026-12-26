@@ -7,6 +7,7 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Request
 
+from . import brains
 from . import main as orbit
 
 router = APIRouter()
@@ -64,6 +65,9 @@ def collect(con: sqlite3.Connection) -> dict:
     for row in con.execute("SELECT id,title,created_at FROM plan_events WHERE calendar IS NULL"):
         add("plans", f"e{row['id']}", row["title"], row["created_at"])
 
+    more, pairs = brains.dots(con)
+    nodes += more
+    links += pairs
     known = {n["id"] for n in nodes}
     links = [pair for pair in links if pair[0] in known and pair[1] in known]
     totals = {"notes": len(nodes), "links": len(links), "parts": sum(n for node in nodes for _, n in node["parts"])}

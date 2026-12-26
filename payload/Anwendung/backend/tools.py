@@ -40,6 +40,11 @@ class Turn:
     foreign: bool = False
     # Text from the user's own files or from a command. Everything but a change that can be undone asks after it, too.
     local: bool = False
+    # Text from the user's notes. ORBIT is as careful with it, but still learns from what the user wrote.
+    notes: bool = False
+    # The brains this chat may look into, and the numbers of those it did.
+    brains: list[dict] = field(default_factory=list)
+    read_from: set[int] = field(default_factory=set)
     private: bool = False
     skill: bool = False
     asks: list[dict] = field(default_factory=list)
@@ -379,7 +384,7 @@ async def web_search(turn: Turn, a: dict) -> str:
 async def web_read(turn: Turn, a: dict) -> str:
     url = a["url"] if re.match(r"https?://", a["url"], re.I) else "https://" + a["url"]
     # An address put together after reading foreign text could carry the user's data to a stranger.
-    if (turn.foreign or turn.local) and clean_url(url) not in turn.known_urls:
+    if (turn.foreign or turn.local or turn.notes) and clean_url(url) not in turn.known_urls:
         raise ToolError("Only addresses from the search results, from a page that was read, or from the user can be opened now.")
     try:
         page = await _orbit().read_web_page(url)
@@ -471,13 +476,13 @@ async def pc_run(turn: Turn, action: dict) -> Result:
     for name, fits in pc.ACTIONS.get(action["action"], {}).items():
         if name in action and not fits(action[name]):
             raise ToolError(f"This cannot be used: {str(action[name])[:100]!r}.")
-    if (turn.foreign or turn.local) and any(desk.on_network(v) for v in action.values() if isinstance(v, str)):
+    if (turn.foreign or turn.local or turn.notes) and any(desk.on_network(v) for v in action.values() if isinstance(v, str)):
         return ask_first(turn, "pc", action, orbit.pc_what(action) + "?")
     risky = action["action"] in pc.ALWAYS_ASK
     if action["action"] in pc.PATH_ACTIONS and not orbit.pc_path_problem(action):
         risky = orbit.pc_risky(action)
     undoable = not turn.foreign and action["action"] in pc.PATH_ACTIONS and orbit.pc_undoable(action)
-    if (turn.foreign or turn.local) and not risky and not undoable and action["action"] != "cancel_power":
+    if (turn.foreign or turn.local or turn.notes) and not risky and not undoable and action["action"] != "cancel_power":
         return ask_first(turn, "pc", action, orbit.pc_what(action) + "?")
     return reply(await orbit.run_pc(action, turn.origin, turn.conversation_id), turn)
 
@@ -657,6 +662,40 @@ async def window_now(origin: str, a: dict) -> str:
     return f"Pressed “{a['name']}” in {a['title']}." if a["does"] == "press" else f"Filled in “{a['name']}” in {a['title']}."
 
 
+# Brains and repos -----------------------------------------------------------------------------------
+def brains_now():
+    from . import brains
+    return brains
+
+
+@tool("Searches the notes and repos the user has opened for this chat, by words and by meaning.", {"words": S}, "words", lambda a: f"Notes about “{a['words']}”")
+async def brain_search(turn: Turn, a: dict) -> str:
+    brains, orbit = brains_now(), _orbit()
+    vector = await orbit.embed_one(a["words"])
+    hits = await asyncio.to_thread(brains.search, a["words"], [b["id"] for b in turn.brains], vector, 10, 0.3)
+    found, _ = brains.as_notes(hits, turn.brains, 12_000)
+    turn.notes = True
+    turn.read_from.update(h["brain"] for h in hits)
+    return found or "Nothing found. Try other words, or list a folder with brain_read."
+
+
+@tool("Reads a note or file from the notes and repos opened for this chat, or lists a folder. A note is found by its path or by its title.",
+      {"name": text("path or title; the name of a brain or repo lists what is in it"), "from_line": {"type": "integer"}}, "name", lambda a: f"Read {a['name']}")
+async def brain_read(turn: Turn, a: dict) -> str:
+    brains = brains_now()
+    turn.notes = True
+    try:
+        brain, _, out = await asyncio.to_thread(brains.read, turn.brains, a["name"], a.get("from_line", 1))
+    except brains.NotThere as exc:
+        listed = await asyncio.to_thread(brains.listing, turn.brains, a["name"])
+        if listed is None:
+            raise ToolError(str(exc)) from None
+        turn.read_from.update(b["id"] for b in turn.brains)
+        return listed
+    turn.read_from.add(brain["id"])
+    return FOREIGN + out
+
+
 # Skills -------------------------------------------------------------------------------------------
 @tool("Uses one of the user's skills: instructions for a certain kind of work.", {"name": S, "request": text("what the user wants")}, "name request", lambda a: f"Skill: {a['name']}")
 async def use_skill(turn: Turn, a: dict) -> Result:
@@ -717,7 +756,7 @@ async def call(turn: Turn, name: str, raw: Any, usable: list[Tool]) -> Result:
         if key in turn.done:
             return Result("You already did exactly this. Its result is above.", "failed")
         turn.done.add(key)
-        if chosen.question and (chosen.always_ask or (turn.foreign or turn.local and not chosen.undo) and name != "delete_item"):
+        if chosen.question and (chosen.always_ask or (turn.foreign or (turn.local or turn.notes) and not chosen.undo) and name != "delete_item"):
             return ask_first(turn, name, arguments, chosen.question(arguments), chosen.goes_on)
         result = await chosen.run(turn, arguments)
         return result if isinstance(result, Result) else Result(result)
