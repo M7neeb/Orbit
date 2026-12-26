@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
@@ -80,23 +81,32 @@ def runner(answers):
 
     def run(args):
         calls.append(args)
+        if args[:2] == ["serve", "status"]:
+            return answers.get("serving", (0, "null"))
         return answers.get(args[0], (1, "unknown"))
     run.calls = calls
     return run
 
 
 class Tailscale(unittest.TestCase):
+    def setUp(self):
+        # ORBIT also runs these from inside a server that was started with the stand-in.
+        clean = mock.patch.dict(os.environ)
+        clean.start()
+        self.addCleanup(clean.stop)
+        os.environ.pop("ORBIT_TAILSCALE_FAKE", None)
+
     def test_not_installed(self):
-        state = phone.tailscale_state(run=runner({}), exe=None)
+        state = phone.tailscale_state(8765, run=runner({}), exe=None)
         self.assertEqual(state, {"installed": False, "running": False, "url": None, "problem": "missing", "enable_url": None})
 
     def test_stopped(self):
         stopped = json.dumps({"BackendState": "Stopped", "Self": {"DNSName": "orbit-pc.tail1a2b.ts.net."}})
-        state = phone.tailscale_state(run=runner({"status": (0, stopped)}), exe="tailscale")
+        state = phone.tailscale_state(8765, run=runner({"status": (0, stopped)}), exe="tailscale")
         self.assertEqual((state["running"], state["problem"]), (False, "stopped"))
 
     def test_running(self):
-        state = phone.tailscale_state(run=runner({"status": (0, STATUS)}), exe="tailscale")
+        state = phone.tailscale_state(8765, run=runner({"status": (0, STATUS)}), exe="tailscale")
         self.assertEqual(state, {"installed": True, "running": True, "url": "https://orbit-pc.tail1a2b.ts.net",
                                  "problem": None, "enable_url": None})
 
@@ -104,7 +114,28 @@ class Tailscale(unittest.TestCase):
         run = runner({"status": (0, STATUS), "serve": (0, "Available within your tailnet: https://orbit-pc.tail1a2b.ts.net/")})
         state = phone.tailscale_serve(8765, run=run, exe="tailscale")
         self.assertEqual((state["url"], state["problem"]), ("https://orbit-pc.tail1a2b.ts.net", None))
-        self.assertIn(["serve", "--bg", "http://127.0.0.1:8765"], run.calls)
+        self.assertIn(["serve", "--bg", "--https=443", "http://127.0.0.1:8765"], run.calls)
+
+    def test_an_address_another_program_uses_is_left_alone(self):
+        def site(port, target):
+            return {"TCP": {str(port): {"HTTPS": True}}, "Web": {f"orbit-pc.tail1a2b.ts.net:{port}": {"Handlers": {"/": {"Proxy": target}}}}}
+
+        others = {**site(8443, "http://127.0.0.1:8080"), "Foreground": {"7e46": site(443, "http://127.0.0.1:56243")}}
+        run = runner({"status": (0, STATUS), "serving": (0, json.dumps(others)), "serve": (0, "ok")})
+        state = phone.tailscale_serve(8765, run=run, exe="tailscale")
+        self.assertEqual((state["url"], state["problem"]), ("https://orbit-pc.tail1a2b.ts.net:10000", None))
+        self.assertEqual([c for c in run.calls if "--bg" in c], [["serve", "--bg", "--https=10000", "http://127.0.0.1:8765"]])
+
+        ours = {**site(10000, "http://127.0.0.1:8765"), "Foreground": others["Foreground"]}
+        run = runner({"status": (0, STATUS), "serving": (0, json.dumps(ours))})
+        self.assertEqual(phone.tailscale_state(8765, run=run, exe="tailscale")["url"], "https://orbit-pc.tail1a2b.ts.net:10000")
+        self.assertEqual(phone.tailscale_serve(8765, run=run, exe="tailscale")["url"], "https://orbit-pc.tail1a2b.ts.net:10000")
+        self.assertFalse([c for c in run.calls if "--bg" in c], "the address is there already")
+
+    def test_nothing_is_replaced_when_tailscale_does_not_say_what_it_serves(self):
+        run = runner({"status": (0, STATUS), "serving": (1, "boom"), "serve": (0, "ok")})
+        self.assertEqual(phone.tailscale_serve(8765, run=run, exe="tailscale")["problem"], "failed")
+        self.assertFalse([c for c in run.calls if "--bg" in c])
 
     def test_serve_not_allowed_yet(self):
         text = "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=abc123\n"
@@ -116,14 +147,11 @@ class Tailscale(unittest.TestCase):
         self.assertEqual(state["problem"], "failed")
         stopped = runner({"status": (0, json.dumps({"BackendState": "NeedsLogin", "Self": {}}))})
         self.assertEqual(phone.tailscale_serve(8765, run=stopped, exe="tailscale")["problem"], "stopped")
-        self.assertNotIn(["serve", "--bg", "http://127.0.0.1:8765"], stopped.calls, "nothing to serve while Tailscale is off")
+        self.assertFalse([c for c in stopped.calls if c[0] == "serve"], "nothing to serve while Tailscale is off")
 
     def test_fake_for_tests(self):
         os.environ["ORBIT_TAILSCALE_FAKE"] = json.dumps({"installed": True, "running": True, "url": "https://x.ts.net", "problem": None, "enable_url": None})
-        try:
-            self.assertEqual(phone.tailscale_serve(8765)["url"], "https://x.ts.net")
-        finally:
-            del os.environ["ORBIT_TAILSCALE_FAKE"]
+        self.assertEqual(phone.tailscale_serve(8765)["url"], "https://x.ts.net")
 
 
 class Secrets(unittest.TestCase):

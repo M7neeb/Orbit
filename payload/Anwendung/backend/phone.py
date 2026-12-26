@@ -130,7 +130,38 @@ def _fake() -> Optional[dict]:
     return json.loads(raw) if raw else None
 
 
-def tailscale_state(run: Optional[Callable] = None, exe: Optional[str] = "") -> dict:
+# Phones reach a page on any of these. The first one gives the shortest address.
+HTTPS_PORTS = (443, 8443, 10000, *range(8766, 8776))
+
+
+def _serving(run: Callable) -> Optional[dict[int, str]]:
+    """Which local address stands behind each HTTPS port of the Tailscale name, also those other programs set up.
+    None when Tailscale does not say."""
+    code, out = run(["serve", "status", "--json"])
+    try:
+        config = (json.loads(out) or {}) if code == 0 else None
+    except ValueError:
+        config = None
+    if config is None:
+        return None
+    ports: dict[int, str] = {}
+    for part in (config, *(config.get("Foreground") or {}).values()):
+        ports.update({int(p): "" for p in part.get("TCP") or {}})
+        for name, site in (part.get("Web") or {}).items():
+            root = (site.get("Handlers") or {}).get("/") or {}
+            ports[int(name.rsplit(":", 1)[1])] = root.get("Proxy") or ""
+    return ports
+
+
+def _behind(ports: Optional[dict[int, str]], target: str) -> Optional[int]:
+    return next((p for p, address in (ports or {}).items() if address == target), None)
+
+
+def _address(name: str, port: Optional[int]) -> str:
+    return f"https://{name}" + (f":{port}" if port not in (None, 443) else "")
+
+
+def tailscale_state(port: int, run: Optional[Callable] = None, exe: Optional[str] = "") -> dict:
     if (fake := _fake()) is not None:
         return fake
     exe = find_exe() if exe == "" else exe
@@ -145,7 +176,7 @@ def tailscale_state(run: Optional[Callable] = None, exe: Optional[str] = "") -> 
     if status.get("BackendState") != "Running":
         return _state(problem="stopped")
     name = (status.get("Self") or {}).get("DNSName", "").rstrip(".")
-    return _state(running=True, url=f"https://{name}" if name else None)
+    return _state(running=True, url=_address(name, _behind(_serving(run), f"http://127.0.0.1:{port}")) if name else None)
 
 
 def tailscale_serve(port: int, run: Optional[Callable] = None, exe: Optional[str] = "") -> dict:
@@ -153,12 +184,19 @@ def tailscale_serve(port: int, run: Optional[Callable] = None, exe: Optional[str
         return fake
     exe = find_exe() if exe == "" else exe
     run = run or (lambda args: _run(exe, args))
-    state = tailscale_state(run=run, exe=exe)
+    state = tailscale_state(port, run=run, exe=exe)
     if not state["running"]:
         return state
-    code, out = run(["serve", "--bg", f"http://127.0.0.1:{port}"])
-    if code == 0:
+    target, taken = f"http://127.0.0.1:{port}", _serving(run)
+    if _behind(taken, target):
         return state
+    # Another program may already use the address. Its entry stays as it is.
+    free = next((p for p in HTTPS_PORTS if p not in taken), None) if taken is not None else None
+    if free is None:
+        return {**state, "problem": "failed"}
+    code, out = run(["serve", "--bg", f"--https={free}", target])
+    if code == 0:
+        return {**state, "url": state["url"] and _address(state["url"].removeprefix("https://"), free)}
     link = _ENABLE_URL.search(out)
     if link:
         return {**state, "problem": "https_off", "enable_url": link[0]}

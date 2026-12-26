@@ -470,7 +470,7 @@ async def phone_overview(request: Request):
     pc_only(request)
     with db() as con:
         found = {"devices": phone.devices(con), "pairing": phone.current_code(con, local_now())}
-    return {**found, "tailscale": await asyncio.to_thread(phone.tailscale_state)}
+    return {**found, "tailscale": await asyncio.to_thread(phone.tailscale_state, request.scope["server"][1])}
 
 
 @app.post("/api/phone/connect")
@@ -487,7 +487,7 @@ async def phone_connect(request: Request):
 async def phone_qr(request: Request):
     pc_only(request)
     import segno
-    url = (await asyncio.to_thread(phone.tailscale_state)).get("url")
+    url = (await asyncio.to_thread(phone.tailscale_state, request.scope["server"][1])).get("url")
     if not url:
         raise HTTPException(status_code=404, detail="Tailscale is not connected yet.")
     svg = io.BytesIO()

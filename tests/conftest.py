@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import shutil
 import socket
 import stat
@@ -18,10 +19,20 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 
 
+# The real Tailscale of this computer is never asked or changed.
+NO_TAILSCALE = {"installed": False, "running": False, "url": None, "problem": "missing", "enable_url": None}
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    # Below the range the system hands out to every connection, so nobody takes it before the server starts.
+    while True:
+        port = random.SystemRandom().randrange(20000, 32000)
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
 
 
 def wait_for(url: str, proc: subprocess.Popen, log: Path, seconds: float = 30) -> None:
@@ -43,7 +54,7 @@ def start(args: list[str], cwd: Path, url: str, log: Path, env: dict | None = No
     # then blocks the server.
     with log.open("w") as out:
         proc = subprocess.Popen([sys.executable, "-m", "uvicorn", *args], cwd=cwd,
-                                stdout=out, stderr=subprocess.STDOUT, text=True, env={**os.environ, **(env or {})})
+                                stdout=out, stderr=subprocess.STDOUT, text=True, env={"ORBIT_TAILSCALE_FAKE": json.dumps(NO_TAILSCALE), **os.environ, **(env or {})})
     wait_for(url, proc, log)
     return proc
 
