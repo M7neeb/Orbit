@@ -45,7 +45,9 @@ def test_connect_a_phone_and_lose_it_again(orbit, tmp_path):
         assert page.get_by_role("button", name="Not now").count() == 0, "asked once, not at every start"
         phone = api("/api/phone")[1]["devices"][0]
         api(f"/api/phone/devices/{phone['id']}", method="DELETE")
-        page.get_by_role("heading", name="Connect this phone").wait_for()  # at the next thing the page asks
+        # The page asks when the phone is picked up, otherwise every 30 seconds.
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.get_by_role("heading", name="Connect this phone").wait_for(timeout=70_000)
         assert not errors, errors
 
 
