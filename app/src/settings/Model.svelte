@@ -106,7 +106,7 @@
       <h3><label for="model">Model</label></h3>
       {#if e.llama.models.length}
         <select id="model" class="in" disabled={engine.busy} value={e.llama.model ?? ''} onchange={(ev) => set({ model: ev.currentTarget.value })}>
-          {#if !e.llama.models.some((m) => m.path === e.llama.model)}<option value={e.llama.model ?? ''} disabled>{e.llama.model ? 'The chosen file is gone' : 'Choose a model'}</option>{/if}
+          {#if !e.llama.models.some((m) => m.path === e.llama.model)}<option value={e.llama.model ?? ''} disabled>{!e.llama.model ? 'Choose a model' : e.problems.some((p) => p.code === 'model_missing') ? 'The chosen file is gone' : e.connection === 'llama' ? e.model : 'The model chosen before'}</option>{/if}
           {#each e.llama.models as m (m.path)}<option value={m.path}>{m.name}, {size(m.size)}</option>{/each}
         </select>
       {:else}<p class="quiet">ORBIT finds no model files (.gguf) yet. Add the folder they are in.</p>{/if}

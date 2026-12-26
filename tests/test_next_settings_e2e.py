@@ -37,6 +37,11 @@ def test_model_and_context(orbit, tmp_path, llama, size):  # noqa: F811
         page.reload()
         assert page.get_by_label("Context size").input_value() == "8192"
         assert page.get_by_role("radio", name="llama.cpp").is_checked() and "Qwen4-35B" in page.get_by_label("Model", exact=True).locator("option:checked").inner_text()
+        page.route("**/api/engine", lambda r: r.fulfill(json=(lambda e: {**e, "llama": {**e["llama"], "models": [{"path": "C:/x.gguf", "name": "x", "size": 1}]}})(r.fetch().json())))
+        page.reload()
+        assert page.get_by_label("Model", exact=True).locator("option:checked").inner_text() == "Qwen4-35B", "it is there, only not in a listed folder"
+        page.unroute("**/api/engine")
+        page.reload()
         page.get_by_role("button", name="Find the fastest setup").click()
         page.get_by_text("The best setup for this model is").wait_for(timeout=60_000)
         page.get_by_label("Folder with model files").fill("Z:/nothing here")
