@@ -616,12 +616,15 @@ export class Scene {
           last = ly;
           if (area.quiet) d.globalAlpha = alpha;
           else {
-            const reach = small ? 20 : 46, end = x + side * reach;
+            const reach = small ? 20 : 46;
+            d.font = `500 14px ${FONT}`;
+            const room = d.measureText(group.name).width + 8;
+            const end = side > 0 ? Math.min(x + reach, area.right - room) : Math.max(x - reach, area.left + room);
             const w = this.tag(end + side * 4, ly, group.name, small ? '' : this.now.per[g].toLocaleString('en-GB'), color, alpha, side);
             d.strokeStyle = 'rgba(255,255,255,.75)';
             d.beginPath();
             d.moveTo(x + side * 8, y + (ly - y) * 0.25);
-            d.lineTo(x + side * reach * 0.6, ly);
+            d.lineTo(x + (end - x) * 0.6, ly);
             d.lineTo(end + side * (w + 4), ly);
             d.stroke();
           }

@@ -6,6 +6,7 @@
   import { placeOf, view } from '../lib/view.svelte';
   import Composer from '../parts/Composer.svelte';
   import Icon from '../parts/Icon.svelte';
+  import Today from '../parts/Today.svelte';
   import Turn from '../parts/Turn.svelte';
   let { answer = $bindable(false) }: { answer: boolean } = $props();
 
@@ -67,6 +68,8 @@
 {/if}
 {#if brain.problem}<p class="trouble bad" role="alert">{brain.problem} <button class="link" onclick={() => brain.load()}>Try again</button></p>{/if}
 
+{#if !node && !(answer && question)}<Today />{/if}
+
 {#if report && !empty}
   <div class={["time", { covered: answer || node }]}>
     <div>
@@ -127,6 +130,9 @@
     :global(.typing) .ask { bottom: calc(var(--keys) + 10px); }
     :global(.typing) .time { display: none; }
     .time { left: 16px; right: 16px; width: auto; top: calc(46vh + 52px); }
+    /* Your day needs the room more than the numbers do. */
+    .time p { display: none; }
     .empty { top: 30vh; transform: translate(-50%, -50%); }
   }
+  @media (max-width: 380px) { .shapes { right: 4px; } .shapes button { padding: 0 6px; font-size: 13px; } }
 </style>

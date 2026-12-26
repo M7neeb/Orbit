@@ -2812,6 +2812,14 @@ async def mail_list(q: str = Query(default="", max_length=200), account: Optiona
     return {"mails": [mail_row(r) for r in rows], "accounts": [mail_public(a) for a in mail_accounts()]}
 
 
+@app.get("/api/mail/new")
+async def mail_new():
+    """Unread mail of the last week that a person wrote. For the start screen."""
+    week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    with db() as con:
+        return {"new": con.execute("SELECT COUNT(*) FROM mail_messages WHERE seen=0 AND bulk=0 AND date>=?", (week,)).fetchone()[0]}
+
+
 async def mail_mark_seen(account: dict, uid: int) -> None:
     password = await asyncio.to_thread(mail_password, account["id"])
     if not password:

@@ -49,7 +49,9 @@
       return { x: (232 + right) / width - 1, y: 0.04, far: Math.max(3.75, (3.75 * 1.15 * height * 0.56) / Math.max(120, room)), left: 240, right, top: 60, bottom: height - 40, quiet: view.screen !== 'chat' };
     }
     const panel = covered ? (width <= 1180 ? 360 : 456) : 0;
-    return { x: panel ? (232 + width - panel) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - panel - 20, top: 64, bottom: height - 160 };
+    // Your day stands on the right. In a narrow window the brain moves into the room beside it.
+    const beside = panel || (width <= 1180 ? 292 : 0);
+    return { x: beside ? (232 + width - beside) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - (panel || 292) - 20, top: 64, bottom: height - 160 };
   });
   const frame = $derived<Frame>({ ...place, behind: view.screen !== 'brain' });
 
@@ -61,7 +63,7 @@
   $effect(() => { chat.changed; plan.changed; void brain.load(); });
   $effect(() => {
     chat.changed;
-    if (showsChat(view.screen)) return;
+    if (view.screen === 'chat') return;
     void untrack(() => plan.retry());
     const again = setInterval(() => { if (!document.hidden) void plan.load(); }, LOOK_AGAIN);
     return () => clearInterval(again);
@@ -97,7 +99,7 @@
       if (document.hidden) return;
       void chat.refresh();
       void brain.load();
-      if (!showsChat(view.screen)) void plan.load();
+      if (view.screen !== 'chat') void plan.load();
     };
     document.addEventListener('visibilitychange', shown);
     // The iPhone lays its keyboard over the page instead of making the page smaller.

@@ -430,3 +430,47 @@ def test_what_belongs_nowhere_and_what_comes_later(orbit, tmp_path):
         page.get_by_role("button", name="Show more").click()
         page.get_by_role("button", name="Meeting 7").wait_for()
         assert not errors, errors
+
+
+def test_the_start_shows_the_day(orbit, tmp_path, size):  # noqa: F811
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        page, errors = open_page(pw, api.url, size)
+        mine = page.get_by_role("region", name="Your day")
+        mine.get_by_text("Nothing left for today.").wait_for()
+        no_overflow(page)
+
+        api("/api/plan/events", {"title": "Trip to Munich", "date": day(3), "time": "06:12"})
+        api("/api/plan/events", {"title": "Holiday", "date": day(20)})
+        page.reload()
+        mine.get_by_role("button", name="Trip to Munich").wait_for()
+        assert mine.get_by_text("Holiday").count() == 0, "only the next one"
+
+        api("/api/plan/events", {"title": "Christmas market", "date": day(0), "place": "Cologne"})
+        api("/api/plan/tasks", {"title": "Send the form", "due_date": day(-2)})
+        for n in range(6):
+            api("/api/plan/tasks", {"title": f"Task {n}", "due_date": day(0)})
+        with sqlite3.connect(next(tmp_path.rglob("orbit.db"))) as con:
+            now = dt.datetime.now(dt.timezone.utc)
+            for uid, seen, bulk, date in ((1, 0, 0, now), (2, 1, 0, now), (3, 0, 1, now), (4, 0, 0, now - dt.timedelta(days=30))):
+                con.execute("INSERT INTO mail_messages(account,uid,from_name,subject,date,seen,bulk) VALUES('a',?,'Lisa','Hi',?,?,?)", (uid, date.isoformat(), seen, bulk))
+        page.reload()
+        mine.get_by_role("button", name="Christmas market").wait_for()
+        assert mine.get_by_text("Trip to Munich").count() == 0, "today is not empty any more"
+        assert mine.get_by_role("checkbox").count() == 4
+        mine.get_by_role("button", name="3 more tasks").wait_for()
+        mine.get_by_role("button", name="1 new mail", exact=True).wait_for()
+        no_overflow(page)
+
+        mine.get_by_role("checkbox", name="Send the form").click()
+        mine.get_by_text("Done: Send the form").wait_for()
+        assert [t["title"] for t in plan(api, "tasks") if t["done_at"]] == ["Send the form"]
+        mine.get_by_role("button", name="Undo").click()
+        mine.get_by_role("checkbox", name="Send the form").wait_for()
+        assert not [t for t in plan(api, "tasks") if t["done_at"]]
+
+        mine.get_by_role("button", name="Christmas market").click()
+        page.get_by_role("heading", name="Calendar").wait_for()
+        page.go_back()
+        mine.get_by_role("button", name="Send the form").click()
+        page.get_by_label("Task", exact=True).wait_for()
+        assert errors == []
