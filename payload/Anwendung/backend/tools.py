@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sqlite3
 import time
@@ -564,22 +565,36 @@ async def pc_files(turn: Turn, a: dict) -> Result:
     return await pc_run(turn, action)
 
 
-def desk_now() -> desk.Desk:
-    return _orbit().pc_desk()
+def desk_now(turn: Turn) -> desk.Desk:
+    """The folders of the PC screen, and the brains of this chat whose files may be changed."""
+    return _orbit().pc_desk(more=[b["path"] for b in turn.brains if b["edit"]])
+
+
+def saw_file(turn: Turn, path: Path) -> None:
+    """A note counts as a note, whichever tool read it, so a brain that stays offline does so."""
+    places = {b["id"]: Path(os.path.realpath(b["path"])) for b in turn.brains}
+    if of := [i for i, place in places.items() if desk.inside(path, place) or desk.inside(place, path)]:
+        turn.notes = True
+        turn.read_from.update(of)
+    else:
+        turn.local = True
 
 
 @tool("Reads a text file, or lists what is in a folder, in the folders the user has allowed.", {"path": S, "from_line": {"type": "integer"}}, "path", lambda a: f"Read {a['path']}")
 async def pc_file_read(turn: Turn, a: dict) -> str:
-    out = await asyncio.to_thread(desk.read, desk_now().path(a["path"]), a.get("from_line", 1))
-    turn.local = True
+    path = desk_now(turn).path(a["path"])
+    out = await asyncio.to_thread(desk.read, path, a.get("from_line", 1))
+    saw_file(turn, path)
     return FOREIGN + out
 
 
 @tool("Looks for words in the names and texts of files in the allowed folders.", {"words": S, "folder": S}, "words", lambda a: f"Files with “{a['words']}”")
 async def pc_file_search(turn: Turn, a: dict) -> str:
-    place = desk_now()
-    out = await asyncio.to_thread(desk.search, place, a["words"], place.path(a["folder"]) if a.get("folder") else None)
-    turn.local = True
+    place = desk_now(turn)
+    start = place.path(a["folder"]) if a.get("folder") else None
+    out = await asyncio.to_thread(desk.search, place, a["words"], start)
+    for folder in [start] if start else place.folders:
+        saw_file(turn, folder)
     return FOREIGN + out
 
 
@@ -590,13 +605,14 @@ def shown(value: str) -> str:
 
 async def change_file(turn: Turn, raw_path: str, new: Callable[[Path], bytes], what: str) -> Result:
     orbit = _orbit()
-    path = desk_now().path(raw_path)
+    path = desk_now(turn).path(raw_path)
 
     def work() -> int:
         with orbit.db() as con:
             return desk.write(con, orbit.PC_BEFORE, path, new(path), turn.conversation_id)
     number = await asyncio.to_thread(work)
     orbit.pc_record(turn.origin, {"action": what, "path": str(path)}, "done", number)
+    await brains_now().look_again()
     return Result(f"Saved {path}. The user can undo it.", extra={"undo": number})
 
 
@@ -840,6 +856,8 @@ async def confirmed(payload: dict, yes: bool) -> dict:
         return {"response": "Cancelled. Nothing was changed."}
     name, arguments = payload["tool"], payload["arguments"]
     turn = Turn(payload["origin"], payload["conversation_id"], "")
+    with _orbit().db() as con:
+        turn.brains = brains_now().open_to(con, brains_now().sees(con, turn.conversation_id), turn.origin)
     if name == "delete_item":
         return {"response": delete_now(arguments["kind"], int(arguments["item"]), arguments["name"])}
     if name.startswith(("pc", "window")) and (blocked := _orbit().pc_blocked(turn.origin)):

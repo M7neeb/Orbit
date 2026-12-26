@@ -15,7 +15,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import AsyncIterator, Literal, Optional
+from typing import AsyncIterator, Literal, Optional, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -2183,13 +2183,14 @@ PC_BEFORE = ROOT / "Dateien_vorher"
 PC_LOOKED: dict[str, dict] = {}
 
 
-def pc_desk(everywhere: bool = False) -> desk.Desk:
-    return desk.Desk(settings.get("pc_folders", []), [APP_DIR, DB_PATH.parent.parent, CONFIG_PATH, PC_BEFORE], os.environ, everywhere or settings.get("pc_full") is True)
+def pc_desk(everywhere: bool = False, more: Sequence[str] = ()) -> desk.Desk:
+    return desk.Desk([*settings.get("pc_folders", []), *more], [APP_DIR, DB_PATH.parent.parent, CONFIG_PATH, PC_BEFORE], os.environ, everywhere or settings.get("pc_full") is True)
 
 
 def pc_undo(number: Optional[int], conversation_id: Optional[str], origin: str) -> str:
     with db() as con:
         text = desk.undo(con, PC_BEFORE, pc_desk(everywhere=True), number, conversation_id)
+    brains.LOOKED.clear()
     pc_record(origin, {"action": "undo", "text": text}, "done")
     return text
 
@@ -2416,6 +2417,8 @@ async def pc_execute(action: dict, origin: str, conversation_id: str) -> dict:
         detail = str(exc) if isinstance(exc, (RuntimeError, FileExistsError)) else ""
         return {"response": "That did not work." + (f" {detail}" if detail else "")}
     pc_record(origin, action, "done", change)
+    if name in pc.PATH_ACTIONS:
+        await brains.look_again()
     return {"response": text, **({"pc": extra} if extra else {})}
 
 

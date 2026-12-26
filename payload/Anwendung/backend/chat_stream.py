@@ -200,7 +200,7 @@ async def prepare(run: Run, off: str) -> list[dict]:
         await reading
         hits = await asyncio.to_thread(brains.search, run.question, list(may_see), vector)
         found, places = brains.as_notes(hits, run.turn.brains, min(9000, models.context_size() // 2))
-        notes.append(await asyncio.to_thread(brains.about, run.turn.brains))
+        notes.append(await asyncio.to_thread(brains.about, run.turn.brains, orbit.pc_blocked(run.origin) is None))
         if found:
             notes.append(found)
             run.turn.notes = True

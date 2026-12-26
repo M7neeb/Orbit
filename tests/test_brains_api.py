@@ -164,6 +164,11 @@ def test_on_the_screens(orbit, data, llama, vault, repo, size):  # noqa: F811
             page.get_by_role("button", name=folder.name).first.wait_for()
         page.get_by_role("button", name="Mind", expanded=False).click()
         assert page.get_by_role("switch", name="Keep offline").get_attribute("aria-checked") == "true"
+        edit = page.get_by_role("switch", name="ORBIT may change files")
+        assert edit.get_attribute("aria-checked") == "false"
+        edit.click()
+        page.get_by_text("Each change can be undone").wait_for()
+        assert api("/api/brains")[1]["minds"][0]["edit"] is True
         page.goto(api.url + "/#/chat")
         line = page.get_by_role("button", name="Sees your memory and Mind")
         line.click()

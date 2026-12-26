@@ -72,6 +72,9 @@ def init(con: sqlite3.Connection) -> None:
                 "auto INTEGER NOT NULL DEFAULT 1, offline INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)")
     if "mind" not in {row[1] for row in con.execute("PRAGMA table_info(brains)")}:
         con.execute("ALTER TABLE brains ADD COLUMN mind INTEGER")
+    for table in ("brains", "minds"):
+        if "edit" not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN edit INTEGER NOT NULL DEFAULT 0")
     # Before there were brains with several folders, each folder was one.
     for row in con.execute("SELECT id,name,auto,offline FROM brains WHERE mind IS NULL ORDER BY id").fetchall():
         con.execute("UPDATE brains SET mind=? WHERE id=?", (new_mind(con, row[1], row[2], row[3]), row[0]))
@@ -287,6 +290,14 @@ async def refresh(found: list[dict], wait: float = WAIT_S) -> None:
         MEANING["task"] = orbit.spawn_background(add_vectors())
 
 
+async def look_again() -> None:
+    """ORBIT changed a file itself, so the brains are read again at once."""
+    LOOKED.clear()
+    with orbit.db() as con:
+        found = all_brains(con)
+    await refresh(found, 1)
+
+
 async def add_vectors() -> None:
     """Prepares the notes for searching by meaning, bit by bit and only while nobody waits for an answer. Code is found by its words."""
     if mem.np is None:
@@ -474,8 +485,8 @@ def as_notes(hits: list[dict], found: list[dict], room: int) -> tuple[str, list[
             + "\n\n".join(lines)), used
 
 
-def about(found: list[dict]) -> str:
-    """Which brains there are to look into. A repo also says what is in it."""
+def about(found: list[dict], can_edit: bool = True) -> str:
+    """Which brains there are to look into, and whether their files may be changed. A repo also says what is in it."""
     lines = []
     con = index()
     try:
@@ -485,10 +496,16 @@ def about(found: list[dict]) -> str:
             if b["kind"] == "repo":
                 tops = [r[0] for r in con.execute("SELECT DISTINCT CASE WHEN instr(path,'/') THEN substr(path,1,instr(path,'/')) ELSE path END AS top FROM files WHERE brain=? ORDER BY top LIMIT 25", (b["id"],))]
                 line += ": " + ", ".join(tops)
+            if b["edit"] and can_edit:
+                line += f"\n  You may change these files with pc_file_edit and pc_file_write. They are in {b['path']}"
             lines.append(line)
     finally:
         con.close()
-    return "The user lets you look into these with brain_search and brain_read:\n" + "\n".join(lines) if lines else ""
+    if not lines:
+        return ""
+    closed = "" if not can_edit or all(b["edit"] for b in found) else (
+        "\nWhere it does not say that you may change the files, you can only read them. The user can allow it: open the brain on the Brain screen and switch on “ORBIT may change files”.")
+    return "The user lets you look into these with brain_search and brain_read:\n" + "\n".join(lines) + closed
 
 
 class NotThere(Exception):
@@ -631,7 +648,7 @@ def public(con: sqlite3.Connection, here: bool) -> list[dict]:
     out = []
     for b in all_brains(con):
         gone = not Path(b["path"]).is_dir()
-        out.append({"id": b["id"], "name": b["name"], "kind": b["kind"], "offline": bool(b["offline"]), "auto": bool(b["auto"]), "mind": b["mind"], "files": counts.get(b["id"], 0),
+        out.append({"id": b["id"], "name": b["name"], "kind": b["kind"], "offline": bool(b["offline"]), "auto": bool(b["auto"]), "edit": bool(b["edit"]), "mind": b["mind"], "files": counts.get(b["id"], 0),
                     "reading": BUSY.get(b["id"]), "problem": "This folder is not there right now." if gone else None, "path": b["path"] if here else None})
     return out
 
@@ -654,6 +671,7 @@ def answer(request: Request) -> dict:
         for m in all_minds(con):
             own = [b for b in found if b["mind"] == m["id"]]
             minds.append({"id": m["id"], "name": m["name"], "color": m["color"], "shape": m["shape"], "auto": any(b["auto"] for b in own) if own else bool(m["auto"]),
+                          "edit": all(b["edit"] for b in own) if own else bool(m["edit"]),
                           "offline": any(b["offline"] for b in own) if own else bool(m["offline"])})
         return {"brains": found, "minds": minds, "usual": usual(con), "online": online(), "vaults": [v for v in vaults() if os.path.normcase(os.path.realpath(v["path"])) not in have] if here else []}
 
@@ -691,8 +709,8 @@ async def brains_add(body: NewBrain, request: Request):
             home = mind_of(con, add_mind(con, name, auto=int(kind != "repo")))
         else:
             home = mind_of(con, body.mind)
-        number = con.execute("INSERT INTO brains(name,kind,path,auto,offline,mind,created_at) VALUES(?,?,?,?,?,?,?)",
-                             (name, kind, str(path), home["auto"], home["offline"], home["id"], orbit.now_iso())).lastrowid
+        number = con.execute("INSERT INTO brains(name,kind,path,auto,offline,edit,mind,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                             (name, kind, str(path), home["auto"], home["offline"], home["edit"], home["id"], orbit.now_iso())).lastrowid
         join_chats(con, home["id"], number)
         added = dict(con.execute("SELECT * FROM brains WHERE id=?", (number,)).fetchone())
     await refresh([added])
@@ -703,8 +721,8 @@ def mind_of(con: sqlite3.Connection, number: int) -> dict:
     row = con.execute("SELECT * FROM minds WHERE id=?", (number,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="This brain is not there any more.")
-    own = con.execute("SELECT MAX(auto),MAX(offline) FROM brains WHERE mind=?", (number,)).fetchone()
-    return {**dict(row), **({"auto": own[0], "offline": own[1]} if own[0] is not None else {})}
+    own = con.execute("SELECT MAX(auto),MAX(offline),MIN(edit) FROM brains WHERE mind=?", (number,)).fetchone()
+    return {**dict(row), **({"auto": own[0], "offline": own[1], "edit": own[2]} if own[0] is not None else {})}
 
 
 def add_mind(con: sqlite3.Connection, name: str, auto: int = 1, color: str = "") -> int:
@@ -746,6 +764,7 @@ async def brains_change(number: int, body: BrainChange, request: Request):
             # Private notes stay private in the other brain, and a private brain makes what comes into it private.
             row = con.execute("SELECT offline FROM brains WHERE id=?", (number,)).fetchone()
             new.setdefault("offline", bool(home["offline"] or row and row[0]))
+            new["edit"] = bool(home["edit"])
         if "name" in new:
             new["name"] = free_name(new["name"].strip() or "Brain", {b["name"].lower() for b in all_brains(con) if b["id"] != number})
         for key, value in new.items():
@@ -802,6 +821,8 @@ class MindChange(BaseModel):
     shape: Optional[str] = None
     offline: Optional[bool] = None
     auto: Optional[bool] = None
+    # Whether ORBIT may change the files, not only read them.
+    edit: Optional[bool] = None
 
 
 @router.put("/api/minds/{number}")
@@ -818,7 +839,7 @@ async def minds_change(number: int, body: MindChange, request: Request):
             new["name"] = free_name(shown(new["name"]), {"orbit", *(m["name"].lower() for m in all_minds(con) if m["id"] != number)})
         for key, value in new.items():
             con.execute(f"UPDATE minds SET {key}=? WHERE id=?", (value, number))
-            if key in ("auto", "offline"):
+            if key in ("auto", "offline", "edit"):
                 con.execute(f"UPDATE brains SET {key}=? WHERE mind=?", (value, number))
     return await asyncio.to_thread(answer, request)
 

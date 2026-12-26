@@ -26,7 +26,7 @@
 
 <section>
   <h2>Brains and repos</h2>
-  <p class="quiet">Obsidian vaults, folders with notes and code repos that ORBIT may look into. It only reads them. A brain can hold several of them, and in every chat you choose what it sees.</p>
+  <p class="quiet">Obsidian vaults, folders with notes and code repos that ORBIT may look into. It only reads them until you let it change files in a brain. A brain can hold several of them, and in every chat you choose what it sees.</p>
   {#if brains.data}
     {#if brains.data.minds.length}
       <ul>{#each brains.data.minds as m (m.id)}

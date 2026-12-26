@@ -16,9 +16,9 @@ MAX_TEXT = 1_000_000
 PAGE = 12_000
 KEEP_CHANGES = 300
 # Never read or written, wherever they are: keys, other programs' data, and what git and PowerShell run by themselves.
-CLOSED = {".ssh", ".gnupg", ".aws", ".azure", ".kube", "appdata", ".git", "$recycle.bin", "windowspowershell", "powershell"}
+CLOSED = {".obsidian", ".ssh", ".gnupg", ".aws", ".azure", ".kube", "appdata", ".git", "$recycle.bin", "windowspowershell", "powershell"}
 # Open with full access to the PC.
-OPEN_IN_FULL = {"appdata"}
+OPEN_IN_FULL = {"appdata", ".obsidian"}
 SKIP = {"node_modules", "__pycache__", ".venv", "venv", "dist", "build", "target"}
 
 
@@ -111,7 +111,7 @@ class Desk:
             given = next((t for t in tries if t.exists()), (named or tries)[0])
         path = Path(os.path.realpath(given))
         if not self.full and not any(inside(path, Path(os.path.realpath(f))) for f in self.folders):
-            raise DeskError(f"{path} is outside the folders the user has allowed: {', '.join(map(str, self.folders))}. They can add one on the PC screen.")
+            raise DeskError(f"{path} is outside the folders the user has allowed: {', '.join(map(str, self.folders))}. They can add one on the PC screen, or allow it for a brain: open the brain on the Brain screen and switch on “ORBIT may change files”.")
         if problem := self.problem(path):
             raise DeskError(problem)
         return path

@@ -43,6 +43,7 @@
   <h3>This brain</h3>
   <div class="colors" role="group" aria-label="Colour">{#each Object.entries(COLORS).filter(([c]) => c !== 'white') as [color, look] (color)}<button aria-label={color} aria-pressed={mind.color === color} style:--c={look.css} onclick={async () => { await brain.look(`m${mind.id}`, { color }); void brains.load(); }}><i></i></button>{/each}</div>
   {#if here}<form class="quick" onsubmit={rename}><input class="in" bind:value={name} aria-label="Name of the brain" maxlength="40" autocomplete="off"><button class="b" disabled={brains.busy || !name.trim() || name.trim() === mind.name}>Rename</button></form>{/if}
+  <Switch label="ORBIT may change files" what={mind.edit ? 'Each change can be undone, and deleting asks you first' : 'Now it only reads them'} on={mind.edit} off={!here || brains.busy} onset={(edit) => set({ edit })} />
   <Switch label="Use in new chats" on={mind.auto} off={!here || brains.busy} onset={(auto) => set({ auto })} />
   <Switch label="Keep offline" what="Never sent to a model on the internet or to Telegram" on={mind.offline} off={!here || brains.busy} onset={(offline) => set({ offline })} />
   {#if here}<Sure what={mind.name} word="Remove" ask="Remove this brain? Your files stay as they are." off={brains.busy} onyes={() => drop(`/api/minds/${mind.id}`, folders.map((f) => f.id))} />{/if}
