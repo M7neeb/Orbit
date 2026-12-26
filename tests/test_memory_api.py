@@ -195,6 +195,44 @@ def test_backups(orbit, tmp_path):
         assert api("/api/health")[1]["app"] == "online"
 
 
+def test_an_update_copies_everything_first(orbit, tmp_path):
+    copies = tmp_path / "Backups_und_Versionen" / "Before updates"
+    with server(orbit, tmp_path) as api:
+        api("/api/memory", {"text": FACT})
+        assert api("/api/backup")[1]["before_updates"] is None and not copies.exists()
+    db = next(tmp_path.rglob("orbit.db"))
+    con = sqlite3.connect(db)
+    con.execute("UPDATE about SET value='0.9.0'")
+    # An older version did not have this column yet.
+    con.execute("ALTER TABLE conversations DROP COLUMN sees")
+    con.commit()
+    con.close()
+
+    # As if the disk were full: ORBIT starts, says so, and tries again next time.
+    copies.parent.mkdir(exist_ok=True)
+    copies.write_text("in the way", encoding="utf-8")
+    with server(orbit, tmp_path) as api:
+        assert "no_update_copy" in [p["code"] for p in api("/api/health")[1]["problems"]]
+        assert [f["text"] for f in api("/api/memory")[1]["memories"]] == [FACT]
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE conversations DROP COLUMN sees")
+    con.commit()
+    con.close()
+    copies.unlink()
+
+    for _ in range(2):
+        with server(orbit, tmp_path) as api:
+            assert "no_update_copy" not in [p["code"] for p in api("/api/health")[1]["problems"]]
+            assert api("/api/backup")[1]["before_updates"] == str(copies)
+            assert [f["text"] for f in api("/api/memory")[1]["memories"]] == [FACT]
+        [copy] = copies.iterdir()
+        assert copy.name.endswith(" 0.9.0") and (copy / "settings.json").is_file()
+    con = sqlite3.connect(copy / "orbit.db")
+    assert "sees" not in [r[1] for r in con.execute("PRAGMA table_info(conversations)")], "the copy is from before the change"
+    assert con.execute("SELECT text FROM memories").fetchall() == [(FACT,)]
+    con.close()
+
+
 def test_forgetting_in_the_same_chat_also_drops_it_from_the_recent_messages(orbit, tmp_path):
     with server(orbit, tmp_path) as api:
         say(orbit, api, "Merk dir, dass ich Espresso liebe.", ("remember", {"fact": "Der Nutzer liebt Espresso."}))

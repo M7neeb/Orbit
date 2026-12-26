@@ -10,6 +10,7 @@ import datetime
 import json
 import math
 import re
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -21,6 +22,7 @@ except ImportError:  # older installs updated without the new requirements
 EMBED_MODEL = "bge-m3"
 BACKUP_PREFIX = "ORBIT_Sicherung_"
 KEEP_BACKUPS = 14
+KEEP_UPDATE_COPIES = 3
 SAME_FACT = 0.9  # a new fact this close to an old one replaces it
 FORGET_MATCH = 0.6
 FACT_MATCH = 0.3
@@ -119,12 +121,7 @@ def score(query: str, text: str, query_vector: list[float] | None, blob: bytes |
     return word_score(query, text)
 
 
-# backups ------------------------------------------------------------------------------------------
-def backup(db_path: Path, folder: Path, today: datetime.date | None = None, keep: int = KEEP_BACKUPS) -> Path:
-    """Copy the database into the folder (consistent even while ORBIT writes) and keep the newest copies."""
-    today = today or datetime.date.today()
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{BACKUP_PREFIX}{today.isoformat()}.db"
+def _copy_database(db_path: Path, target: Path) -> None:
     partial = target.with_suffix(".db.teil")
     partial.unlink(missing_ok=True)
     source = sqlite3.connect(db_path)
@@ -135,9 +132,64 @@ def backup(db_path: Path, folder: Path, today: datetime.date | None = None, keep
         copy.close()
         source.close()
     partial.replace(target)
+
+
+# backups ------------------------------------------------------------------------------------------
+def backup(db_path: Path, folder: Path, today: datetime.date | None = None, keep: int = KEEP_BACKUPS) -> Path:
+    """Copy the database into the folder (consistent even while ORBIT writes) and keep the newest copies."""
+    today = today or datetime.date.today()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{BACKUP_PREFIX}{today.isoformat()}.db"
+    _copy_database(db_path, target)
     for old in sorted(folder.glob(f"{BACKUP_PREFIX}*.db"))[:-keep]:
         old.unlink(missing_ok=True)
     return target
+
+
+def last_version(db_path: Path) -> str | None:
+    """The version that used this database last: None for a new one, "" from before versions were noted."""
+    if not db_path.is_file():
+        return None
+    con = sqlite3.connect(db_path)
+    try:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not tables:
+            return None
+        row = con.execute("SELECT value FROM about WHERE key='version'").fetchone() if "about" in tables else None
+        return row[0] if row else ""
+    finally:
+        con.close()
+
+
+def note_version(con: sqlite3.Connection, version: str) -> None:
+    con.execute("CREATE TABLE IF NOT EXISTS about (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    con.execute("INSERT OR REPLACE INTO about(key,value) VALUES('version',?)", (version,))
+
+
+def copy_before_update(db_path: Path, settings: Path, folder: Path, version: str, now: datetime.datetime | None = None) -> Path | None:
+    """The first start of another version changes the database. The way back is a copy from before that."""
+    before = last_version(db_path)
+    if before is None or before == version:
+        return None
+    stamp = (now or datetime.datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    target = folder / f"{stamp} {before or 'older'}"
+    partial = folder / f"{target.name}.teil"
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir(parents=True)
+    _copy_database(db_path, partial / db_path.name)
+    if settings.is_file():
+        shutil.copy2(settings, partial / settings.name)
+    partial.replace(target)
+    for old in update_copies(folder)[KEEP_UPDATE_COPIES:]:
+        shutil.rmtree(old, ignore_errors=True)
+    return target
+
+
+def update_copies(folder: Path) -> list[Path]:
+    """Newest first."""
+    if not folder.is_dir():
+        return []
+    return sorted((p for p in folder.iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d \S+", p.name) and p.suffix != ".teil"), reverse=True)
 
 
 def backups(folder: Path) -> list[dict]:

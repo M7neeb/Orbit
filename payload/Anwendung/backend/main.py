@@ -36,11 +36,13 @@ ROOT = Path(os.environ.get("ORBIT_DATA_ROOT") or APP_DIR.parent)
 CONFIG_PATH = Path(os.environ.get("ORBIT_CONFIG") or APP_DIR / "config" / "settings.json")
 DB_PATH = ROOT / "Chats_und_Gedaechtnis" / "Datenbank" / "orbit.db"
 FRONTEND = APP_DIR / "frontend"
+UPDATE_COPIES = ROOT / "Backups_und_Versionen" / "Before updates"
 OLLAMA_URL = "http://127.0.0.1:11434"
 MODEL_LOCK = asyncio.Lock()  # One inference at a time, shared by chat and self-development.
 BACKGROUND_TASKS: set[asyncio.Task] = set()
 EXTENSION_ERRORS: list[str] = []
 SCHEDULER: dict = {"task": None, "last": None}
+BACKUP: dict = {"errors": {}, "retry_at": 0.0, "running": False, "before_update": None}
 STOP_REASON = {"status": "stopped", "summary": "Stopped because you asked for it."}
 
 
@@ -149,6 +151,18 @@ def db():
         con.close()
 
 
+def copy_before_update() -> None:
+    BACKUP["before_update"] = None
+    try:
+        written = mem.copy_before_update(DB_PATH, CONFIG_PATH, UPDATE_COPIES, VERSION)
+        if written:
+            log(f"Copied the database before this version changes it: {written}")
+    except Exception as exc:
+        # A full disk must not keep ORBIT from starting. The version is not noted then, so the next start tries again.
+        BACKUP["before_update"] = f"{type(exc).__name__}: {exc}"[:300]
+        log(f"No copy before the update: {BACKUP['before_update']}")
+
+
 def init_db() -> None:
     with db() as con:
         con.execute("PRAGMA journal_mode=WAL")
@@ -164,6 +178,8 @@ def init_db() -> None:
         mem.init(con)
         chat_stream.init(con)
         brain.init(con)
+        if not BACKUP["before_update"]:
+            mem.note_version(con, VERSION)
         brains.init(con)
         plan.init(con)
         phone.init(con)
@@ -367,6 +383,7 @@ async def revert_in_workshop(commit: str) -> None:
 
 @app.on_event("startup")
 async def startup() -> None:
+    copy_before_update()
     init_db()
     rolled_back = check_last_change()
     if rolled_back and rolled_back.get("commit") and WORKSHOP.git_exe:
@@ -614,6 +631,9 @@ async def health():
         result["problems"] = await find_problems()
     except HTTPException as exc:
         result["problems"] = [{"code": "check_failed", "level": "warning", "text": "ORBIT could not check Ollama.", "fix": str(exc.detail)}]
+    if BACKUP["before_update"]:
+        result["problems"].append({"code": "no_update_copy", "level": "warning", "text": "ORBIT could not copy your data before the update.",
+                                   "fix": "Free some space on this drive and restart ORBIT. It then tries again."})
     if not any(p["code"] == "ollama_offline" for p in result["problems"]):
         result["ollama"] = "online"
     return result
@@ -857,7 +877,6 @@ async def idle_scheduler() -> None:
 
 # memory -------------------------------------------------------------------------------------------
 MEMORY = {"embed_ok": None, "checked": 0.0, "learning": False, "pull": None, "index_lock": None}
-BACKUP = {"errors": {}, "retry_at": 0.0, "running": False}
 
 
 def embed_model() -> str:
@@ -1215,7 +1234,8 @@ async def conversation_delete(conversation_id: str):
 async def backup_status():
     folders = [{"path": f, "last": settings.get("last_backups", {}).get(f), "error": BACKUP["errors"].get(f),
                 "files": mem.backups(Path(f))} for f in backup_folders()]
-    return {"backup_dir": settings.get("backup_dir"), "backup_cloud_dir": settings.get("backup_cloud_dir"), "folders": folders}
+    return {"backup_dir": settings.get("backup_dir"), "backup_cloud_dir": settings.get("backup_cloud_dir"), "folders": folders,
+            "before_updates": str(UPDATE_COPIES) if mem.update_copies(UPDATE_COPIES) else None}
 
 
 class BackupSettings(BaseModel):

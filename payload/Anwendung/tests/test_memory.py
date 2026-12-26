@@ -1,12 +1,15 @@
 """Long-term memory: fact parsing, similarity and backups."""
 from __future__ import annotations
 
+import contextlib
 import datetime
+import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
@@ -45,6 +48,54 @@ class Similarity(unittest.TestCase):
         self.assertEqual(memory.word_score("Klausur Mathe", "Der Nutzer schreibt drei Klausuren in Mathe."), 1.0)
         self.assertEqual(memory.word_score("Kaffee", "Der Nutzer mag Tee."), 0.0)
         self.assertEqual(memory.word_score("der die das", "egal"), 0.0)
+
+
+class BeforeAnUpdate(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.db, self.settings, self.copies = self.dir / "orbit.db", self.dir / "settings.json", self.dir / "copies"
+
+    def use(self, version, text=None):
+        with contextlib.closing(sqlite3.connect(self.db)) as con, con:
+            con.execute("CREATE TABLE IF NOT EXISTS notes(text TEXT)")
+            if text:
+                con.execute("INSERT INTO notes VALUES(?)", (text,))
+            if version:
+                memory.note_version(con, version)
+
+    def copy(self, version, day=1):
+        return memory.copy_before_update(self.db, self.settings, self.copies, version, datetime.datetime(2027, 1, day, 9, 30))
+
+    def test_another_version_gets_a_copy_and_the_same_one_does_not(self):
+        self.assertIsNone(self.copy("1.0.0"), "nothing to copy on the very first start")
+        self.use(None, "from long ago")
+        self.settings.write_text('{"a": 1}', encoding="utf-8")
+        first = self.copy("1.0.0")
+        self.assertEqual(first.name, "2027-01-01_09-30-00 older")
+        self.use("1.0.0", "written with 1.0.0")
+        self.assertIsNone(self.copy("1.0.0", 2))
+        second = self.copy("1.1.0", 3)
+        self.assertEqual(second.name, "2027-01-03_09-30-00 1.0.0")
+        for folder, texts in ((first, ["from long ago"]), (second, ["from long ago", "written with 1.0.0"])):
+            with contextlib.closing(sqlite3.connect(folder / "orbit.db")) as con:
+                self.assertEqual([r[0] for r in con.execute("SELECT text FROM notes")], texts)
+            self.assertEqual((folder / "settings.json").read_text(encoding="utf-8"), '{"a": 1}')
+
+    def test_three_copies_stay_and_nothing_else_is_touched(self):
+        self.use("1.0.0", "x")
+        mine = self.copies / "my own copy"
+        mine.mkdir(parents=True)
+        for day in range(1, 6):
+            self.copy("2.0.0", day)
+        self.assertEqual([p.name[:10] for p in memory.update_copies(self.copies)], ["2027-01-05", "2027-01-04", "2027-01-03"])
+        self.assertTrue(mine.is_dir())
+
+    def test_a_copy_that_fails_leaves_no_half_one(self):
+        self.use("1.0.0", "x")
+        with mock.patch.object(memory, "_copy_database", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.copy("2.0.0")
+        self.assertEqual(memory.update_copies(self.copies), [])
 
 
 class Backups(unittest.TestCase):
