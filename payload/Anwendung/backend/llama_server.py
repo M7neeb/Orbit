@@ -210,7 +210,7 @@ class Server:
     async def start(self, model: str, setup: Setup) -> None:
         """Returns once the model is loaded. Does nothing when exactly this is already running."""
         async with self.lock:
-            if self.alive() and (self.model, self.setup, self.asked_context) == (model, setup, self.context):
+            if self.alive() and (self.model, self.setup, self.asked_context) == (model, setup, self.context) and await self._listens():
                 return
             await self._stop()
             if not Path(model).is_file():
@@ -232,6 +232,17 @@ class Server:
             except BaseException:
                 await self._stop()
                 raise
+
+    async def _listens(self) -> bool:
+        """After a crash Windows lists the program a moment longer, although nobody answers there any more."""
+        try:
+            async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+                await client.get(f"http://127.0.0.1:{self.port}/health")
+        except httpx.ConnectError:
+            return False
+        except httpx.HTTPError:
+            pass  # busy, but there
+        return True
 
     async def _wait_until_loaded(self) -> None:
         end = time.monotonic() + LOAD_TIMEOUT_S

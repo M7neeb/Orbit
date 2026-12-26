@@ -127,6 +127,17 @@ class RunTest(Folder):
             self.assertFalse(self.server.alive())
         asyncio.run(go())
 
+    def test_a_program_that_nobody_can_reach_is_replaced(self):
+        async def go():
+            model = str(write(self.dir / "good.gguf"))
+            await self.server.start(model, ls.Setup("a"))
+            first = self.server.process
+            self.server.port = ls._free_port()  # just crashed: still listed as running, but nobody listens
+            await self.server.start(model, ls.Setup("a"))
+            self.assertIsNot(self.server.process, first)
+            self.assertTrue(await self.server._listens())
+        asyncio.run(go())
+
     @unittest.skipUnless(ls.WINDOWS, "Windows only")
     def test_it_ends_when_orbit_is_gone(self):
         async def go():
