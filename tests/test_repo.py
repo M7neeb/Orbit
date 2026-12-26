@@ -152,6 +152,13 @@ def test_opentelemetry_stays_below_the_release_that_breaks_fastapi():
     assert pins and pins[0].endswith("<1.46")
 
 
+def test_the_package_holds_nobodys_settings_or_data():
+    """The setup writes all its files over an installed ORBIT."""
+    files = subprocess.run(["git", "ls-files", "payload"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert len(files) > 50
+    assert not [f for f in files if "/config/" in f or f.endswith((".db", ".log", ".json"))]
+
+
 def test_built_files_match_the_checksums_in_the_page():
     """With other line endings the phone refuses them, and ORBIT does not open there while the PC is off."""
     front = REPO / "payload" / "Anwendung" / "frontend"

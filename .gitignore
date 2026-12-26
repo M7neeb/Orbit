@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 dist/
 .ruff_cache/
+
+# What a run from this folder writes. In the setup it would replace the settings of everybody who updates.
+payload/Anwendung/config/
