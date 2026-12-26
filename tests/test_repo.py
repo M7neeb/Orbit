@@ -1,7 +1,9 @@
 """Checks for the repository and the install package (these do not ship to users)."""
 from __future__ import annotations
 
+import hashlib
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -148,3 +150,14 @@ def test_opentelemetry_stays_below_the_release_that_breaks_fastapi():
     text = (REPO / "payload" / "Anwendung" / "requirements.txt").read_text(encoding="utf-8")
     pins = [line.replace(" ", "") for line in text.splitlines() if line.startswith("opentelemetry-api")]
     assert pins and pins[0].endswith("<1.46")
+
+
+def test_built_files_match_the_checksums_in_the_page():
+    """With other line endings the phone refuses them, and ORBIT does not open there while the PC is off."""
+    front = REPO / "payload" / "Anwendung" / "frontend"
+    marks = re.findall(r'"/static/(next/[^"?]+)\?v=(\w+)"', (front / "index.html").read_text(encoding="utf-8"))
+    assert len(marks) >= 2
+    for path, mark in marks:
+        assert hashlib.sha256((front / path).read_bytes()).hexdigest().startswith(mark), path
+        said = subprocess.run(["git", "check-attr", "text", f"payload/Anwendung/frontend/{path}"], cwd=REPO, capture_output=True, text=True).stdout
+        assert said.strip().endswith("unset"), f"git may change the line endings of {path}"

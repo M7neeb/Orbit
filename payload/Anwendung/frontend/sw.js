@@ -28,10 +28,8 @@ async function renew() {
 let last = Promise.resolve();
 const keep = () => { const run = last.then(renew); last = run.catch(() => {}); return run; };
 
-// A browser gives up on a worker whose install failed until the page is opened again, so one hiccup gets a second chance.
-const first = () => caches.open(CACHE).then(c => c.addAll(SHELL)).then(keep);
 self.addEventListener('install', e => {
-  e.waitUntil(first().catch(() => new Promise(done => setTimeout(done, 1000)).then(first)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(keep).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
