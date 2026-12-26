@@ -78,7 +78,7 @@ CONTEXT_CHOICES = (4096, 8192, 16384, 32768, 65536)
 UNLOAD_TIMEOUT_S = 30
 NUM_PREDICT_CHAT = int(settings.get("num_predict_chat", 4096))
 NUM_PREDICT_DEV = int(settings.get("num_predict_dev", 3072))
-VERSION = "0.14.0"
+VERSION = "1.0.0"
 WORKSHOP = Workshop(ROOT, APP_DIR, settings.get("dev_git_remote"))
 
 app = FastAPI(title="ORBIT", version=VERSION, description="A local assistant that can also work on itself, under control")
@@ -608,7 +608,7 @@ async def find_problems() -> list[dict]:
         return [{"code": "no_model", "level": "error", "text": "No model is chosen yet.", "fix": "Choose one under Settings, Model."}]
     problems = []
     if not WORKSHOP.git_exe:
-        problems.append({"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Run INSTALL-ORBIT.bat again, then restart ORBIT."})
+        problems.append({"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Install it from git-scm.com, then restart ORBIT."})
     names = {m.get("name") for m in await installed_models()}
     for key, label in (("default_model", "model"), ("advanced_model", "model for self-development")):
         wanted = settings.get(key)
@@ -741,7 +741,7 @@ def create_dev_run(started_by: str = "user") -> str:
 
 def require_git() -> None:
     if not WORKSHOP.git_exe:
-        raise HTTPException(status_code=400, detail="Git is missing. Run INSTALL-ORBIT.bat again, or enter 'winget install Git.Git' and restart ORBIT.")
+        raise HTTPException(status_code=400, detail="Git is missing. Install it from git-scm.com, then restart ORBIT.")
 
 
 async def ask_dev_model(messages: list[dict], *, json_mode: bool = False, fail_if_busy: bool = False) -> str:
@@ -4268,7 +4268,7 @@ async def select_selfdev(body: SelfDevSettings):
         settings["dev_git_remote"] = remote
         WORKSHOP.remote = remote
         if changed and remote and WORKSHOP.git_exe and not dev_task_alive():
-            spawn_background(prepare_workshop())  # GitHub_Anmelden.bat needs the workshop to exist
+            spawn_background(prepare_workshop())  # The first sign-in to GitHub happens in it.
     save_settings()
     return {"ok": True, **selfdev_info()}
 
@@ -4283,7 +4283,7 @@ async def prepare_workshop() -> None:
 def selfdev_info() -> dict:
     return {
         "auto_dev": bool(settings.get("auto_dev", True)), "idle_minutes": int(settings.get("auto_dev_idle_min", 15)),
-        "git_remote": settings.get("dev_git_remote"), "git": bool(WORKSHOP.git_exe), "idle_supported": idle.idle_state()["idle_s"] is not None,
+        "git_remote": settings.get("dev_git_remote"), "git": bool(WORKSHOP.git_exe), "workshop": str(WORKSHOP.path), "idle_supported": idle.idle_state()["idle_s"] is not None,
     }
 
 

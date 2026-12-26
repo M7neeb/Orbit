@@ -79,7 +79,7 @@ fn main() {
             reminders::start(app.handle().clone());
 
             if backend::is_up() {
-                // Already running, e.g. still started from Start_ORBIT.bat: use that one.
+                // Already running, started some other way: use that one.
                 open_dashboard(app.handle());
                 return Ok(());
             }

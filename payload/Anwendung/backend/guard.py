@@ -1,4 +1,4 @@
-"""Runs before every ORBIT server start (Start_ORBIT_Server.bat).
+"""Runs before every start of ORBIT's server; the desktop app sees to that.
 
 After ORBIT keeps a change to its own Python code it writes ORBIT_PENDING_CHECK.json and restarts. A
 successful start deletes that file. If it is still there after MAX_STARTS starts, the change stopped

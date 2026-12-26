@@ -80,7 +80,7 @@ def test_problems_and_updates_are_said(orbit, tmp_path, size):  # noqa: F811
         api("/api/plan/tasks", {"title": "Buy bread"})
         page, errors = open_page(pw, api.url, size, path="/#/tasks")
         page.get_by_text("Buy bread").wait_for()
-        state = {"problems": [{"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Run INSTALL-ORBIT.bat again."}]}
+        state = {"problems": [{"code": "git_missing", "level": "warning", "text": "Git is missing, so ORBIT cannot improve itself.", "fix": "Install it from git-scm.com."}]}
         update = {"desktop": True, "available": True, "version": "9.9.9", "state": "idle", "progress": None, "install_requested": False}
         asked = []
         page.route("**/api/health", lambda r: r.fulfill(json=state))

@@ -49,12 +49,10 @@ jobs:
           else python -m pytest tests payload/Anwendung/tests -q --ignore-glob='*_e2e.py'; fi
       - name: Show detected hardware
         run: python -m pytest tests/test_models.py -q -s -k detect
-      - name: Build package
-        run: python tools/build_release.py dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: orbit-package-and-screenshots-${{ matrix.part }}
+          name: screenshots-${{ matrix.part }}
           path: dist/
 
   desktop:
@@ -81,6 +79,13 @@ jobs:
       - name: Install, start, stop and uninstall
         shell: pwsh
         run: ./tools/check_desktop_install.ps1 -Setup (Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+      - name: Install over the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -p '*-setup.exe' -D old
+          ./tools/check_upgrade.ps1 -Old (Get-ChildItem old/*-setup.exe).FullName -New (Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe).FullName -Expected (Get-Content VERSION -Raw).Trim()
       - uses: actions/upload-artifact@v4
         if: always()
         with:

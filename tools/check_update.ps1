@@ -1,5 +1,5 @@
 # Installs the previous ORBIT release, lets it find the release that was just published and updates
-# it from inside the app, the way a user would with "Jetzt aktualisieren". Checks that the new
+# it from inside the app, the way a user would with "Update now". Checks that the new
 # version runs afterwards and that settings and data survived the update.
 param(
     [Parameter(Mandatory = $true)][string]$Setup,

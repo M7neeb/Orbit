@@ -1,6 +1,6 @@
 //! Starts ORBIT's Python backend, keeps it running and stops it with the app.
 //!
-//! Does what Start_ORBIT_Server.bat did: the start guard runs before every start, a restart that ORBIT
+//! The start guard runs before every start, a restart that ORBIT
 //! asked for (after a checked change) or a pending start check starts it again, and a crash is retried
 //! a few times before the window shows the error.
 

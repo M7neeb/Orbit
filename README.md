@@ -48,12 +48,23 @@ in the language you write in.
 ## Install
 
 Download `ORBIT_<version>_x64-setup.exe` from [Releases](https://github.com/M7neeb/Orbit/releases)
-and run it. To update an existing install, choose its folder; chats and settings stay. After that,
-updates come through the app.
+and run it. After that, updates come through the app.
 
-You need Windows 11 and [Ollama](https://ollama.com) with at least one model installed.
-ORBIT never downloads, moves or deletes your chat models. Python comes with the setup; Git is needed
-for self-development.
+You need Windows 11 and a program that runs models: [Ollama](https://ollama.com) with at least one model,
+or llama.cpp with a `.gguf` file. ORBIT never downloads, moves or deletes your chat models. Python comes
+with the setup; Git is needed only for self-development.
+
+If you have a version before 1.0, run the setup and choose the folder of your ORBIT. Chats and settings
+stay, and ORBIT copies them before it changes anything.
+
+What ORBIT keeps, in its own folder (some names are German, so that older installs keep working):
+
+| Folder | What is in it |
+|---|---|
+| `Chats_und_Gedaechtnis\Datenbank` | chats, memory, tasks, notes, appointments and mails |
+| `Anwendung\config` | the settings |
+| `Backups_und_Versionen` | copies from before updates and from before each change ORBIT made to itself |
+| `Protokolle` | the logs |
 
 ## Privacy
 
@@ -112,17 +123,12 @@ source, and each signing request is approved by hand. Only the setup program is 
 python -m pip install -r requirements-dev.txt
 python -m playwright install chromium
 python -m pytest tests payload/Anwendung/tests
-python tools/build_release.py
 ```
 
 The tests start ORBIT against a small stand-in for Ollama (`tests/fake_ollama.py`) and drive the
-dashboard in a real browser at desktop and phone width. `tools/build_release.py` builds the install
-package into `dist/`. The "Release" workflow (started by hand or by a `v<version>` tag) builds the
-package and the Windows setup, and publishes them as release `v<version>`, matching the `VERSION`
-file.
-
-Folder and file names inside the install (`Anwendung`, `Chats_und_Gedaechtnis`, ...) stay German so
-existing installs keep working.
+dashboard in a real browser at desktop and phone width. The "Release" workflow (started
+by hand or by a `v<version>` tag) builds the Windows setup and publishes it as release `v<version>`,
+matching the `VERSION` file. What is new in a version stands in [CHANGES.md](CHANGES.md).
 
 ## License
 

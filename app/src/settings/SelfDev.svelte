@@ -3,7 +3,7 @@
   import { Setting } from '../lib/setting.svelte';
   import Switch from '../parts/Switch.svelte';
 
-  type Info = { auto_dev: boolean; idle_minutes: number; git_remote: string | null; git: boolean; idle_supported: boolean };
+  type Info = { auto_dev: boolean; idle_minutes: number; git_remote: string | null; git: boolean; workshop: string; idle_supported: boolean };
   type System = { selfdev: Info; default_model: string | null; advanced_model: string | null; models: { name: string; size: number | null; fits_gpu: boolean | null }[] };
   type Status = { active: boolean; run: { status: string; started_by: string; cycles_completed: number; summary: string | null } | null; cycles: { cycle_no: number; status: string; summary: string | null; error: string | null; test_report: string | null }[] };
   type Summary = { kept: { summary: string | null; commit: string | null; url: string | null }[]; rejected: number; rolled_back: { summary: string | null }[]; unpushed: number; remote: string | null };
@@ -52,11 +52,11 @@
 {#if system.data}
   {const d = $derived(system.data.selfdev)}
   <Switch label="Work while I am away" what={d.idle_supported ? 'It starts when nobody uses the PC and stops when you come back.' : 'This PC does not say when it is unused, so you have to start it yourself.'} on={d.auto_dev} off={system.busy || !d.idle_supported} onset={(auto_dev) => system.change('/api/settings/selfdev', { auto_dev })} />
-  {#if !d.git}<p class="bad">Git is missing on this PC. Run INSTALL-ORBIT.bat again to add it.</p>{/if}
+  {#if !d.git}<p class="bad">Git is missing on this PC. Install it from <a href="https://git-scm.com/download/win" target="_blank" rel="noopener noreferrer">git-scm.com</a>, then restart ORBIT.</p>{/if}
   <form class="edit" onsubmit={save}>
     <label>Minutes without use before it starts<input class="in short" type="number" min="1" max="240" bind:value={form.minutes} required></label>
     <label>GitHub address for its changes, if you want them there<input class="in" bind:value={form.remote} maxlength="300" placeholder="https://github.com/you/orbit.git" autocomplete="off" spellcheck="false"></label>
-    {#if d.git_remote}<p class="quiet">They go to the branch orbit-selbst. Run GitHub_Anmelden.bat once to sign in.</p>{/if}
+    {#if d.git_remote}<p class="quiet">They go to the branch orbit-selbst. To sign in once, enter this in a terminal:</p><pre>git -C "{d.workshop}" push -u origin orbit-selbst</pre>{/if}
     <div class="row"><button class="b" disabled={system.busy}>Save</button></div>
   </form>
   {#if system.data.models.length}
