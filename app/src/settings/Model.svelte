@@ -89,7 +89,7 @@
   }
 </script>
 
-{#if engine.waiting}<p class="quiet">Loading</p>{/if}
+{#if engine.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if engine.data}
   {const e = $derived(engine.data)}
   {#each e.problems as p (p.code)}<p class="bad">{p.text} {p.fix.replace(/ under Settings, Model\./, ' below.')}</p>{/each}

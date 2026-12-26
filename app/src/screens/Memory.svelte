@@ -105,7 +105,7 @@
       <Brains />
       <h2>Facts about you</h2>
       <form class="quick" onsubmit={add}><input class="in" bind:value={text} required minlength="2" maxlength="500" placeholder="I am allergic to nuts" aria-label="Something ORBIT should remember" autocomplete="off"><button class="b" disabled={memory.busy || text.trim().length < 2}>Remember</button></form>
-      {#if memory.waiting}<p class="quiet">Loading</p>{/if}
+      {#if memory.waiting}<p class="quiet wait">Loading</p>{/if}
       {#if memory.data}
         {#if memory.data.messages_hidden}<p class="quiet">{memory.data.messages_hidden === 1 ? '1 chat message is' : `${memory.data.messages_hidden} chat messages are`} left out of its memory, because you asked ORBIT to forget them.</p>{/if}
         {#if memory.data.memories.length}<ul>{#each memory.data.memories as f (f.id)}{@render fact(f)}{/each}</ul>

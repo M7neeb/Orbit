@@ -456,7 +456,7 @@ async def phone_guard(request: Request, call_next):
         path = request.url.path
         if request.state.device is None and path not in OPEN_PATHS and not path.startswith("/static/"):
             return JSONResponse({"detail": "Not paired"}, status_code=401)
-    return await call_next(request)
+    return await net.lighter(request, await call_next(request), request.state.remote)
 
 
 def pc_only(request: Request) -> None:
@@ -934,10 +934,9 @@ def scored_messages(con, query: str, vector: Optional[list[float]], *, exclude: 
     return [(mem.word_score(query, r["content"]), r) for r in rows]
 
 
-async def recall(message: str, conversation_id: str, used: Optional[list[str]] = None, may_see: frozenset[int] = frozenset()) -> str:
+def recall(message: str, vector: Optional[list[float]], conversation_id: str, used: Optional[list[str]] = None, may_see: frozenset[int] = frozenset()) -> str:
     """What ORBIT knows that fits this message, as text for the system prompt. used collects which facts and chats it took.
     An old answer made from a brain comes back only where that brain may be seen (may_see)."""
-    vector = await embed_one(message)
     with db() as con:
         facts = scored_memories(con, message, vector)
         if len(facts) > mem.ALL_FACTS_UP_TO:

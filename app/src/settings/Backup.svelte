@@ -21,7 +21,7 @@
 </script>
 
 <p class="quiet">Once a day ORBIT copies your chats, memory, notes, tasks, appointments and mails. Passwords and keys are not in it.</p>
-{#if backup.waiting}<p class="quiet">Loading</p>{/if}
+{#if backup.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if backup.data}
   <form class="edit" onsubmit={save}>
     <label>Folder, best on another drive<input class="in" bind:value={form.dir} autocomplete="off" spellcheck="false" placeholder="D:\ORBIT backup"></label>

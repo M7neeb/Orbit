@@ -28,7 +28,7 @@
   }
 </script>
 
-{#if net.waiting}<p class="quiet">Loading</p>{/if}
+{#if net.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if net.data}
   <Switch label="Search the web" what="When a question needs it, ORBIT searches and reads pages. The search words leave this PC, your chats do not." on={net.data.search} off={net.busy} onset={(search) => set({ search })} />
   <section>

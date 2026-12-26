@@ -40,6 +40,33 @@ def test_existing_installs_stay_on_ollama(orbit, data, llama):
         assert found["ollama"]["online"] and not found["llama"]["running"]
 
 
+def test_the_model_gets_ready_while_somebody_types(orbit, data, llama):
+    with server(orbit, data) as api:
+        assert api("/api/chat/warm", {"conversation_id": "a"}) == (200, {"warming": False}), "Ollama loads its models itself"
+        llama.steer(pause=0.3)
+        llama.use(api)
+        assert api("/api/chat/warm", {"conversation_id": "a"}) == (200, {"warming": True})
+        assert api("/api/chat/warm", {"conversation_id": "a"}) == (200, {"warming": True})
+        events = lines(api, "/api/chat/stream", {"message": "What is up?", "conversation_id": "a"})
+        assert events[-1]["status"] == "done"
+        assert not any(e["type"] == "waiting" for e in events), "it is no other task that keeps the model busy"
+        warm, question = llama.asked()
+        assert warm["max_tokens"] == 1
+        assert (warm["messages"][0], warm["tools"]) == (question["messages"][0], question["tools"]), "what was read already is what the question begins with"
+        assert api("/api/chat/warm", {"conversation_id": "a"}) == (200, {"warming": False}), "it is running already"
+        assert len(llama.asked()) == 2
+        assert [m["content"] for m in api("/api/history?conversation_id=a")[1]["messages"]][0] == "What is up?", "nothing of it stands in the chat"
+
+
+def test_warming_up_a_model_that_is_gone_stays_quiet(orbit, data, llama):
+    with server(orbit, data) as api:
+        llama.use(api)
+        llama.model.unlink()
+        assert api("/api/chat/warm", {"conversation_id": "a"})[0] == 200
+        answer = say(orbit, api, "Hello", chat="a")
+        assert answer.status == "failed" and "gone" in answer.error
+
+
 def test_llama_answers_after_ollama_made_room(orbit, data, llama):
     with server(orbit, data) as api:
         assert say(orbit, api, "Hello").status == "done"

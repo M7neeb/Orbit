@@ -4,6 +4,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
+from talk import known, say
 from test_app_e2e import ask as send
 from test_app_e2e import open_page, playwright, ready, size  # noqa: F401
 from test_chat_stream import ask, history
@@ -72,6 +73,16 @@ def test_notes_reach_the_answer_and_stay_unchanged(orbit, data, llama, vault):
     assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in vault.rglob("*") if p.is_file()}
     main = next(data.rglob("orbit.db"))
     assert "tomatoes stand on" not in str(sqlite3.connect(main).execute("SELECT content FROM messages").fetchall())
+
+
+def test_a_question_is_read_for_its_meaning_only_once(orbit, data, vault):
+    with server(orbit, data) as api:
+        api("/api/brains", {"path": str(vault)})
+        question = "On which side did I put the tomatoes?"
+        assert say(orbit, api, question).status == "done"
+        assert "on the south side" in known(orbit)
+        asked = orbit.fake()["embed_asks"]
+        assert asked.count([question]) == 1, asked
 
 
 def test_every_chat_has_its_own_choice(orbit, data, llama, vault, repo):

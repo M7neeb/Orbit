@@ -93,6 +93,7 @@
             </button></li>
           {/each}
         </ul>
+        {#if !inbox.mails && !inbox.problem}<p class="quiet wait">Loading</p>{/if}
         {#if inbox.mails && !inbox.mails.length}<p class="quiet">{inbox.words ? 'No mail has these words.' : 'No mails from the last 30 days.'}</p>
         {:else if (inbox.mails?.length ?? 0) >= 200}<p class="quiet">These are the newest 200. The search also finds older ones, up to 30 days back.</p>{/if}
       </div>

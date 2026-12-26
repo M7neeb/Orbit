@@ -24,6 +24,8 @@ export type Frame = {
   left: number; right: number; top: number; bottom: number;
   /** Rings without names, where there is no room for names. */
   quiet?: boolean;
+  /** Another screen is in front, so half the pictures per second are enough. */
+  behind?: boolean;
 };
 export type Options = { onReport: (r: Report) => void; onPick: (id: string | null) => void };
 
@@ -507,7 +509,8 @@ export class Scene {
   private frame = (now: number): void => {
     this.request = requestAnimationFrame(this.frame);
     if (document.hidden) { this.was = now; return; }
-    if ((this.working || this.low) && now - this.was < 31) return;
+    const resting = this.frameAt.behind && Math.abs(this.off.x - this.frameAt.x) + Math.abs(this.off.y - this.frameAt.y) < 0.01;
+    if ((this.working || this.low || resting) && now - this.was < 31) return;
     const real = Math.min(0.5, (now - this.was) / 1000), dt = Math.min(0.1, real);
     this.was = now;
     this.time += this.still ? 0 : dt;

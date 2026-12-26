@@ -150,7 +150,7 @@
 
 {#snippet may(perms: Rights)}<ul class="may">{#each rights(perms) as line (line)}<li>{line}</li>{/each}</ul>{/snippet}
 
-{#if all.waiting || device.remote === null}<p class="quiet">Loading</p>
+{#if all.waiting || device.remote === null}<p class="quiet wait">Loading</p>
 {:else if consent}
   <section aria-label="Before you agree">
     <h3>{consent.title}</h3>

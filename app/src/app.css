@@ -21,6 +21,9 @@ svg.i { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-widt
 ::placeholder { color: var(--mute); opacity: 1; }
 * { scrollbar-width: thin; scrollbar-color: #444 transparent; }
 .quiet { color: var(--mute); }
+/* Most things are there before anyone could read it. */
+.wait { animation: late .2s .3s both; }
+@keyframes late { from { opacity: 0; } }
 .link { color: var(--mute); font-weight: 500; min-height: 32px; }
 .link:hover, .link[aria-pressed='true'] { color: var(--ink); }
 .b { min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); font-weight: 500; }

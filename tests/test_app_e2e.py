@@ -115,6 +115,26 @@ def test_no_percent_when_the_program_reports_none(orbit, tmp_path):
         assert errors == []
 
 
+def test_typing_gets_the_model_ready(orbit, data, llama):
+    with server(orbit, data) as api, playwright.sync_playwright() as pw:
+        llama.use(api)
+        page, errors = open_page(pw, api.url)
+        box = page.get_by_label("Your message")
+        box.fill("/think")
+        page.wait_for_timeout(300)
+        assert not llama.asked(), "a command needs no model"
+        with page.expect_response("**/api/chat/warm") as answer:
+            box.fill("What")
+        assert answer.value.json() == {"warming": True}
+        page.wait_for_function("fetch('/api/engine').then(r => r.json()).then(e => e.llama.running)")
+        box.fill("What is up?")
+        box.press("Enter")
+        page.locator(".answer", has_text="What is up?").first.wait_for()
+        ready(page)
+        assert [a["max_tokens"] == 1 for a in llama.asked()] == [True, False]
+        assert not errors
+
+
 def test_reload_switch_and_stop_during_an_answer(orbit, data, llama, size):
     llama.steer(pieces=[f"word{n} " for n in range(40)], pause=0.15)
     with server(orbit, data) as api, playwright.sync_playwright() as pw:

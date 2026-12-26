@@ -48,7 +48,7 @@
       <p class="quiet">It opens programs and websites, works with your files, runs commands and uses other programs for you. Before it runs a command, presses a button in a program, closes or installs something or shuts the PC down, it asks you. It never touches Windows’ own folders and never fills in passwords.</p>
       <ul class="try">{#each TRY as t (t)}<li><button onclick={() => use(t)}>{t}</button></li>{/each}</ul>
     </section>
-    {#if device.remote === null || (device.remote === false && control.waiting)}<p class="quiet">Loading</p>
+    {#if device.remote === null || (device.remote === false && control.waiting)}<p class="quiet wait">Loading</p>
     {:else if device.remote}<p class="quiet">What ORBIT did, and whether it may, is kept at the PC.</p>
     {:else}
       {#if control.data}
@@ -68,7 +68,7 @@
       <section>
         <h2>What it did</h2>
         {#if log.note}<p role="status">{log.note}</p>{/if}
-        {#if log.waiting}<p class="quiet">Loading</p>{/if}
+        {#if log.waiting}<p class="quiet wait">Loading</p>{/if}
         {#if log.data}
           <ul class="log">
             {#each shown as e, i (i)}<li><span>{e.text}</span><small class={{ bad: e.result === 'failed' }}>{RESULTS[e.result] ?? e.result}{who(e.origin) ? `, from ${who(e.origin)}` : ''}{#if e.undo}<button class="link" disabled={log.busy} aria-label={`Undo ${e.text}`} onclick={() => undo(e.undo!)}>Undo</button>{/if}</small><time datetime={e.at}>{day(iso(new Date(e.at)), plan.today)}, {new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time></li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { chat } from '../lib/chat.svelte';
   import { fullness, offers, parse, type Command } from '../lib/commands';
@@ -17,6 +18,8 @@
   let closed = $state('');
   const open = $derived(chat.editing === null && chat.draft !== closed ? offers(chat.draft, skills) : []);
   $effect(() => { chat.draft; at = 0; });
+  const writing = $derived(chat.draft.trim() !== '' && !chat.draft.startsWith('/'));
+  $effect(() => { if (writing) untrack(() => chat.warm()); });
   $effect(() => {
     if (!chat.draft.startsWith('/') || asked) return;
     asked = true;

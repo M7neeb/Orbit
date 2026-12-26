@@ -1,4 +1,4 @@
-import { api } from './api';
+import { again, api } from './api';
 import { add, iso } from './dates';
 import { Trouble } from './trouble.svelte';
 
@@ -32,7 +32,7 @@ class Plan extends Trouble {
   }
   private async read(mine: number): Promise<void> {
     try {
-      const data = await api<Data>('/api/plan' + (this.since ? `?since=${this.since}` : ''));
+      const data = await again<Data>('/api/plan' + (this.since ? `?since=${this.since}` : ''));
       if (mine !== this.asked) return;
       this.data = data;
       this.unread = '';

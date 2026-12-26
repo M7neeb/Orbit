@@ -22,7 +22,7 @@
 </script>
 
 <p class="quiet">Write to ORBIT from Telegram and get your reminders there. Messages go through Telegram’s servers.</p>
-{#if tg.waiting}<p class="quiet">Loading</p>{/if}
+{#if tg.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if tg.data}
   {const t = $derived(tg.data)}
   {#if t.has_token}

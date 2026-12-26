@@ -127,6 +127,10 @@ async def ready(model: Optional[str] = None) -> AsyncIterator[Target]:
         STATE["used"] = time.monotonic()
 
 
+def awake() -> bool:
+    return STATE["server"] is not None and STATE["server"].alive()
+
+
 async def rest_when_unused() -> None:
     """Gives the graphics card and the memory back after half an hour without a question."""
     running = STATE["server"]

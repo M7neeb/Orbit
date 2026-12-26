@@ -1,6 +1,7 @@
 """Phones reach ORBIT through Tailscale: everything not addressed to the PC itself needs a paired phone."""
 from __future__ import annotations
 
+import gzip
 import json
 import urllib.error
 import urllib.request
@@ -93,3 +94,41 @@ def test_connect_shows_address_code_and_qr(orbit, tmp_path, monkeypatch):
         assert status == 200 and headers.get_content_type() == "image/svg+xml" and b"<svg" in svg
         cookie = pair(api)
         assert ask(api, "/api/phone/connect", {}, host=PHONE, cookie=cookie)[0] == 403
+
+
+def fetched(api, path, **headers):
+    req = urllib.request.Request(api.url + path, headers={k.replace("_", "-"): v for k, v in headers.items()})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+def test_long_lists_are_sent_only_when_they_changed(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        api("/api/plan/tasks", {"title": "Learn chapter 4"})
+        for path in ("/api/plan", "/api/brain"):
+            status, body, headers = fetched(api, path)
+            assert status == 200 and b"Learn chapter 4" in body
+            assert fetched(api, path, If_None_Match=headers["ETag"])[:2] == (304, b"")
+            api("/api/plan/tasks", {"title": f"Added before {path}"})
+            status, body, now = fetched(api, path, If_None_Match=headers["ETag"])
+            assert status == 200 and f"Added before {path}".encode() in body and now["ETag"] != headers["ETag"]
+
+
+def test_a_phone_gets_packed_answers(orbit, tmp_path):
+    with server(orbit, tmp_path) as api:
+        for n in range(30):
+            api("/api/plan/notes", {"title": f"Note {n}", "body": "Grüße aus Köln. " * 20})
+        cookie = pair(api)
+        here = fetched(api, "/api/plan", Accept_Encoding="gzip")
+        assert here[2]["Content-Encoding"] is None, "packing for this PC only costs time"
+        there = fetched(api, "/api/plan", Host=PHONE, Cookie=cookie, Accept_Encoding="gzip, br")
+        assert there[2]["Content-Encoding"] == "gzip" and int(there[2]["Content-Length"]) == len(there[1]) < len(here[1]) / 5
+        assert json.loads(gzip.decompress(there[1])) == json.loads(here[1])
+        assert fetched(api, "/api/plan", Host=PHONE, Cookie=cookie)[1] == here[1], "only when the phone can unpack it"
+        assert fetched(api, "/api/plan", Host=PHONE, Cookie=cookie, Accept_Encoding="gzip", If_None_Match=there[2]["ETag"])[0] == 304
+        page = fetched(api, "/static/next/app.js", Host=PHONE, Accept_Encoding="gzip")
+        assert gzip.decompress(page[1]) == fetched(api, "/static/next/app.js")[1]
+        assert fetched(api, "/api/plan", Host=PHONE, Accept_Encoding="gzip")[0] == 401, "still only for paired phones"

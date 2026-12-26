@@ -10,7 +10,7 @@
   const set = (change: Partial<Reminders>) => reminders.change('/api/settings/reminders', { ...reminders.data!, ...change }, { whole: true });
 </script>
 
-{#if reminders.waiting}<p class="quiet">Loading</p>{/if}
+{#if reminders.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if reminders.data}
   {const r = $derived(reminders.data)}
   <Switch label="Remind me" what="On the PC, and on your phone and in Telegram once those are connected." on={r.enabled} off={reminders.busy} onset={(enabled) => set({ enabled })} />

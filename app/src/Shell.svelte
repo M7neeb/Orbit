@@ -41,7 +41,7 @@
   const small = $derived(width <= 760);
   const covered = $derived(answer || brain.picked !== null);
 
-  const frame = $derived.by<Frame>(() => {
+  const place = $derived.by<Frame>(() => {
     if (small) return { x: 0, y: 0.52, far: 6.6, left: 8, right: width - 8, top: 62, bottom: view.screen === 'brain' ? height * 0.45 : 0 };
     if (view.screen !== 'brain') {
       const panel = view.screen === 'chat' ? Math.max(420, Math.min(780, width * 0.54)) : Math.max(520, Math.min(1240, width * 0.68));
@@ -51,6 +51,7 @@
     const panel = covered ? (width <= 1180 ? 360 : 456) : 0;
     return { x: panel ? (232 + width - panel) / width - 1 : 0.1, y: 0.06, far: width < 1100 ? 4.6 : 3.75, left: 240, right: width - panel - 20, top: 64, bottom: height - 160 };
   });
+  const frame = $derived<Frame>({ ...place, behind: view.screen !== 'brain' });
 
   // The address remembers which chat is open.
   $effect(() => {

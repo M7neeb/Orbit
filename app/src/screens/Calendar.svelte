@@ -150,7 +150,7 @@
             </li>
           {/each}
         </ul>
-      {:else if plan.data}<p class="quiet">No appointments.</p>{/if}
+      {:else if plan.data}<p class="quiet">No appointments.</p>{:else if !plan.problem}<p class="quiet wait">Loading</p>{/if}
       {#if tasks.length}
         <h3>Due</h3>
         <ul>{#each tasks as t (t.id)}<li><button class="entry" onclick={() => view.go('tasks', String(t.id))}><time>{t.due_time ?? ''}</time><span><b>{t.title}</b></span></button></li>{/each}</ul>

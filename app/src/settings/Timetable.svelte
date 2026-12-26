@@ -30,7 +30,7 @@
   }
 </script>
 
-{#if untis.waiting || device.remote === null}<p class="quiet">Loading</p>
+{#if untis.waiting || device.remote === null}<p class="quiet wait">Loading</p>
 {:else if untis.data}
   {const u = $derived(untis.data)}
   {#if u.set_up}

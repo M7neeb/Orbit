@@ -18,7 +18,7 @@
   }
 </script>
 
-{#if memory.waiting}<p class="quiet">Loading</p>{/if}
+{#if memory.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if memory.data}
   {const m = $derived(memory.data)}
   <Switch label="Learn from chats" what="ORBIT notes facts about you from what you write, and uses them later. You can see and delete each one." on={m.auto} off={memory.busy} onset={(auto) => memory.change('/api/settings/memory', { auto })} />

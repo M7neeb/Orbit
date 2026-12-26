@@ -60,7 +60,7 @@ def test_fetch_put_move_delete(dav):
     assert new_etag != etag
     with pytest.raises(calendars.CalendarError) as err:
         calendars.put_event(href, USER, PASSWORD, text, etag)
-    assert "inzwischen" in str(err.value), "a stale ETag is refused"
+    assert "in the meantime" in str(err.value), "a stale ETag is refused"
     moved = [g for g in calendars.fetch_events(home, USER, PASSWORD, START, END) if g["uid"] == "orbit-7"]
     assert (moved[0]["date"], moved[0]["time"]) == ("2026-12-10", "18:00")
 

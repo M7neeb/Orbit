@@ -63,7 +63,7 @@
           <p>ORBIT runs on this PC. What you write stays here, unless you choose a model on the internet. It needs a model that answers you. Pick a program and a model below.</p>
           {#if chat.model}<p role="status">{chat.model} is ready. <button class="b main" onclick={() => view.go('brain')}>Ask something</button></p>{/if}
         {:else}<h2>{open.name}</h2>{/if}
-        {#if open.pc && device.remote === null}<p class="quiet">Loading</p>
+        {#if open.pc && device.remote === null}<p class="quiet wait">Loading</p>
         {:else if open.pc && device.remote}<p class="quiet">You can only change this at the PC. It holds your accounts and keys.</p>
         {:else}{#key open.id}<open.part />{/key}{/if}
         {#if first && open.id === 'model'}<p class="quiet">Your phone, mail, calendars and a backup can wait. They are in the list of settings whenever you want them.</p>{/if}

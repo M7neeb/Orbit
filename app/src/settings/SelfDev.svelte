@@ -29,7 +29,7 @@
 </script>
 
 <p class="quiet">ORBIT writes small improvements to itself. Each one is tested, and thrown away if a test fails. It uses your local model.</p>
-{#if status.waiting || system.waiting}<p class="quiet">Loading</p>{/if}
+{#if status.waiting || system.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if status.data}
   {const s = $derived(status.data)}
   <section>

@@ -57,6 +57,9 @@ class Chat {
   /** A yes came while the answer was still being written. */
   private goesOn = false;
   private thinkUsually = false;
+  private warmed = 0;
+  /** Questions that were answered here. A list that was on its way at that moment still calls them open. */
+  private decided = new Map<string, Ask['state']>();
 
   get title(): string { return this.conversations.find((c) => c.id === this.id)?.title ?? 'New chat'; }
   get lastAnswer(): Message | undefined { return this.messages.findLast((m) => m.role === 'assistant' && !m.summary); }
@@ -138,6 +141,7 @@ class Chat {
     try {
       const { messages, running, sees } = await api<{ messages: Message[]; running: boolean; sees: Sees }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
       if (this.id !== id) return;
+      for (const ask of messages.flatMap((m) => m.asks ?? [])) if (ask.state === 'open') ask.state = this.decided.get(ask.id) ?? 'open';
       this.messages = messages.filter((m) => m.status !== 'running');
       if (messages.length) this.sees = sees;
       if (running && !this.watcher) void this.watch(id, null);
@@ -171,6 +175,13 @@ class Chat {
     const before = this.messages;
     this.messages = before.filter((m) => m.id !== id);
     if ((await this.watch(this.id, { think: this.think, retry_of: id })) !== null) this.messages = before;
+  }
+
+  /** Somebody begins to type: the model can be loaded meanwhile. Nobody has to know when that fails. */
+  warm(): void {
+    if (this.live || Date.now() - this.warmed < 60_000) return;
+    this.warmed = Date.now();
+    api('/api/chat/warm', { conversation_id: this.id }).catch(() => {});
   }
 
   edit(message: Message): void {
@@ -208,6 +219,7 @@ class Chat {
       this.problem = says(error);
       if (error instanceof ApiError && [403, 409, 410].includes(error.status)) ask.state = 'gone';
     }
+    if (ask.state !== 'open') this.decided.set(ask.id, ask.state);
     if (this.id === id && !this.live) await this.sync(id);
     this.changed++;
     // The model asked for this to go on with, so it hears what came of it.

@@ -23,7 +23,7 @@
   });
 </script>
 
-{#if update.waiting}<p class="quiet">Loading</p>{/if}
+{#if update.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if update.data}
   {const u = $derived(update.data)}
   <section>

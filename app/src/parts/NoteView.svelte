@@ -15,7 +15,7 @@
 </script>
 
 {#if problem}<p class="bad" role="alert">{problem}</p>
-{:else if !note}<p class="quiet">Loading</p>
+{:else if !note}<p class="quiet wait">Loading</p>
 {:else}
   <article>
     <h2>{note.title}</h2>

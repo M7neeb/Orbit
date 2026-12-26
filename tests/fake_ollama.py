@@ -20,7 +20,7 @@ MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_0
 app = FastAPI()
 state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answer": None, "dev_delay": 0,
          "facts": [], "searches": [], "search_status": 200,
-         "search_results": [], "pages": {}, "weather_asks": [], "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
+         "search_results": [], "pages": {}, "weather_asks": [], "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "embed_asks": [], "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
          "untis": None, "github_zips": {}, "skill_step": None, "skill_steps": 0, "api_calls": [],
          "no_tools": False, "tool_calls": None, "last_body": None}
@@ -43,6 +43,7 @@ async def embed(body: dict):
         return JSONResponse({"error": f"model \"{body.get('model')}\" not found, try pulling it first"}, status_code=404)
     texts = body["input"] if isinstance(body["input"], list) else [body["input"]]
     state["embeds"] += len(texts)
+    state["embed_asks"] = [*state["embed_asks"], texts][-50:]
     return {"model": body.get("model"), "embeddings": [vector(t) for t in texts]}
 
 

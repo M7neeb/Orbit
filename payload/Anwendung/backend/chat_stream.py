@@ -192,11 +192,12 @@ async def prepare(run: Run, off: str) -> list[dict]:
     run.turn.read_from.update(*map(read_from, rows), read_from(summary) if summary else ())
     may_see = frozenset(b["id"] for b in run.turn.brains)
     used: list[str] = []
-    known = await orbit.recall(run.question, run.conversation_id, used, may_see) if choice["own"] else ""
+    reading = asyncio.ensure_future(brains.refresh(run.turn.brains)) if run.turn.brains else None
+    vector = await orbit.embed_one(run.question) if choice["own"] or reading else None
+    known = orbit.recall(run.question, vector, run.conversation_id, used, may_see) if choice["own"] else ""
     run.used = named(used)
-    if run.turn.brains:
-        await brains.refresh(run.turn.brains)
-        vector = await orbit.embed_one(run.question)
+    if reading:
+        await reading
         hits = await asyncio.to_thread(brains.search, run.question, list(may_see), vector)
         found, places = brains.as_notes(hits, run.turn.brains, min(9000, models.context_size() // 2))
         notes.append(await asyncio.to_thread(brains.about, run.turn.brains))
@@ -284,12 +285,35 @@ async def answer(run: Run) -> None:
         await use(run, calls, usable, work_done)
 
 
+WARMER: dict = {"task": None}
+
+
+def warming() -> bool:
+    return WARMER["task"] is not None and not WARMER["task"].done()
+
+
+async def warm_up(chat: str, origin: str) -> None:
+    """Loads the model and lets it read what stands before every question, while the user is still typing.
+    llama.cpp keeps what it has read, so the question itself then only adds its own part."""
+    usable, _ = await tools.available(origin)
+    with orbit.db() as con:
+        if not brains.open_to(con, brains.sees(con, chat), origin):
+            usable = [t for t in usable if not t.name.startswith("brain_")]
+    messages = [{"role": "system", "content": SYSTEM + (WITH_TOOLS if usable else "")}, {"role": "user", "content": "<notes>"}]
+    try:
+        async for _ in orbit.model_events(messages, max_tokens=1, tools=[t.schema() for t in usable] or None):
+            pass
+    except (engine.EngineError, HTTPException) as exc:
+        # The question that follows meets the same trouble and says so.
+        orbit.log(f"The model could not be warmed up: {exc}")
+
+
 async def one_round(run: Run, history: list[dict], work_done: list[dict], usable: list[tools.Tool]) -> list[dict]:
     """One question to the model. Returns the tools it wants to use."""
     most = MAX_ANSWER_THINKING if run.think else MAX_ANSWER
     before, text_before = dict(run.stats or {}), len(run.text)
     if orbit.MODEL_LOCK.locked():
-        await run.say({"type": "waiting"})
+        await run.say({"type": "loading" if warming() else "waiting"})
     while True:
         schemas = [t.schema() for t in usable]
         system = SYSTEM + (WITH_TOOLS if usable else "")
@@ -722,6 +746,18 @@ async def chat_stream(body: StreamRequest, request: Request):
         async with busy.changed:
             await busy.changed.wait_for(lambda: busy.over)
     return live(begin(body, device["id"] if device is not None else None, orbit.origin_of(request)))
+
+
+class WarmRequest(BaseModel):
+    conversation_id: str = Field(default="main", min_length=1, max_length=100)
+
+
+@router.post("/api/chat/warm")
+async def chat_warm(body: WarmRequest, request: Request):
+    """Somebody has begun to type. Only for ORBIT's own llama.cpp, and only when it is not running yet."""
+    if models.kind() == "llama" and orbit.chat_model() and not (models.awake() or warming() or RUNS or orbit.MODEL_LOCK.locked()):
+        WARMER["task"] = orbit.spawn_background(warm_up(body.conversation_id, orbit.origin_of(request)))
+    return {"warming": warming()}
 
 
 class ChatSees(Sees):

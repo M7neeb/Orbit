@@ -67,6 +67,7 @@
           </button></li>
         {/each}
       </ul>
+      {#if !plan.data && !plan.problem}<p class="quiet wait">Loading</p>{/if}
       {#if plan.data && !found.length}<p class="quiet">{plan.data.notes.length ? 'No note has these words.' : 'No notes yet. What you write here also becomes part of the brain.'}</p>{/if}
     </div>
 

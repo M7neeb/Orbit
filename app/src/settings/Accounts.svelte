@@ -49,7 +49,7 @@
   }
 </script>
 
-{#if mail.waiting}<p class="quiet">Loading</p>{/if}
+{#if mail.waiting}<p class="quiet wait">Loading</p>{/if}
 {#if mail.data}
   <section>
     <h3>Mail accounts</h3>

@@ -41,7 +41,7 @@
   }
 </script>
 
-{#if device.remote === null}<p class="quiet">Loading</p>
+{#if device.remote === null}<p class="quiet wait">Loading</p>
 {:else if device.remote}
   {#if me.data?.name}<p>This phone is connected as “{me.data.name}”.</p>{/if}
   <section>

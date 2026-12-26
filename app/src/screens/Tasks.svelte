@@ -130,6 +130,7 @@
           </ul>
         {/if}
       {/each}
+      {#if !plan.data && !plan.problem}<p class="quiet wait">Loading</p>{/if}
       {#if plan.data && !plan.projects.length}<p class="quiet">A project keeps its tasks and notes together. You can also write “for project ReelVault” in a task.</p>{/if}
     {:else}
       <div class="top">
@@ -165,6 +166,7 @@
           {/each}
         </ul>
       {/each}
+      {#if !plan.data && !plan.problem}<p class="quiet wait">Loading</p>{/if}
       {#if plan.data && part === 'open' && !open.length}<p class="quiet">{done.length ? 'All done.' : filter === null ? 'Nothing to do yet. Write a task above; ORBIT understands the date and time in it.' : filter ? 'No tasks in this project yet.' : 'Every task has a project.'}</p>{/if}
       {#if plan.data && part === 'done' && !done.length}<p class="quiet">Tasks you tick off stay here for 30 days.</p>{/if}
     {/if}

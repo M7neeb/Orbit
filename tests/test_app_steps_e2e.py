@@ -21,6 +21,29 @@ def pc(monkeypatch, tmp_path):
     return lambda: json.loads(state.read_text(encoding="utf-8")).get("calls", [])
 
 
+def test_an_answered_question_stays_answered(orbit, tmp_path, pc):
+    with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
+        page, errors = open_page(pw, api.url, path="/#/chat")
+        held = []
+        page.route("**/api/history*", lambda r: held.append((r, r.fetch())))
+        orbit.fake({"tool_calls": [["pc_power", {"action": "shutdown"}]]})
+        ask(page, "Shut the PC down")
+        no = page.get_by_role("region", name="ORBIT asks").get_by_role("button", name="No")
+        no.wait_for()
+        while not held:
+            page.wait_for_timeout(50)
+        # The finished chat is on its way and still calls the question open.
+        with page.expect_response("**/api/pc/confirm"):
+            no.click()
+        page.wait_for_timeout(200)
+        for route, answer in held:
+            route.fulfill(response=answer)
+        ready(page)
+        page.wait_for_timeout(300)
+        assert no.count() == 0
+        assert not errors
+
+
 def test_steps_questions_and_files(orbit, tmp_path, pc, size):  # noqa: F811
     with server(orbit, tmp_path) as api, playwright.sync_playwright() as pw:
         page, errors = open_page(pw, api.url, size, path="/#/chat")
@@ -29,8 +52,8 @@ def test_steps_questions_and_files(orbit, tmp_path, pc, size):  # noqa: F811
         box = page.get_by_role("region", name="ORBIT asks")
         box.get_by_role("button", name="No").click()
         ready(page)
+        box.get_by_role("button", name="Yes").wait_for(state="hidden")
         assert not [c for c in pc() if c[0] == "power"]
-        assert box.get_by_role("button", name="Yes").count() == 0, "the question is answered"
 
         orbit.fake({"tool_calls": [["pc_power", {"action": "shutdown"}]]})
         ask(page, "Really shut it down")
