@@ -2,10 +2,15 @@ import { api, ApiError, lines } from './api';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
-export type Message = { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[] };
+export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string };
+export type Draft = { from: string; to: string; subject: string; text: string };
+export type Ask = { id: string; kind: string; text?: string; draft?: Draft; state: 'open' | 'answered' | 'gone' };
+export type Source = { title: string; url: string };
+type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
+export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[] };
 export type Conversation = { id: string; title: string; updated_at: string; running: boolean };
-export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing';
-export type Live = { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean };
+export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing' | 'working';
+export type Live = Required<Work> & { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean };
 
 type Event =
   | { type: 'start'; user_id: number; answer_id: number; question: string; replaces: number | null; elapsed: number }
@@ -13,6 +18,9 @@ type Event =
   | { type: 'reading'; done: number; total: number }
   | { type: 'thinking' | 'text'; text: string }
   | { type: 'used'; items: Used[] }
+  | { type: 'step'; step: Step }
+  | { type: 'ask'; ask: Ask }
+  | { type: 'sources'; sources: Source[] }
   | { type: 'stats' | 'done'; stats: Stats }
   | { type: 'end'; status: string; error: string | null; kept_old: boolean };
 
@@ -136,6 +144,24 @@ class Chat {
     }
   }
 
+  /** Yes or no to something ORBIT asked first. Returns what to offer next, such as stopping a planned shutdown. */
+  async decide(ask: Ask, yes: boolean): Promise<{ cancelPower: boolean; image: string }> {
+    const id = this.id;
+    let next = { cancelPower: false, image: '' };
+    this.problem = '';
+    try {
+      const done = await api<{ pc?: { cancel_power?: boolean; image?: string } }>(ask.kind === 'pc' ? '/api/pc/confirm' : '/api/ask', { id: ask.id, yes });
+      next = { cancelPower: done.pc?.cancel_power ?? false, image: done.pc?.image ?? '' };
+      ask.state = 'answered';
+    } catch (error) {
+      this.problem = says(error);
+      if (error instanceof ApiError && [403, 409, 410].includes(error.status)) ask.state = 'gone';
+    }
+    if (this.id === id && !this.live) await this.sync(id);
+    this.changed++;
+    return next;
+  }
+
   async rename(id: string, title: string): Promise<void> {
     try {
       await api(`/api/conversations/${encodeURIComponent(id)}`, { title }, 'PUT');
@@ -161,7 +187,7 @@ class Chat {
     const control = new AbortController();
     this.watcher = control;
     this.problem = '';
-    this.live = { phase: 'start', done: 0, total: 0, text: '', thinking: '', stats: null, used: [], since: performance.now(), lost: false, stopping: false };
+    this.live = { phase: 'start', done: 0, total: 0, text: '', thinking: '', stats: null, used: [], steps: [], asks: [], sources: [], since: performance.now(), lost: false, stopping: false };
     let begun = ask === null, pause = 500;
     for (;;) {
       try {
@@ -210,7 +236,7 @@ class Chat {
     live.lost = false;
     switch (event.type) {
       case 'start': {
-        Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], stats: null, done: 0, total: 0, since: performance.now() - event.elapsed * 1000 });
+        Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], steps: [], asks: [], sources: [], stats: null, done: 0, total: 0, since: performance.now() - event.elapsed * 1000 });
         const rest = this.messages.filter((m) => m.id !== event.replaces && m.id !== 0 && m.id < event.user_id);
         this.messages = [...rest, { id: event.user_id, role: 'user', content: event.question }];
         void this.refresh();
@@ -221,6 +247,12 @@ class Chat {
       case 'thinking': live.phase = 'thinking'; live.thinking += event.text; break;
       case 'text': live.phase = 'writing'; live.text += event.text; break;
       case 'used': live.used = event.items; break;
+      case 'step':
+        if (event.step.state === 'running') live.phase = 'working';
+        live.steps[event.step.id] = event.step;
+        break;
+      case 'ask': live.asks.push(event.ask); break;
+      case 'sources': live.sources = event.sources; break;
       case 'stats': case 'done': live.stats = event.stats; break;
     }
   }

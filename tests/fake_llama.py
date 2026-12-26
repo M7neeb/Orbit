@@ -61,14 +61,14 @@ class Handler(BaseHTTPRequestHandler):
         for n in range(steps + 1):
             self.send(choices=[{"delta": {"content": None}}], prompt_progress={"total": words, "processed": words * n // steps, "cache": 0})
             time.sleep(now.get("pause", 0))
-        rounds = sum(1 for m in body["messages"] if m["role"] == "tool")
+        rounds = sum(1 for m in body["messages"] if m.get("tool_calls"))
         calls = now.get("tools", [])[rounds:rounds + 1]
         if calls and body.get("tools"):
             self.send(choices=[{"delta": {"tool_calls": [{"index": i, "id": f"c{rounds}{i}", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}
                                                          for i, c in enumerate(calls[0])]}}])
             self.send(choices=[{"delta": {}, "finish_reason": "tool_calls"}])
         else:
-            for n, piece in enumerate(now.get("pieces") or ["Answer to: ", str(body["messages"][-1]["content"])[-200:]], 1):
+            for n, piece in enumerate(now.get("pieces") or ["Answer to: ", str(body["messages"][-1]["content"]).split("</notes>\n\n")[-1][-200:]], 1):
                 self.send(choices=[{"delta": {"content": piece}}], timings={**timings, "predicted_n": n + 1})
                 if n == now.get("die_after"):
                     os._exit(3)

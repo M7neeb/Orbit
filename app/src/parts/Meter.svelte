@@ -14,12 +14,13 @@
     const s = Math.max(0, Math.floor((now - live.since) / 1000));
     return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
   });
-  const names = { start: 'Starting', searching: 'Searching my memory', waiting: 'Waiting for another task', loading: 'Getting the model ready', reading: 'Reading', thinking: 'Thinking', writing: 'Writing' };
+  const names = { start: 'Starting', searching: 'Searching my memory', waiting: 'Waiting for another task', loading: 'Getting the model ready', reading: 'Reading', thinking: 'Thinking', writing: 'Writing', working: 'Working' };
   const percent = $derived(live.phase === 'reading' && live.total > 0 ? Math.round((live.done / live.total) * 100) : null);
   const speed = $derived((live.phase === 'writing' || live.phase === 'thinking') && live.stats?.write_per_s ? live.stats.write_per_s.toFixed(1) : null);
   const big = $derived(live.lost ? 'Reconnecting' : live.stopping ? 'Stopping' : percent !== null ? `${percent}%` : speed ? `${speed} tokens/s` : names[live.phase]);
   const more = $derived.by(() => {
     if (live.lost) return 'ORBIT keeps working on the PC';
+    if (live.phase === 'working') return `${live.steps.findLast((s) => s.state === 'running')?.label ?? ''} ${clock}`.trim();
     if (percent !== null) return `Reading ${count(live.done)} of ${count(live.total)} tokens, ${clock}`;
     if (speed) {
       const s = live.stats!, full = s.prompt_tokens + s.output_tokens;
@@ -38,7 +39,7 @@
 <style>
   .meter { display: grid; grid-template-columns: auto 1fr auto; gap: 0 16px; align-items: center; min-height: 34px; text-shadow: 0 1px 6px #000; }
   strong { font-size: 27px; font-weight: 500; line-height: 1.2; letter-spacing: -.02em; }
-  span { color: var(--soft); font-size: 14px; }
+  span { color: var(--soft); font-size: 14px; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .track { height: 2px; background: #333a42; overflow: hidden; }
   i { display: block; height: 100%; background: #fff; transition: width .25s linear; }
   .unsure i { animation: run 1.6s linear infinite; transition: none; }

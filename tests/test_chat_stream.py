@@ -158,7 +158,7 @@ def test_a_long_chat_drops_the_oldest_and_never_the_question(orbit, data, llama)
         for n in range(6):
             assert ask(api, f"question {n} " + "word " * 15)[-1]["status"] == "done"
         sent = llama.asked()[-1]["messages"]
-        assert sent[-1]["content"].startswith("question 5") and not any("question 0" in m["content"] for m in sent)
+        assert "</notes>\n\nquestion 5" in sent[-1]["content"] and not any("question 0" in m["content"] for m in sent)
         assert sent[1]["role"] == "user"
         end = ask(api, "word " * 200)[-1]
         assert end["status"] == "failed" and "too long" in end["error"]

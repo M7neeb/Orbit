@@ -5,6 +5,8 @@
     list: 'M4 7h16M4 12h16M4 17h10',
     plus: 'M12 5v14M5 12h14',
     close: 'M6 6l12 12M18 6L6 18',
+    done: 'M5 12.5l4.5 4.5L19 7.5',
+    ask: 'M9 9.2a3 3 0 1 1 4.4 2.6c-.9.5-1.4 1.1-1.4 2.2M12 17.5v.1',
     down: 'M12 5v14M6 13l6 6 6-6',
   };
   export type IconName = keyof typeof paths;

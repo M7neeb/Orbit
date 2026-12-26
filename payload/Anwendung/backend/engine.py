@@ -101,6 +101,15 @@ def _arguments(raw) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _for_ollama(message: dict) -> dict:
+    """Tool calls and results are written the OpenAI way in ORBIT; Ollama wants objects and the name of the tool."""
+    if message.get("tool_calls"):
+        return {**message, "tool_calls": [{"function": {"name": c["function"]["name"], "arguments": _arguments(c["function"]["arguments"])}} for c in message["tool_calls"]]}
+    if message["role"] == "tool":
+        return {"role": "tool", "content": message["content"], "tool_name": message.get("name", "")}
+    return message
+
+
 def _refusal(status: int, body: str) -> EngineError:
     try:
         error = json.loads(body).get("error")
@@ -118,6 +127,7 @@ async def stream(conn: Connection, messages: list[dict], *, model: str, context:
     """Yields reading, thinking, text, tool, stats and finally one done event; raises EngineError otherwise."""
     ollama = conn.kind == "ollama"
     if ollama:
+        messages = [_for_ollama(m) for m in messages]
         path = "/api/chat"
         payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "5m",
                    "options": {"temperature": temperature, "num_ctx": context, "num_predict": max_tokens}}

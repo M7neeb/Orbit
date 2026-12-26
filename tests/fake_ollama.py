@@ -14,7 +14,7 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 MODELS = {"testmodell:latest": 8_000_000_000, "grossmodell:latest": 20_000_000_000}
 app = FastAPI()
@@ -23,7 +23,8 @@ state = {"loaded": {}, "vram_share": 1.0, "unloads": [], "chats": [], "dev_answe
          "search_results": [], "pages": {}, "weather_asks": [], "plan_asks": 0, "prompts": [], "last_messages": [], "embed_missing": False, "embeds": 0, "pulls": [],
          "pushes": [], "push_status": {}, "tg_token": None, "tg_updates": [], "tg_calls": [], "tg_status": 200,
          "mail_intent": None, "mail_asks": 0, "draft": None, "drafts": [],
-         "untis": None, "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": []}
+         "untis": None, "github_zips": {}, "skill": None, "skill_asks": 0, "skill_step": None, "skill_steps": 0, "api_calls": [],
+         "no_tools": False, "tool_calls": None, "last_body": None}
 # A few words that mean the same, so "search by meaning" can be tested without a real embedding model.
 SAME_MEANING = {"prüfung": "klausur", "prüfungen": "klausur", "klausuren": "klausur", "test": "klausur", "espresso": "kaffee"}
 
@@ -79,9 +80,12 @@ async def generate(body: dict):
 @app.post("/api/chat")
 async def chat(body: dict):
     model = body.get("model")
+    if body.get("tools") and state["no_tools"]:
+        return JSONResponse({"error": f"registry.ollama.ai/library/{model} does not support tools"}, status_code=400)
+    state["last_body"] = body
     state["chats"].append({"model": model, "loaded_before": sorted(state["loaded"]), "num_ctx": body.get("options", {}).get("num_ctx")})
     state["loaded"][model] = MODELS.get(model, 1)
-    last = body["messages"][-1]["content"]
+    last = body["messages"][-1]["content"].split("</notes>\n\n")[-1]
     prefix = "Antwort auf: "
     system = body["messages"][0]["content"] if body["messages"][0]["role"] == "system" else ""
     state["prompts"].append(system)
@@ -116,6 +120,10 @@ async def chat(body: dict):
         await asyncio.sleep(state["dev_delay"])
         if state["dev_answer"] is not None:
             prefix, last = "", json.dumps(state["dev_answer"])
+
+    if body.get("tools") and state["tool_calls"] and body["messages"][-1]["role"] != "tool":
+        calls = [{"function": {"name": name, "arguments": arguments}} for name, arguments in state["tool_calls"]]
+        return StreamingResponse(iter([json.dumps({"message": {"content": "", "tool_calls": calls}, "done": True, "done_reason": "stop"}) + "\n"]), media_type="application/x-ndjson")
 
     def stream():
         for part in (prefix, last):
@@ -287,7 +295,7 @@ async def set_state(body: dict):
         state["tg_updates"].append({**body["tg_update"], "update_id": len(state["tg_updates"]) + 1})
     if "untis" in body:
         state["untis"] = None if body["untis"] is None else {**fresh_untis(), **body["untis"]}
-    for key in ("github_zips", "skill", "skill_step", "mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
+    for key in ("no_tools", "tool_calls", "github_zips", "skill", "skill_step", "mail_intent", "draft", "dev_answer", "dev_delay", "facts", "embed_missing", "plan", "pc", "web", "search_status", "search_results", "pages", "push_status", "tg_token", "tg_status"):
         if key in body:
             state[key] = body[key]
     if "caldav" in body:
@@ -321,6 +329,7 @@ async def set_state(body: dict):
         state["github_zips"], state["skill"], state["skill_asks"] = {}, None, 0
         state["skill_step"], state["skill_steps"] = None, 0
         state["api_calls"].clear()
+        state["no_tools"], state["tool_calls"] = False, None
     return state
 
 

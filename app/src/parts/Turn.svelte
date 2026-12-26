@@ -2,6 +2,8 @@
   import { brain } from '../lib/brain/brain.svelte';
   import { lookOf } from '../lib/brain/scene';
   import { chat, type Live, type Message, type Used } from '../lib/chat.svelte';
+  import Asking from './Asking.svelte';
+  import Steps from './Steps.svelte';
   import Text from './Text.svelte';
   let { message = null, live = null, last = false, large = false }: { message?: Message | null; live?: Live | null; last?: boolean; large?: boolean } = $props();
   let copied = $state('');
@@ -9,6 +11,9 @@
   const text = $derived(live ? live.text : message?.content ?? '');
   const thinking = $derived(live ? live.thinking : message?.thinking ?? '');
   const used = $derived<Used[]>(live ? live.used : message?.used ?? []);
+  const steps = $derived(live ? live.steps : message?.steps ?? []);
+  const asks = $derived(live ? live.asks : message?.asks ?? []);
+  const sources = $derived(live ? live.sources : message?.sources ?? []);
   const facts = $derived.by(() => {
     const s = message?.stats;
     if (!s) return '';
@@ -36,10 +41,15 @@
     {#if thinking}
       <details><summary>Thoughts</summary><Text text={thinking} live={live !== null} /></details>
     {/if}
+    {#if steps.length}<Steps {steps} />{/if}
     {#if text}<Text {text} live={live !== null} />{/if}
+    {#each asks as ask (ask.id)}<Asking {ask} />{/each}
     {#if message?.status === 'stopped'}<p class="quiet">You stopped this answer.</p>{/if}
     {#if message?.status === 'failed'}<p class="bad">{message.error ?? 'This answer failed.'}</p>{/if}
     {#if message?.stats?.cut_off}<p class="quiet">The answer reached its length limit. Ask ORBIT to continue.</p>{/if}
+    {#if sources.length && text}
+      <ol class="sources" aria-label="Sources">{#each sources as s, i (s.url)}<li><a href={s.url} target="_blank" rel="noopener noreferrer"><b>{i + 1}</b>{s.title || s.url}</a></li>{/each}</ol>
+    {/if}
     {#if used.length}
       <details class="used"><summary>Used {used.length} {used.length === 1 ? 'thing' : 'things'} from memory</summary>
         <ul>{#each used as u (u.id)}
@@ -50,7 +60,7 @@
     {#if message}
       <div class="row">
         {#if text}<button class="link" onclick={copy}>{copied || 'Copy'}</button>{/if}
-        {#if last && !chat.live}<button class="link" onclick={() => chat.retry(message.id)}>Try again</button>{/if}
+        {#if last && !chat.live && (message.stats || message.status !== 'done')}<button class="link" onclick={() => chat.retry(message.id)}>Try again</button>{/if}
         {#if facts}<small>{facts}</small>{/if}
       </div>
     {/if}
@@ -70,6 +80,10 @@
   summary { cursor: pointer; min-height: 28px; width: fit-content; }
   summary:hover { color: var(--ink); }
   details :global(.text) { font-size: 14px; color: var(--soft); padding: 6px 0 4px; }
+  .sources { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .sources a { display: flex; gap: 12px; padding: 5px 0; color: var(--soft); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sources a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .sources b { color: var(--mute); font-weight: 500; min-width: 1.2em; }
   ul { list-style: none; margin: 0; padding: 4px 0 0; }
   li button { display: flex; gap: 10px; align-items: baseline; text-align: left; min-height: 32px; color: var(--soft); }
   li button:hover { color: var(--ink); }

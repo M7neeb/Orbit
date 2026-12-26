@@ -1236,8 +1236,9 @@ async def chat_with_model(message: str, conversation_id: str, model: Optional[st
 async def history(conversation_id: str = "main", limit: int = 100):
     limit = max(1, min(int(limit), 500))
     with db() as con:
-        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
-    return {"messages": [{**dict(r), "stats": json.loads(r["stats"]) if r["stats"] else None, "used": json.loads(r["used"]) if r["used"] else []} for r in reversed(rows)], "running": conversation_id in chat_stream.RUNS}
+        rows = con.execute("SELECT id,role,content,model,created_at,status,error,stats,thinking,used,steps,asks,sources FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
+        messages = [chat_stream.public(con, r) for r in reversed(rows)]
+    return {"messages": messages, "running": conversation_id in chat_stream.RUNS}
 
 
 @app.get("/api/conversations")
@@ -3307,7 +3308,7 @@ async def ask_answer(ask_id: str, yes: bool, origin: str) -> dict:
                 reply = {**retry, "response": f"Nicht gesendet: {exc}\n\n{retry['response']}"}
     else:
         reply = await ask_other(row["kind"], payload, yes)
-    save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=row["kind"] == "mail")
+    save_message(row["conversation_id"], "assistant", reply["response"], chat_model(), forgotten=row["kind"] == "mail" or payload.get("tool") == "forget")
     return reply
 
 
@@ -3316,6 +3317,8 @@ async def ask_other(kind: str, payload: dict, yes: bool) -> dict:
         return await delete_outside_event(payload, yes)
     if kind == "skill_script":
         return await skill_script_answer(payload, yes)
+    if kind == "tool":
+        return await tools.confirmed(payload, yes)
     raise HTTPException(status_code=410, detail=ASK_EXPIRED)
 
 
@@ -4743,7 +4746,7 @@ async def ollama_test():
     return result
 
 
-from . import brain, chat_stream, models  # noqa: E402  (they use the functions above)
+from . import brain, chat_stream, models, tools  # noqa: E402  (they use the functions above)
 
 app.include_router(models.router)
 app.include_router(chat_stream.router)

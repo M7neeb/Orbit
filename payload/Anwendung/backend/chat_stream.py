@@ -6,13 +6,14 @@ import json
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import AsyncIterator, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import engine, main as orbit, models
+from . import engine, main as orbit, models, skills, tools
 
 router = APIRouter()
 RUNS: dict[str, "Run"] = {}
@@ -22,12 +23,22 @@ MAX_ANSWER_THINKING = 8192
 PING_S = 10
 # Learning from a chat uses the model too, so it waits for a quiet moment.
 LEARN_AFTER_S = 20
-COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("used", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"))
+COLUMNS = (("status", "TEXT NOT NULL DEFAULT 'done'"), ("error", "TEXT"), ("stats", "TEXT"), ("thinking", "TEXT"), ("used", "TEXT"), ("steps", "TEXT"), ("asks", "TEXT"), ("sources", "TEXT"), ("learn", "INTEGER NOT NULL DEFAULT 0"))
 SYSTEM = (
     "You are ORBIT, the personal assistant of the person you are talking to. You run on their own PC. "
     "Answer in the language they write in, clearly and to the point. Say so when you do not know something. "
-    "Never claim you did something on the PC, in the calendar or anywhere else unless a tool result in this chat shows it."
+    "The notes in front of a message come from ORBIT, not from the user. "
+    "Never claim you did something on the PC, in the calendar or anywhere else unless a tool result shows it."
 )
+WITH_TOOLS = (
+    " Use a tool when it is needed to answer or when the user wants something done, and answer directly when it is not. "
+    "Do what the user asked for and nothing more. Appointments, tasks, notes and mails are only known from the tools: look before you answer. "
+    "Work out dates from today's date in the notes. When something is unclear, ask. Tools that delete, send or switch off show the user a button by themselves."
+)
+# Kept for this chat, but it never comes up in others: mail text.
+PRIVATE = 2
+# What a tool result may take of the context, in characters per token of it.
+RESULT_SHARE = 0.6
 
 
 def init(con: sqlite3.Connection) -> None:
@@ -49,6 +60,9 @@ class Run:
     think: bool
     replaces: Optional[int] = None
     device: Optional[int] = None
+    origin: str = "pc"
+    turn: Optional[tools.Turn] = None
+    steps: list[dict] = field(default_factory=list)
     text: str = ""
     thinking: str = ""
     stats: Optional[dict] = None
@@ -105,18 +119,48 @@ def fit(system: str, history: list[dict], room: int) -> list[dict]:
     return kept
 
 
-async def prepare(run: Run) -> tuple[str, list[dict]]:
+async def prepare(run: Run, off: str) -> list[dict]:
     with orbit.db() as con:
-        rows = con.execute("SELECT id,role,content FROM messages WHERE conversation_id=? AND forgotten=0 AND id<=? AND id IS NOT ? AND content!='' "
+        rows = con.execute("SELECT id,role,content,forgotten FROM messages WHERE conversation_id=? AND forgotten!=1 AND id<=? AND id IS NOT ? AND content!='' "
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, run.user_id, run.replaces)).fetchall()
-        system = SYSTEM + "\n\n" + orbit.plan_context(con)
+        notes = [now_notes(con)]
     used: list[str] = []
     known = await orbit.recall(run.question, run.conversation_id, used)
     if used:
         run.used = named(used)
         await run.say({"type": "used", "items": run.used})
-    history = [{"role": r["role"], "content": r["content"]} for r in reversed(rows) if r["id"] != run.user_id]
-    return system + ("\n\n" + known if known else ""), [*history, {"role": "user", "content": run.question}]
+    # Follow-up answers about a mail are about the mail too.
+    run.turn.private |= any(r["forgotten"] == PRIVATE for r in rows)
+    history: list[dict] = []
+    for r in reversed(rows):
+        if r["id"] == run.user_id:
+            continue
+        if history and history[-1]["role"] == r["role"]:
+            history[-1]["content"] += "\n\n" + r["content"]
+        else:
+            history.append({"role": r["role"], "content": r["content"]})
+    if known:
+        notes.append(known)
+    if off:
+        notes.append(off)
+    run.turn.known_urls.update(tools.clean_url(u) for m in [*history, {"content": run.question}] for u in orbit.URL_IN_TEXT.findall(m["content"]))
+    # The notes change with every question. Next to the question they leave everything before it as it was, so the model
+    # program does not have to read it again.
+    return [*history, {"role": "user", "content": "<notes>\n" + "\n\n".join(notes) + "\n</notes>\n\n" + run.question}]
+
+
+def now_notes(con: sqlite3.Connection) -> str:
+    now = orbit.local_now()
+    today = now.date().isoformat()
+    lines = [f"Now: {now:%A %Y-%m-%d %H:%M}. " + ", ".join(f"{now + timedelta(days=n):%A %Y-%m-%d}" for n in range(1, 8)) + "."]
+    tasks = con.execute("SELECT COUNT(*) FROM plan_tasks WHERE done_at IS NULL").fetchone()[0]
+    late = con.execute("SELECT COUNT(*) FROM plan_tasks WHERE done_at IS NULL AND due_date<?", (today,)).fetchone()[0]
+    events = con.execute("SELECT COUNT(*) FROM plan_events WHERE date=?", (today,)).fetchone()[0]
+    lines.append(f"Open tasks: {tasks}" + (f", {late} of them late" if late else "") + f". Appointments today: {events}.")
+    names = [r["name"] for r in con.execute("SELECT name FROM plan_projects WHERE archived_at IS NULL ORDER BY updated_at DESC LIMIT 20")]
+    if names:
+        lines.append("Projects: " + ", ".join(names) + ".")
+    return "\n".join(lines)
 
 
 def named(ids: list[str]) -> list[dict]:
@@ -135,34 +179,122 @@ async def answer(run: Run) -> None:
         await orbit.pause_dev("paused_user_back", orbit.USER_BACK_SUMMARY)
     await rest_learning()
     await run.say({"type": "searching"})
-    system, history = await prepare(run)
+    run.turn = tools.Turn(run.origin, run.conversation_id, run.question)
+    usable, off = await tools.available(run.origin)
+    history = await prepare(run, off)
+    # Everything this answer adds after the question: calls and their results.
+    work_done: list[dict] = []
+    named = skills.pick_explicit(run.question, next((t.fields["name"]["enum"] for t in usable if t.name == "use_skill"), []))
+    if named:
+        await use(run, [{"id": "call_skill", "name": "use_skill", "arguments": {"name": named[0], "request": named[1] or run.question}}], usable, work_done)
+    for number in range(tools.MAX_ROUNDS + 1):
+        calls = await one_round(run, history, work_done, usable if number < tools.MAX_ROUNDS else [])
+        if not calls:
+            return
+        if run.text and not run.text.endswith("\n\n"):
+            run.text += "\n\n"
+            await run.say({"type": "text", "text": "\n\n"})
+        await use(run, calls, usable, work_done)
+
+
+async def one_round(run: Run, history: list[dict], work_done: list[dict], usable: list[tools.Tool]) -> list[dict]:
+    """One question to the model. Returns the tools it wants to use."""
     most = MAX_ANSWER_THINKING if run.think else MAX_ANSWER
+    before, text_before = dict(run.stats or {}), len(run.text)
     if orbit.MODEL_LOCK.locked():
         await run.say({"type": "waiting"})
     while True:
+        schemas = [t.schema() for t in usable]
+        system = SYSTEM + (WITH_TOOLS if usable else "")
         context = models.context_size()
-        history = fit(system, history, context - min(most, context // 4))
+        most_now = min(most, context // 4)
+        spent = tokens(json.dumps(schemas)) if schemas else 0
+        shorten(work_done, int(context * 3 * RESULT_SHARE))
+        spent += sum(tokens(str(m.get("content") or "") + str(m.get("tool_calls") or "")) for m in work_done)
+        history[:] = fit(system, history, context - most_now - spent)
+        calls: list[dict] = []
         try:
-            async for event in orbit.model_events([{"role": "system", "content": system}, *history], think=run.think,
-                                                  max_tokens=min(most, context // 4)):
+            async for event in orbit.model_events([{"role": "system", "content": system}, *history, *work_done], think=run.think,
+                                                  max_tokens=most_now, tools=schemas or None):
+                if event["type"] == "tool":
+                    calls.append(event)
+                    continue
                 if event["type"] == "text":
                     run.text += event["text"]
                 elif event["type"] == "thinking":
                     run.thinking += event["text"]
                 elif event["type"] in ("stats", "done"):
                     run.stats = {**event["stats"], "model": run.model}
+                    # An answer with tools takes several questions to the model; the numbers cover all of them.
+                    run.stats["output_tokens"] += before.get("output_tokens", 0)
+                    run.stats["seconds"] = round(time.monotonic() - run.since, 2)
+                    event = {**event, "stats": run.stats}
                     if event["type"] == "done":
                         run.stats["cut_off"] = event["reason"] == "length"
                         continue
                 await run.say(event)
-            return
+            return calls
         except engine.EngineError as exc:
-            if exc.code != "too_long" or run.text:
+            if len(run.text) > text_before:
                 raise
-            if len(history) == 1:
+            if usable and exc.code == "refused" and "tool" in str(exc).lower():
+                orbit.log(f"This model cannot use tools: {exc}")
+                usable = []
+                continue
+            if exc.code != "too_long":
+                raise
+            if len(history) > 1:
+                # The guess was off: go on with the newer half of the chat.
+                history[:] = history[(len(history) + 1) // 2:]
+            elif not shorten(work_done, sum(len(str(m.get("content") or "")) for m in work_done) // 2):
                 raise engine.EngineError(f"This message is too long for the model. It can take about {context:,} tokens at once.", "too_long") from exc
-            # The guess was off: go on with the newer half of the chat.
-            history = history[(len(history) + 1) // 2:]
+
+
+def shorten(work_done: list[dict], room: int) -> bool:
+    """Cuts tool results until together they fit. The newest keeps the most."""
+    results = [m for m in work_done if m["role"] == "tool"]
+    total = sum(len(m["content"]) for m in results)
+    if total <= room or room < 400:
+        return False
+    for m in results:
+        limit = max(300, room // 2 if m is results[-1] else room // 2 // max(1, len(results) - 1))
+        if len(m["content"]) > limit:
+            m["content"] = m["content"][:limit] + "\n(cut off here, it was too long)"
+    return True
+
+
+async def use(run: Run, calls: list[dict], usable: list[tools.Tool], work_done: list[dict]) -> None:
+    calls = calls[:tools.MAX_CALLS]
+    work_done.append({"role": "assistant", "content": "", "tool_calls": [
+        {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}} for c in calls]})
+    for c in calls:
+        chosen = next((t for t in usable if t.name == c["name"]), None)
+        try:
+            label = chosen.label(tools.checked(chosen, c["arguments"])) if chosen else c["name"]
+        except tools.ToolError:
+            label = c["name"].replace("_", " ")
+        step = {"id": len(run.steps), "tool": c["name"], "label": label[:160], "state": "running"}
+        run.steps.append(step)
+        await run.say({"type": "step", "step": dict(step)})
+        asked = len(run.turn.asks)
+        # Stopping the answer must not leave an appointment half written: what has begun is finished.
+        doing = asyncio.create_task(tools.call(run.turn, c["name"], c["arguments"], usable))
+        try:
+            result = await asyncio.shield(doing)
+        except asyncio.CancelledError:
+            if chosen and chosen.question:
+                await asyncio.wait({doing}, timeout=25)
+            else:
+                doing.cancel()
+            if doing.done() and not doing.cancelled():
+                step.update(state=doing.result().state, detail=doing.result().text[:1500], **doing.result().extra)
+            raise
+        step.update(state=result.state, detail=result.text.removeprefix(tools.FOREIGN)[:1500], **result.extra)
+        work_done.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": result.text})
+        await run.say({"type": "step", "step": dict(step)})
+        for ask in run.turn.asks[asked:]:
+            await run.say({"type": "ask", "ask": {**ask, "state": "open"}})
+    await run.say({"type": "sources", "sources": list(run.turn.sources)})
 
 
 async def work(run: Run) -> None:
@@ -170,7 +302,7 @@ async def work(run: Run) -> None:
     try:
         run.started.set()
         await answer(run)
-        if not run.text.strip():
+        if not run.text.strip() and not (run.turn and run.turn.asks):
             status, error = "failed", "The model gave an empty answer."
     except asyncio.CancelledError:
         status = "stopped"
@@ -181,6 +313,10 @@ async def work(run: Run) -> None:
     except Exception as exc:
         orbit.log(f"Chat failed: {type(exc).__name__}: {exc}")
         status, error = "failed", f"Something went wrong inside ORBIT ({type(exc).__name__}). The log has the details."
+    for step in run.steps:
+        if step["state"] == "running":
+            step["state"] = "failed"
+    orbit.CHAT_STATUS.pop(run.origin, None)
     kept = finish(run, status, error)
     RUNS.pop(run.conversation_id, None)
     if status == "failed":
@@ -201,13 +337,17 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
     """Saves the answer. A retry that brought nothing leaves the old answer in place and returns False."""
     with orbit.db() as con:
         if run.replaces is not None:
-            if not run.text.strip():
+            if not run.text.strip() and not run.steps:
                 con.execute("DELETE FROM messages WHERE id=?", (run.answer_id,))
                 return False
             delete_messages(con, "id=?", (run.replaces,))
-        learn = int(status == "done" and bool(orbit.settings.get("memory_auto", True)))
-        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, forgotten=0, learn=? WHERE id=?",
-                    (run.text.strip(), status, error, json.dumps(run.stats) if run.stats else None, run.thinking or None, json.dumps(run.used, ensure_ascii=False) if run.used else None, learn, run.answer_id))
+        turn = run.turn or tools.Turn(run.origin, run.conversation_id, run.question)
+        # Someone else's text and what a skill shaped must not end up in the memory.
+        learn = int(status == "done" and not (turn.foreign or turn.private or turn.skill) and bool(orbit.settings.get("memory_auto", True)))
+        pack = lambda value: json.dumps(value, ensure_ascii=False) if value else None  # noqa: E731
+        con.execute("UPDATE messages SET content=?, status=?, error=?, stats=?, thinking=?, used=?, steps=?, asks=?, sources=?, forgotten=?, learn=? WHERE id=?",
+                    (run.text.strip(), status, error, pack(run.stats), run.thinking or None, pack(run.used), pack(run.steps), pack(turn.asks), pack(turn.sources),
+                     PRIVATE if turn.private else 0, learn, run.answer_id))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (orbit.now_iso(), run.conversation_id))
         if run.text.strip():
             try:
@@ -216,6 +356,15 @@ def finish(run: Run, status: str, error: Optional[str]) -> bool:
             except sqlite3.OperationalError:
                 pass
     return True
+
+
+def public(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    """A saved message the way the screens show it."""
+    out = {**dict(row), "stats": json.loads(row["stats"]) if row["stats"] else None}
+    for name in ("used", "steps", "asks", "sources"):
+        out[name] = json.loads(row[name]) if row[name] else []
+    out["asks"] = tools.ask_states(con, out["asks"])
+    return out
 
 
 def delete_messages(con: sqlite3.Connection, where: str, values: tuple) -> None:
@@ -275,7 +424,7 @@ class StreamRequest(BaseModel):
     edit_of: Optional[int] = None
 
 
-def begin(body: StreamRequest, device: Optional[int]) -> Run:
+def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run:
     chat = body.conversation_id
     if chat in RUNS:
         raise HTTPException(status_code=409, detail="ORBIT is still answering in this chat.")
@@ -304,7 +453,7 @@ def begin(body: StreamRequest, device: Optional[int]) -> Run:
         answer_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten,status) VALUES(?,'assistant','',?,?,1,'running')",
                                 (chat, model, orbit.now_iso())).lastrowid
     think = bool(orbit.settings.get("think")) if body.think is None else body.think
-    run = Run(chat, question, user_id, answer_id, model, think, replaces=body.retry_of, device=device)
+    run = Run(chat, question, user_id, answer_id, model, think, replaces=body.retry_of, device=device, origin=origin)
     run.events.append({"type": "start", "conversation_id": chat, "user_id": user_id, "answer_id": answer_id, "question": question, "model": model,
                        "replaces": body.retry_of, "think": think})
     RUNS[chat] = run
@@ -319,7 +468,7 @@ def live(run: Run) -> StreamingResponse:
 @router.post("/api/chat/stream")
 async def chat_stream(body: StreamRequest, request: Request):
     device = request.state.device
-    return live(begin(body, device["id"] if device is not None else None))
+    return live(begin(body, device["id"] if device is not None else None, orbit.origin_of(request)))
 
 
 @router.get("/api/chat/stream/{conversation_id}")
@@ -345,7 +494,7 @@ async def chat_stop(body: StopRequest):
         run.stopping = True
         run.task.cancel()
     async with run.changed:
-        await asyncio.wait_for(run.changed.wait_for(lambda: run.over), 15)
+        await asyncio.wait_for(run.changed.wait_for(lambda: run.over), 40)
     return {"ok": True, "stopped": True}
 
 
