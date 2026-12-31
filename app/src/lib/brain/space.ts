@@ -32,12 +32,16 @@ export function arrange(sizes: number[]): Space {
     spots[m] = { ...spots[m], role: 'moon', parent: home, ring: room[home] + spots[m].radius + GAP * 0.8, angle: k * 2.4 + 0.5, speed: 0.11 / (1 + k * 0.15), lean: 0.12 + (k % 3) * 0.08 };
     room[home] += 2 * spots[m].radius + GAP;
   });
-  let edge = room[middle];
-  planets.forEach((p, k) => {
-    const ring = edge + room[p] + GAP;
-    spots[p] = { ...spots[p], parent: middle, ring, angle: 0.3 + k * 2.39996, speed: 0.05 / (1 + k * 0.5), lean: ((k % 3) - 1) * 0.05 };
-    edge = ring + room[p];
-  });
+  // Two or three share an orbit, evenly apart. All go around equally fast, so they never bunch up on one side.
+  let edge = room[middle], first = 0;
+  for (let k = 0; first < planets.length; k++) {
+    // Not one left over on an orbit of its own if it still fits here.
+    const left = planets.length - first, take = Math.min(left, k + 2 + (left === k + 3 ? 1 : 0)), own = planets.slice(first, first + take), wide = Math.max(...own.map((p) => room[p]));
+    const ring = Math.max(edge + wide + GAP, take > 1 ? (wide + GAP / 2) / Math.sin(Math.PI / take) : 0);
+    own.forEach((p, n) => { spots[p] = { ...spots[p], parent: middle, ring, angle: 0.35 + k * 0.9 + (n / take) * Math.PI * 2, speed: 0.035, lean: ((k % 3) - 1) * 0.04 }; });
+    edge = ring + wide;
+    first += take;
+  }
   return { spots, reach: edge };
 }
 

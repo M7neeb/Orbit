@@ -1127,7 +1127,7 @@ export class Scene {
       gl.uniform1f(this.uniforms2.star, star);
       gl.drawArrays(gl.POINTS, 0, count);
     };
-    const sparks = this.sparkle();
+    const sparks = this.sparkle(), belt = this.belt();
     use(this.program2, this.sparkPlaces.map((p) => [p, 0]));
     camera(this.uniforms2);
     if (!this.low) { if (!this.slow) this.sky(reveal); use(this.program2, this.sparkPlaces.map((p) => [p, 0])); camera(this.uniforms2); points(this.stars, 1, STARS); }
@@ -1135,6 +1135,11 @@ export class Scene {
     if (!this.slow) this.surfaces(reveal);
     use(this.program2, this.sparkPlaces.map((p) => [p, 0]));
     camera(this.uniforms2);
+    if (belt.length) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, belt, gl.DYNAMIC_DRAW);
+      points(this.sparkBuffer, 0, belt.length / 7);
+    }
     if (sparks.length) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, sparks, gl.DYNAMIC_DRAW);
@@ -1309,6 +1314,26 @@ export class Scene {
     }
   }
 
+  /** Dust and rocks that go around with the planets, and now and then a comet. */
+  private belt(): Float32Array {
+    const there = this.wide_ * (this.low || this.slow ? 0 : 1), reach = this.space.reach;
+    if (there < 0.05 || this.balls.length < 4) return new Float32Array(0);
+    const rocks = this.width < 760 ? 420 : 1100, tail = 46, out = new Float32Array((rocks + tail) * 7), size = this.cam.dist * 0.9;
+    for (let i = 0; i < rocks; i++) {
+      const one = hash(`rock ${i}`), two = hash(`rock ${i}~`), three = hash(`~rock ${i}`), outer = i % 4 === 0;
+      const r = outer ? reach * (1.05 + 0.16 * two ** 2) : reach * (0.3 + 0.66 * two), a = one * TAU + this.turned * 0.035 * (outer ? 0.7 : 1.15), light = (outer ? 0.6 : 0.3) * there * (0.35 + three);
+      out.set([Math.cos(a) * r, (three - 0.5) * reach * (outer ? 0.035 : 0.05), Math.sin(a) * r, (1.1 + 2.6 * three ** 5) * size, light * 0.86, light * 0.9, light], i * 7);
+    }
+    const way = (this.time / 17) % 1, which = Math.floor(this.time / 17), side = hash(`comet ${which}`) * TAU;
+    // It comes from outside, passes the sun and leaves again; the tail points away from the sun.
+    if (way < 0.5) for (let k = 0; k < tail; k++) {
+      const t = (way / 0.5) * 2 - 1, x = t * reach * 1.5, y = (0.25 + 0.5 * hash(`~comet ${which}`)) * reach * (0.55 + 0.6 * t * t), far = Math.hypot(x, y) || 1, back = 1 + (k / tail) * 0.3 * (reach / far) ** 0.4, light = there * Math.sin(way * TAU) * (1 - k / tail) ** 2 * (k ? 0.7 : 1.4);
+      const X = x * back * Math.cos(side) - y * back * Math.sin(side), Z = x * back * Math.sin(side) + y * back * Math.cos(side);
+      out.set([X, reach * 0.12 * t * back, Z, (k ? 5 + k * 0.16 : 9) * size, light * 0.62, light * 0.86, light], (rocks + k) * 7);
+    }
+    return out;
+  }
+
   /** Thoughts on their way: small lights that run along the links. */
   private sparkle(): Float32Array {
     const links = this.timeline?.links ?? [], shown = this.shownLinks(), step = Math.min(0.1, 1 / 60) * (this.searching ? 3 : 1);
@@ -1372,22 +1397,25 @@ export class Scene {
   private system(inside: (x: number, y: number) => boolean): void {
     const d = this.draw, there = this.wide_, area = this.frameAt, { spots } = this.space;
     if (there < 0.02) return;
-    for (const { parent, ring, lean } of spots) {
-      if (parent < 0) continue;
-      const o = this.balls[parent].at;
+    // Each leaves a trail of light behind it on its way.
+    spots.forEach(({ parent, ring, lean, angle, speed, role }, i) => {
+      if (parent < 0 || !this.balls[i]) return;
+      const o = this.balls[parent].at, from = angle + this.turned * speed - Math.asin(Math.min(0.9, (spots[i].radius * 1.02) / ring)), rgb = this.balls[i].look.rgb, steps = role === 'moon' ? 40 : 90, long = role === 'moon' ? 3.6 : 2.6, wide = role === 'moon' ? 1.4 : 2.4;
       let last: [number, number, number, number] | null = null;
-      for (let i = 0; i <= 120; i++) {
-        const a = (i / 120) * TAU, s = this.project([o[0] + Math.cos(a) * ring, o[1] + Math.sin(a) * ring * lean, o[2] + Math.sin(a) * ring]);
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps, a = from - t * long, s = this.project([o[0] + Math.cos(a) * ring, o[1] + Math.sin(a) * ring * lean, o[2] + Math.sin(a) * ring]);
         if (s && last) {
-          d.globalAlpha = there * 0.2;
-          d.strokeStyle = '#cfd8e6';
+          d.globalAlpha = there * (0.62 * (1 - t) ** 2.4 + 0.05 * (1 - t));
+          d.strokeStyle = mixed(rgb);
+          d.lineWidth = Math.max(0.6, wide * (1 - t));
           d.beginPath(); d.moveTo(last[0], last[1]); d.lineTo(s[0], s[1]); d.stroke();
         }
         last = s;
       }
-    }
+    });
+    d.lineWidth = 1;
     if (area.quiet) return;
-    const taken: [number, number][] = [], data = this.data!;
+    const taken: [number, number][] = [], data = this.data!, suns = spots.findIndex((s) => s.role === 'sun');
     this.balls.map((b, i) => ({ b, i, s: this.project(b.at) })).sort((x, y) => (x.s?.[2] ?? 0) - (y.s?.[2] ?? 0)).forEach(({ b, i, s }) => {
       if (!s || i === this.focus) return;
       const count = b.groups.reduce((sum, g) => sum + (this.now.per[g] ?? data.groups[g].count), 0), x = s[0];
@@ -1398,7 +1426,7 @@ export class Scene {
       taken.push([x, y]);
       d.globalAlpha = there * (this.overBall < 0 || this.overBall === i ? 1 : 0.5) * (1 - 0.5 * this.searchNow);
       d.textAlign = 'center';
-      d.font = `600 16px ${FONT}`;
+      d.font = `600 ${this.width < 760 ? 15 : i === suns ? 20 : 17}px ${FONT}`;
       this.write(b.name, x, y, '#fff');
       d.font = `400 13px ${FONT}`;
       this.write(count ? count.toLocaleString('en-GB') : 'Empty', x, y + 19, mixed(b.look.rgb));
