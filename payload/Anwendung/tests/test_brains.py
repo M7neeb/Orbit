@@ -271,5 +271,26 @@ class BrainsTest(unittest.TestCase):
         con.close()
 
 
+class DatabaseTest(unittest.TestCase):
+    def test_two_that_write_at_once_wait_for_each_other(self):
+        """A transaction that only read at first was refused when somebody else wrote meanwhile, and the message was lost."""
+        with orbit.db() as con:
+            con.execute("CREATE TABLE IF NOT EXISTS waiting (n INTEGER)")
+
+        def other():
+            with orbit.db() as con:
+                con.execute("INSERT INTO waiting VALUES(1)")
+        writer = threading.Thread(target=other)
+        with orbit.db() as con:
+            con.executemany("INSERT INTO waiting VALUES(?)", [])
+            con.execute("SELECT COUNT(*) FROM waiting").fetchone()
+            writer.start()
+            writer.join(0.5)
+            con.execute("INSERT INTO waiting VALUES(2)")
+        writer.join(10)
+        with orbit.db() as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM waiting").fetchone()[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

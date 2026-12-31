@@ -147,7 +147,8 @@ def log(message: str) -> None:
 @contextmanager
 def db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=30)
+    # IMMEDIATE: whoever wants to write waits for its turn at the start. Later on SQLite refuses at once instead of waiting.
+    con = sqlite3.connect(DB_PATH, timeout=30, isolation_level="IMMEDIATE")
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA foreign_keys=ON")
