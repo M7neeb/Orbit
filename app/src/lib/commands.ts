@@ -7,7 +7,7 @@ export const COMMANDS: Command[] = [
   { name: 'project', what: 'Choose the repo to work on in this chat', always: true },
   { name: 'internet', what: 'Turn the internet on or off for this chat', always: true },
   { name: 'think', what: 'Turn thinking first on or off', always: true },
-  { name: 'model', what: 'Choose the model and its context', always: true },
+  { name: 'model', what: 'Choose who answers in this chat', always: true },
   { name: 'retry', what: 'Write the last answer again' },
   { name: 'rename', what: 'Give this chat a name', more: 'name' },
 ];

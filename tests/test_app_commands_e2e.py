@@ -68,5 +68,6 @@ def test_the_menu_by_keyboard_and_the_small_commands(orbit, data, llama):  # noq
         assert "/etc/hosts" in llama.asked()[-1]["messages"][-1]["content"]
         box.fill("/model")
         box.press("Enter")
+        page.get_by_role("group", name="Model of this chat").get_by_role("button", name="Context and more").click()
         page.wait_for_url("**/settings/model")
         assert not errors, errors

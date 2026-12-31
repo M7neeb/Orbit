@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { chat } from '../lib/chat.svelte';
+  import { shortName } from '../lib/names';
   import { fullness, offers, parse, type Command } from '../lib/commands';
   import type { Skill } from '../lib/skills';
   import { view } from '../lib/view.svelte';
@@ -9,6 +10,7 @@
   import Changes from './Changes.svelte';
   import Icon from './Icon.svelte';
   import Meter from './Meter.svelte';
+  import Models from './Models.svelte';
   import Pictures from './Pictures.svelte';
   import Project from './Project.svelte';
   import Sees from './Sees.svelte';
@@ -16,12 +18,14 @@
   let box: HTMLTextAreaElement;
   let picker: HTMLInputElement;
   let choosing = $state(false);
+  let picking = $state(false);
+  const model = $derived(chat.pick?.name ?? chat.model ?? null);
   const web = $derived(chat.webUsually && (chat.web ?? true));
   const project = $derived(brains.data?.brains.find((b) => b.id === chat.project));
   const ready = $derived(chat.adding === 0 && (chat.draft.trim() !== '' || chat.files.length > 0));
   /** How full the chat is, once there is an answer. */
   const full = $derived.by(() => { const s = chat.lastAnswer?.stats; return s?.context && s.prompt_tokens ? Math.min(100, Math.round(((s.prompt_tokens + s.output_tokens) / s.context) * 100)) : null; });
-  $effect(() => { chat.id; choosing = false; });
+  $effect(() => { chat.id; choosing = picking = false; });
 
   function internet() {
     if (!chat.webUsually) { chat.note = 'The internet is switched off for all chats, in the settings under Internet.'; return; }
@@ -72,9 +76,9 @@
     chat.draft = chat.problem = chat.note = '';
     if (name === 'compact') void chat.compact(rest);
     else if (name === 'new') { chat.fresh(); view.go('chat', null); }
-    else if (name === 'model') view.go('settings', 'model');
+    else if (name === 'model') { choosing = false; picking = true; }
     else if (name === 'brains') chat.choosing = true;
-    else if (name === 'project') choosing = true;
+    else if (name === 'project') { picking = false; choosing = true; }
     else if (name === 'internet') internet();
     else if (name === 'context') chat.note = fullness(chat.lastAnswer?.stats);
     else if (name === 'think') {
@@ -146,7 +150,13 @@
   {/if}
   <Changes />
   {#if choosing}<Project onclose={() => { choosing = false; }} />{/if}
-  {#if !open.length && !choosing}<Sees />{/if}
+  {#if picking}<Models onclose={() => { picking = false; }} />{/if}
+  {#if !open.length && !choosing && !picking}
+    <div class="above">
+      <Sees />
+      <button type="button" class="model" aria-label={model ? `Model: ${shortName(model)}` : 'Choose a model'} title={model ?? ''} onclick={() => { chat.choosing = false; picking = true; }}><span>{model ? shortName(model) : 'Choose a model'}</span><Icon name="down" /></button>
+    </div>
+  {/if}
   <form class={{ over }} onsubmit={(e) => { e.preventDefault(); send(); }}>
     {#if chat.files.length || chat.adding}
       <div class="files">{#if chat.files.length}<Pictures files={chat.files} onremove={(id) => chat.takeOut(id)} />{/if}{#if chat.adding}<p class="note wait" role="status">Adding</p>{/if}</div>
@@ -158,7 +168,7 @@
       <button type="button" title="Add photos or files. You can also paste or drop them here." aria-label="Add photos or files" onclick={() => picker.click()}><Icon name="photo" /></button>
       <button type="button" aria-pressed={web} title={web ? 'ORBIT may use the internet in this chat' : 'ORBIT stays off the internet in this chat'} aria-label="Internet" onclick={internet}><Icon name="web" /><span>{web ? 'Internet' : 'Offline'}</span></button>
       <button type="button" class="think" aria-pressed={chat.think} title="Let the model think first. Slower, better for hard questions." onclick={() => chat.setThink(!chat.think)}>Think</button>
-      <button type="button" class="work" aria-expanded={choosing} aria-label={project ? `Project ${project.name}` : 'Project'} title="Choose the repo to work on" onclick={() => { choosing = !choosing; }}><Icon name="code" /><span>{project?.name ?? 'Project'}</span></button>
+      <button type="button" class="work" aria-expanded={choosing} aria-label={project ? `Project ${project.name}` : 'Project'} title="Choose the repo to work on" onclick={() => { picking = false; choosing = !choosing; }}><Icon name="code" /><span>{project?.name ?? 'Project'}</span></button>
       <span class="right">
       {#if full !== null}<button type="button" class="full" title={fullness(chat.lastAnswer?.stats)} aria-label={`This chat is ${full}% full`} onclick={() => { chat.note = fullness(chat.lastAnswer?.stats); }}>{full}%</button>{/if}
       {#if chat.live}<button type="button" class="go stop" disabled={chat.live.stopping} onclick={() => chat.stop()}>Stop</button>{/if}
@@ -174,6 +184,11 @@
   form { display: grid; border: 1px solid #4a525b; background: rgba(0, 0, 0, .86); }
   form:focus-within { border-color: #aab3bc; }
   form.over { border-color: var(--good); outline: 1px solid var(--good); }
+  .above { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; min-height: 28px; }
+  .model { order: -1; flex: none; display: flex; align-items: center; gap: 7px; max-width: 58%; min-height: 28px; font-size: 14px; font-weight: 500; color: var(--ink); }
+  .model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model :global(svg) { flex: none; width: 13px; height: 13px; color: var(--mute); }
+  .model:hover span { text-decoration: underline; text-underline-offset: 5px; }
   .files { padding: 12px 14px 2px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   textarea { width: 100%; resize: none; outline: 0; font-size: 16px; line-height: 24px; padding: 13px 16px 7px; min-height: 44px; }
   .tools { display: flex; align-items: center; gap: 2px; padding: 0 5px 5px; }
@@ -200,7 +215,7 @@
   .note { font-size: 14px; color: var(--soft); }
   .note button { margin-left: 8px; text-decoration: underline; text-underline-offset: 4px; }
   p.bad { font-size: 14px; text-shadow: 0 1px 6px #000; }
-  @media (pointer: coarse) { li { min-height: 44px; } .tools button:not(.go), .go { height: 44px; min-width: 44px; } }
+  @media (pointer: coarse) { li, .model { min-height: 44px; } .tools button:not(.go), .go { height: 44px; min-width: 44px; } }
   @media (max-width: 760px) {
     .tools button:not(.go) { padding: 0 8px; }
     .tools button span { display: none; }

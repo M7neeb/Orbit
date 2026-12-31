@@ -12,6 +12,7 @@ export type Ask = { id: string; kind: string; text?: string; draft?: Draft; goes
 export type Source = { title: string; url: string };
 type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
 export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[]; summary?: number; files?: Sent[] };
+export type Pick = { id: string; name: string; online: boolean };
 export type Conversation = { id: string; title: string; updated_at: string; running: boolean };
 export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing' | 'working';
 export type Live = Required<Work> & { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean; compact: boolean };
@@ -54,6 +55,8 @@ class Chat {
   /** Whether this chat may use the internet. Null in a new chat where nothing was chosen. */
   web = $state<boolean | null>(null);
   webUsually = $state(true);
+  /** The model of this chat. Null is the usual one. */
+  pick = $state.raw<Pick | null>(null);
   /** The repo this chat works in. */
   project = $state<number | null>(null);
   /** Photos and files that go with the next message. */
@@ -128,6 +131,11 @@ class Chat {
     this.web = on;
     void this.choose('/api/chat/web', { on }, () => { this.web = before; });
   }
+  setModel(pick: Pick | null): void {
+    const before = this.pick;
+    this.pick = pick;
+    void this.choose('/api/chat/model', { model: pick?.id ?? null }, () => { this.pick = before; });
+  }
   setProject(project: number | null): void {
     const before = this.project;
     this.project = project;
@@ -186,7 +194,7 @@ class Chat {
     this.live = null;
     this.goesOn = false;
     this.editing = null;
-    this.sees = this.web = this.project = this.next = null;
+    this.sees = this.web = this.project = this.pick = this.next = null;
     this.files = [];
     this.choosing = false;
     this.problem = this.note = '';
@@ -197,11 +205,11 @@ class Chat {
 
   private async sync(id: string): Promise<void> {
     try {
-      const { messages, running, sees, web, project } = await api<{ messages: Message[]; running: boolean; sees: Sees; web: boolean; project: number | null }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
+      const { messages, running, sees, web, project, model } = await api<{ messages: Message[]; running: boolean; sees: Sees; web: boolean; project: number | null; model: Pick | null }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
       if (this.id !== id) return;
       for (const ask of messages.flatMap((m) => m.asks ?? [])) if (ask.state === 'open') ask.state = this.decided.get(ask.id) ?? 'open';
       this.messages = messages.filter((m) => m.status !== 'running');
-      if (messages.length) [this.sees, this.web, this.project] = [sees, web, project];
+      if (messages.length) [this.sees, this.web, this.project, this.pick] = [sees, web, project, model];
       if (running && !this.watcher) void this.watch(id, null);
     } catch (error) {
       if (this.id === id) this.problem = says(error);
@@ -216,7 +224,7 @@ class Chat {
     if (edit !== null) this.messages = before.slice(0, before.findIndex((m) => m.id === edit));
     this.messages = [...this.messages, { id: 0, role: 'user', content: text, files }];
     if (ready === undefined) [this.draft, this.editing, this.files] = ['', null, []];
-    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }), ...(files.length && { files: files.map((f) => f.id) }), ...(!before.length && { ...(this.sees && { sees: this.sees }), ...(this.web !== null && { web: this.web }), ...(this.project !== null && { project: this.project }) }) });
+    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }), ...(files.length && { files: files.map((f) => f.id) }), ...(!before.length && { ...(this.sees && { sees: this.sees }), ...(this.web !== null && { web: this.web }), ...(this.project !== null && { project: this.project }), ...(this.pick && { model: this.pick.id }) }) });
     if (refused === null) return;
     // Nothing was sent: what was typed must not be lost.
     this.messages = before;

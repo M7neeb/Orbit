@@ -13,7 +13,7 @@
   const shown = $derived(sees !== null && (all.length > 0 || !sees.own || chat.choosing));
   const minds = $derived((brains.data?.minds ?? []).map((m) => ({ ...m, own: all.filter((b) => b.mind === m.id) })).filter((m) => m.own.length));
   const set = (ids: number[], on: boolean) => chat.setSees({ ...sees!, brains: [...sees!.brains.filter((b) => !ids.includes(b)), ...(on ? ids : [])] });
-  const stays = (m: Mind) => brains.data!.online && m.offline ? 'Stays on this PC, so the online model does not get it' : null;
+  const stays = (m: Mind) => (chat.pick ? chat.pick.online : brains.data!.online) && m.offline ? 'Stays on this PC, so the online model does not get it' : null;
   const what = (m: Mind, own: Folder[]) =>
     own.find((b) => b.problem)?.problem ?? stays(m) ?? (own.length === 1 ? KINDS[own[0].kind] : `${own.length} folders`);
   function connect() {
@@ -39,10 +39,10 @@
 {/if}
 
 <style>
-  .choose { max-height: min(340px, 44dvh); overflow-y: auto; border: 1px solid #4a525b; background: #000; padding: 0 14px 4px; }
+  .choose { flex: 0 0 100%; min-width: 0; max-height: min(340px, 44dvh); overflow-y: auto; border: 1px solid #4a525b; background: #000; padding: 0 14px 4px; }
   .parts { padding-left: 20px; }
   .choose .link { min-height: 44px; }
-  .line { display: flex; gap: 14px; justify-content: space-between; width: 100%; min-height: 28px; text-align: left; font-size: 14px; color: var(--mute); }
+  .line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; justify-content: space-between; width: 100%; min-height: 28px; text-align: left; font-size: 14px; color: var(--mute); }
   .line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .line b { flex: none; font-weight: 500; color: var(--soft); }
   .line:hover b { color: var(--ink); }

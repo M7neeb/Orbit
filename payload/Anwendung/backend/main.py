@@ -193,6 +193,7 @@ def init_db() -> None:
         brains.init(con)
         attach.init(con)
         project.init(con)
+        models.init(con)
         plan.init(con)
         phone.init(con)
         push.init(con)
@@ -1104,7 +1105,7 @@ async def history(conversation_id: str = "main", limit: int = 100):
         if m["status"] == "running" and not running:
             m.update(status="failed", error=chat_stream.NOT_SAVED)
     with db() as con:
-        return {"messages": messages, "running": running, "sees": brains.sees(con, conversation_id), "web": chat_stream.web_on(con, conversation_id), "project": (project.of(con, conversation_id) or {}).get("id")}
+        return {"messages": messages, "running": running, "sees": brains.sees(con, conversation_id), "web": chat_stream.web_on(con, conversation_id), "project": (project.of(con, conversation_id) or {}).get("id"), "model": models.shown(models.of_chat(con, conversation_id))}
 
 
 @app.get("/api/conversations")

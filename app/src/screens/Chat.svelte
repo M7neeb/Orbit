@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { chat, type Conversation } from '../lib/chat.svelte';
+  import { shortName } from '../lib/names';
   import { iso, since } from '../lib/dates';
   import { view } from '../lib/view.svelte';
   import Composer from '../parts/Composer.svelte';
@@ -122,7 +123,7 @@
       {#each chat.messages as m, i (m.id || 'new')}<Turn message={m} last={i === chat.messages.length - 1} />{/each}
       {#if chat.live && !chat.live.compact}<Turn live={chat.live} />{/if}
       {#if !chat.messages.length && !chat.live}
-        <p class="quiet">{chat.loading || chat.model === undefined ? 'Loading' : chat.model ? `You are talking to ${chat.model}.` : 'No model is chosen yet.'}{#if !chat.loading && chat.model === null}{' '}<button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
+        <p class="quiet">{chat.loading || chat.model === undefined ? 'Loading' : chat.pick || chat.model ? `You are talking to ${shortName(chat.pick?.name ?? chat.model!)}.` : 'No model is chosen yet.'}{#if !chat.loading && chat.model === null}{' '}<button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
         {#if !chat.loading && chat.model && !chat.draft}<ul class="starts" aria-label="Ideas">{#each STARTS as s (s)}<li><button onclick={() => { chat.draft = s; document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(); }}>{s}</button></li>{/each}</ul>{/if}
       {/if}
     </div>

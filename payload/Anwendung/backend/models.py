@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
+import sqlite3
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import AsyncIterator, Literal, Optional
@@ -22,7 +25,11 @@ router = APIRouter()
 KEY_NAME = "ORBIT-model-key"
 WINGET_ID = "ggml.llamacpp"  # the Vulkan build, which runs on AMD, NVIDIA and Intel cards
 REST_AFTER_S = 30 * 60
-STATE: dict = {"ollama_limits": {}, "server": None, "used": 0.0, "testing": False, "installing": False}
+# What the tools and a short chat need.
+SMALLEST_OWN = 16384
+# What a chat has chosen instead of the usual model. It holds for everything that is done for that chat.
+CHOICE: ContextVar[Optional[dict]] = ContextVar("choice", default=None)
+STATE: dict = {"ollama_limits": {}, "ollama_blind": set(), "server": None, "used": 0.0, "testing": False, "installing": False}
 
 
 @dataclass(frozen=True)
@@ -32,32 +39,57 @@ class Target:
     context: int
 
 
+def setting(name: str):
+    choice = CHOICE.get()
+    return choice[name] if choice and name in choice else orbit.settings.get(name)
+
+
+@contextmanager
+def using(choice: Optional[dict]):
+    """`choice` as it stands with a chat, or None for the usual model."""
+    token = CHOICE.set(as_settings(choice) if choice else None)
+    try:
+        yield
+    finally:
+        CHOICE.reset(token)
+
+
+def as_settings(choice: dict) -> dict:
+    if choice["connection"] == "llama":
+        return {"connection": "llama", "llama_model": choice["model"], "llama_model_name": choice["name"]}
+    return {"connection": choice["connection"], "openai_model" if choice["connection"] == "openai" else "default_model": choice["model"]}
+
+
 def kind() -> str:
-    value = orbit.settings.get("connection")
+    value = setting("connection")
     return value if value in ("llama", "openai") else "ollama"
 
 
 def name_of_choice() -> Optional[str]:
     if kind() == "llama":
-        path = orbit.settings.get("llama_model")
-        return orbit.settings.get("llama_model_name") or Path(path).stem if path else None
-    return orbit.settings.get("openai_model" if kind() == "openai" else "default_model")
+        path = setting("llama_model")
+        return setting("llama_model_name") or Path(path).stem if path else None
+    return setting("openai_model" if kind() == "openai" else "default_model")
 
 
 def context_limit() -> Optional[int]:
     """The most the chosen model can use, as far as ORBIT knows it."""
     if kind() == "llama":
-        return llama_server.context_limit(orbit.settings.get("llama_model") or "")
-    return STATE["ollama_limits"].get(orbit.settings.get("default_model")) if kind() == "ollama" else None
+        return llama_server.context_limit(setting("llama_model") or "")
+    return STATE["ollama_limits"].get(setting("default_model")) if kind() == "ollama" else None
 
 
 async def ask_ollama_limit() -> None:
-    model = orbit.settings.get("default_model")
+    """How much an Ollama model can take, and whether it sees pictures."""
+    model = setting("default_model")
     if kind() != "ollama" or not model or model in STATE["ollama_limits"]:
         return
     try:
         async with httpx.AsyncClient(timeout=10.0, trust_env=False, verify=net.tls()) as client:
-            info = (await client.post(orbit.OLLAMA_URL + "/api/show", json={"model": model})).json().get("model_info") or {}
+            shown = (await client.post(orbit.OLLAMA_URL + "/api/show", json={"model": model})).json()
+        info, can = shown.get("model_info") or {}, shown.get("capabilities")
+        if can and "vision" not in can:
+            STATE["ollama_blind"].add(model)
         STATE["ollama_limits"][model] = next((int(v) for k, v in info.items() if k.endswith(".context_length") and v), None)
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         pass  # Asked again next time.
@@ -76,7 +108,9 @@ def context_choice() -> int | Literal["auto"]:
 
 def sees_pictures() -> bool:
     """llama.cpp needs a second file for pictures, next to the model. The others say no when they are asked and cannot."""
-    return kind() != "llama" or llama_server.eyes(orbit.settings.get("llama_model") or "") is not None
+    if kind() == "ollama":
+        return setting("default_model") not in STATE["ollama_blind"]
+    return kind() != "llama" or llama_server.eyes(setting("llama_model") or "") is not None
 
 
 def context_size() -> int:
@@ -85,11 +119,13 @@ def context_size() -> int:
 
 
 def wanted_context() -> int:
-    value = orbit.settings.get("num_ctx", "auto")
+    # The size in the settings was chosen for the usual model. For another one it may be far too much.
+    own = CHOICE.get() is not None and CHOICE.get() != {k: orbit.settings.get(k) for k in CHOICE.get()}
+    value = "auto" if own else orbit.settings.get("num_ctx", "auto")
     if kind() == "llama" and value == "auto":
         # llama.cpp moves what does not fit into the PC's memory, so the graphics card is not the limit here.
         return 32768 if (orbit.HARDWARE.get("ram_gb") or 0) >= 24 else 16384
-    return orbit.context_size()
+    return max(SMALLEST_OWN, hardware.recommended_context(orbit.HARDWARE)) if own else orbit.context_size()
 
 
 def is_online(url: Optional[str]) -> bool:
@@ -150,7 +186,7 @@ async def ready(model: Optional[str] = None) -> AsyncIterator[Target]:
         raise engine.EngineError("No model is chosen yet.", "refused")
     try:
         if kind() == "llama":
-            running, path = server(), orbit.settings["llama_model"]
+            running, path = server(), setting("llama_model")
             if not running.alive():
                 await free_ollama()
             await running.start(path, chosen_setup(path))
@@ -166,6 +202,70 @@ async def ready(model: Optional[str] = None) -> AsyncIterator[Target]:
             yield Target(engine.Connection("ollama", orbit.OLLAMA_URL), choice, context_size())
     finally:
         STATE["used"] = time.monotonic()
+
+
+# the choice of a chat -----------------------------------------------------------------------------
+def init(con: sqlite3.Connection) -> None:
+    if "model" not in {row["name"] for row in con.execute("PRAGMA table_info(conversations)")}:
+        con.execute("ALTER TABLE conversations ADD COLUMN model TEXT")
+
+
+def of_chat(con: sqlite3.Connection, chat: str) -> Optional[dict]:
+    """What was chosen in this chat: the program, the model for it and its name. None is the usual model."""
+    row = con.execute("SELECT model FROM conversations WHERE id=?", (chat,)).fetchone()
+    return json.loads(row["model"]) if row and row["model"] else None
+
+
+def number(connection: str, model: str) -> str:
+    """How the screens name a model. The place of a file on this PC is nothing a phone has to know."""
+    return f"{connection}:{hashlib.sha256(model.encode()).hexdigest()[:16] if connection == 'llama' else model}"
+
+
+def shown(choice: Optional[dict]) -> Optional[dict]:
+    return {"id": number(choice["connection"], choice["model"]), "name": choice["name"], "online": choice["connection"] == "openai" and is_online(orbit.settings.get("openai_url"))} if choice else None
+
+
+async def offers() -> list[dict]:
+    """Every model a chat can talk to."""
+    settings, out = orbit.settings, []
+
+    async def of_ollama() -> Optional[list[dict]]:
+        try:
+            return [m for m in await orbit.installed_models() if m.get("name") and not orbit.is_embed_model(m["name"])]
+        except HTTPException:
+            return None
+    # Looking through the drives and asking an Ollama that is not there both take a moment.
+    ollama, runs, files = await asyncio.gather(of_ollama(), asyncio.to_thread(program), asyncio.to_thread(model_list))
+    if runs:
+        for m in files:
+            # What Ollama holds is offered under the names it has there, as long as Ollama runs.
+            if ollama is None or not m.name.endswith(" (Ollama)"):
+                out.append({"connection": "llama", "model": m.path, "name": m.name, "size": m.size, "sees": llama_server.eyes(m.path) is not None, "online": False})
+    for m in ollama or []:
+        out.append({"connection": "ollama", "model": m["name"], "name": m["name"].removesuffix(":latest"), "size": m.get("size"), "sees": "vision" in (m.get("capabilities") or []), "online": False})
+    if settings.get("openai_url") and settings.get("openai_model"):
+        out.append({"connection": "openai", "model": settings["openai_model"], "name": settings["openai_model"], "size": None, "sees": True, "online": is_online(settings["openai_url"])})
+    return out
+
+
+async def find(wanted: str, origin: str) -> dict:
+    found = next((m for m in await offers() if number(m["connection"], m["model"]) == wanted), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail="ORBIT does not find this model any more.")
+    if found["online"] and origin != "pc":
+        raise HTTPException(status_code=403, detail="A model on the internet can only be chosen at the PC.")
+    return {k: found[k] for k in ("connection", "model", "name")}
+
+
+def keep(con: sqlite3.Connection, chat: str, choice: Optional[dict]) -> None:
+    con.execute("UPDATE conversations SET model=? WHERE id=?", (json.dumps(choice) if choice else None, chat))
+
+
+def claim(choice: Optional[dict]) -> None:
+    """Ollama models that ORBIT loads itself are the only ones it may unload again."""
+    if choice and choice["connection"] == "ollama" and (orbit.settings.get("former_models") or [None])[0] != choice["model"]:
+        orbit.remember_former(choice["model"])
+        orbit.save_settings()
 
 
 def awake() -> bool:
@@ -232,6 +332,42 @@ async def overview() -> dict:
         "openai": {"url": settings.get("openai_url"), "model": settings.get("openai_model"),
                    "has_key": bool(await asyncio.to_thread(secrets_store.get, KEY_NAME))},
     }
+
+
+class ChatModel(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=100)
+    # None goes back to the usual model.
+    model: Optional[str] = Field(default=None, max_length=1100)
+
+
+@router.get("/api/chat/models")
+async def chat_models():
+    usual = {"connection": kind(), "model": orbit.settings.get({"llama": "llama_model", "openai": "openai_model"}.get(kind(), "default_model")), "name": name_of_choice()}
+    return {"models": [{"id": number(m["connection"], m["model"]), **{k: m[k] for k in ("connection", "name", "size", "sees", "online")}} for m in await offers()],
+            "usual": number(usual["connection"], usual["model"]) if usual["model"] else None}
+
+
+@router.post("/api/chat/model")
+async def chat_model_set(body: ChatModel, request: Request):
+    choice = await find(body.model, orbit.origin_of(request)) if body.model else None
+    with orbit.db() as con:
+        if not con.execute("SELECT 1 FROM conversations WHERE id=?", (body.conversation_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="This chat does not exist any more.")
+        keep(con, body.conversation_id, choice)
+    return {"model": shown(choice)}
+
+
+class Usual(BaseModel):
+    model: str = Field(min_length=1, max_length=1100)
+
+
+@router.post("/api/chat/model/usual")
+async def chat_model_usual(body: Usual, request: Request):
+    """From now on every chat without a choice of its own talks to this one."""
+    orbit.pc_only(request)
+    choice = await find(body.model, "pc")
+    await engine_set(EngineChoice(connection=choice["connection"], model=choice["model"]), request)
+    return await chat_models()
 
 
 @router.get("/api/engine")

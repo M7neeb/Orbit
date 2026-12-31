@@ -8,6 +8,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from typing import AsyncIterator, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -306,6 +307,7 @@ async def answer(run: Run) -> None:
     run.turn = tools.Turn(run.origin, run.conversation_id, run.question)
     usable, off = await tools.available(run.origin, run.web)
     run.off = off
+    await models.ask_ollama_limit()
     history = await prepare(run, off)
     if not run.turn.brains:
         usable = [t for t in usable if not t.name.startswith("brain_")]
@@ -713,7 +715,11 @@ async def learn_when_quiet() -> None:
             return
         if asked and not asked["forgotten"] and not row["forgotten"] and orbit.settings.get("memory_auto", True):
             # An answer made from notes is not something the user said, and the notes stay in their brain.
-            LEARNER["job"] = asyncio.create_task(orbit.learn(row["conversation_id"], asked["content"], "" if row["brains"] else row["content"]))
+            with orbit.db() as con:
+                choice = models.of_chat(con, row["conversation_id"])
+            # With the model of that chat, which is still loaded.
+            with models.using(choice):
+                LEARNER["job"] = asyncio.create_task(orbit.learn(row["conversation_id"], asked["content"], "" if row["brains"] else row["content"]))
             try:
                 await LEARNER["job"]
             except asyncio.CancelledError:
@@ -747,11 +753,23 @@ class StreamRequest(BaseModel):
     sees: Optional[Sees] = None
     web: Optional[bool] = None
     project: Optional[int] = None
+    model: Optional[str] = Field(default=None, max_length=1100)
     # Photos and files that were uploaded before.
     files: list[str] = Field(default_factory=list, max_length=attach.MOST_FILES)
 
 
-def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run:
+def begin(body: StreamRequest, device: Optional[int], origin: str = "pc", choice: Optional[dict] = None) -> Run:
+    """`choice` is the model that was picked before the chat had its first message."""
+    with orbit.db() as con:
+        choice = choice or models.of_chat(con, body.conversation_id)
+    if choice and choice["connection"] == "llama" and not Path(choice["model"]).is_file():
+        raise HTTPException(status_code=400, detail=f"The model of this chat is gone: {choice['name']}. Choose another one under the message box.")
+    models.claim(choice)
+    with models.using(choice):
+        return _begin(body, device, origin, choice)
+
+
+def _begin(body: StreamRequest, device: Optional[int], origin: str, choice: Optional[dict]) -> Run:
     chat = body.conversation_id
     if chat in RUNS:
         raise HTTPException(status_code=409, detail="ORBIT is still answering in this chat.")
@@ -796,6 +814,8 @@ def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run
                 con.execute("UPDATE conversations SET web=? WHERE id=?", (int(body.web), chat))
             if body.project is not None:
                 project.choose(con, chat, body.project)
+            if choice:
+                models.keep(con, chat, choice)
     with orbit.db() as con:
         # Hidden from memory and search until it is finished.
         web = web_on(con, chat) or not orbit.settings.get("web_search", True)
@@ -822,7 +842,9 @@ async def chat_stream(body: StreamRequest, request: Request):
     if busy is not None and busy.by_itself:
         async with busy.changed:
             await busy.changed.wait_for(lambda: busy.over)
-    return live(begin(body, device["id"] if device is not None else None, orbit.origin_of(request)))
+    origin = orbit.origin_of(request)
+    choice = await models.find(body.model, origin) if body.model else None
+    return live(begin(body, device["id"] if device is not None else None, origin, choice))
 
 
 class WarmRequest(BaseModel):
@@ -832,8 +854,11 @@ class WarmRequest(BaseModel):
 @router.post("/api/chat/warm")
 async def chat_warm(body: WarmRequest, request: Request):
     """Somebody has begun to type. Only for ORBIT's own llama.cpp, and only when it is not running yet."""
-    if models.kind() == "llama" and orbit.chat_model() and not (models.awake() or warming() or RUNS or orbit.MODEL_LOCK.locked()):
-        WARMER["task"] = orbit.spawn_background(warm_up(body.conversation_id, orbit.origin_of(request)))
+    with orbit.db() as con:
+        choice = models.of_chat(con, body.conversation_id)
+    with models.using(choice):
+        if models.kind() == "llama" and orbit.chat_model() and not (models.awake() or warming() or RUNS or orbit.MODEL_LOCK.locked()):
+            WARMER["task"] = orbit.spawn_background(warm_up(body.conversation_id, orbit.origin_of(request)))
     return {"warming": warming()}
 
 

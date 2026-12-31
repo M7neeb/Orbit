@@ -11,7 +11,7 @@ in the language you write in.
   turn, or on a planet, a star, a galaxy and more. Ask it something and the parts it used light up
 - **Chat** with a local model that uses tools by itself: it searches the web, reads notes and mail, adds
   tasks and appointments, and works on the PC. Type `/` for commands: `/compact` sums up a long chat,
-  `/brains` chooses what this chat may read, `/model` changes the model and its context
+  `/brains` chooses what this chat may read, `/model` chooses who answers in this chat
 - **Code:** choose a project in a chat. ORBIT reads its code, changes files with undo and runs the checks you allow
 - **Photos and files** go along with a message
 - **Brains:** make several, and put folders of notes, projects and repos into each. Each chat uses only the ones you pick
