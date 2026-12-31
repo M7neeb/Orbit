@@ -5,10 +5,23 @@
   import { reader } from '../lib/reader.svelte';
   import { view } from '../lib/view.svelte';
   import Asking from './Asking.svelte';
+  import Pictures from './Pictures.svelte';
   import Steps from './Steps.svelte';
   import Text from './Text.svelte';
   let { message = null, live = null, last = false, large = false }: { message?: Message | null; live?: Live | null; last?: boolean; large?: boolean } = $props();
   let copied = $state('');
+  let speaking = $state(false);
+  /** Windows and the phone bring the voice themselves; nothing is sent anywhere. */
+  const voice = 'speechSynthesis' in window;
+  function speak() {
+    speechSynthesis.cancel();
+    if (speaking) { speaking = false; return; }
+    const said = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_#`>|]+/g, ''));
+    said.onend = said.onerror = () => { speaking = false; };
+    speaking = true;
+    speechSynthesis.speak(said);
+  }
+  $effect(() => () => { if (speaking) speechSynthesis.cancel(); });
 
   const text = $derived(live ? live.text : message?.content ?? '');
   const thinking = $derived(live ? live.thinking : message?.thinking ?? '');
@@ -40,7 +53,8 @@
 {#if message?.role === 'user'}
   <article class={["mine", { large }]}>
     <h2 class="sr">You</h2>
-    <p>{message.content}</p>
+    {#if message.files?.length}<Pictures files={message.files} />{/if}
+    {#if message.content && !(message.files?.length && message.content.startsWith('Look at ') && message.files.every((f) => message.content.includes(f.name)))}<p>{message.content}</p>{/if}
     {#if !chat.live && message.id > 0}<button class="link" onclick={() => chat.edit(message)}>Edit</button>{/if}
   </article>
 {:else if message?.summary}
@@ -70,6 +84,7 @@
     {#if message}
       <div class="row">
         {#if text}<button class="link" onclick={copy}>{copied || 'Copy'}</button>{/if}
+        {#if text && voice}<button class="link" aria-pressed={speaking} onclick={speak}>{speaking ? 'Stop reading' : 'Read out'}</button>{/if}
         {#if last && !chat.live && (message.stats || message.status !== 'done')}<button class="link" onclick={() => chat.retry(message.id)}>Try again</button>{/if}
         {#if facts}<small>{facts}</small>{/if}
       </div>
@@ -78,7 +93,8 @@
 {/if}
 
 <style>
-  .mine { display: flex; align-items: baseline; gap: 14px; }
+  .mine { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .mine > :global(.files) { width: 100%; justify-content: flex-end; }
   .mine p { font-size: 18px; line-height: 1.4; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; }
   .mine.large p { font-size: 22px; font-weight: 500; line-height: 1.3; max-height: 8em; overflow: auto; }
   .mine button { flex: none; font-size: 14px; opacity: 0; transition: opacity .15s; }

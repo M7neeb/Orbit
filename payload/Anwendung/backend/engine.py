@@ -5,10 +5,12 @@ does not need to know which one is running.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import AsyncIterator, Literal, Optional
 
 import httpx
@@ -104,6 +106,22 @@ def _arguments(raw) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _with_pictures(message: dict, ollama: bool) -> dict:
+    """A message names its pictures by their place on the disk. They are read only when it goes to the model."""
+    if "pictures" not in message:
+        return message
+    rest = {k: v for k, v in message.items() if k != "pictures"}
+    packed = []
+    for one in message["pictures"]:
+        try:
+            packed.append((one["mime"], base64.b64encode(Path(one["path"]).read_bytes()).decode()))
+        except OSError:
+            continue
+    if ollama:
+        return {**rest, "images": [data for _, data in packed]}
+    return {**rest, "content": [{"type": "text", "text": message["content"]}, *({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}} for mime, data in packed)]}
+
+
 def _for_ollama(message: dict) -> dict:
     """Tool calls and results are written the OpenAI way in ORBIT; Ollama wants objects and the name of the tool."""
     if message.get("tool_calls"):
@@ -129,6 +147,7 @@ async def stream(conn: Connection, messages: list[dict], *, model: str, context:
                  silence_s: float = SILENCE_S) -> AsyncIterator[dict]:
     """Yields reading, thinking, text, tool, stats and finally one done event; raises EngineError otherwise."""
     ollama = conn.kind == "ollama"
+    messages = [_with_pictures(m, ollama) for m in messages]
     if ollama:
         messages = [_for_ollama(m) for m in messages]
         path = "/api/chat"

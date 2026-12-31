@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -13,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import brains, engine, main as orbit, models, skills, tools, web
+from . import attach, brains, engine, main as orbit, models, project, skills, tools, web
 
 router = APIRouter()
 RUNS: dict[str, "Run"] = {}
@@ -66,6 +67,8 @@ def init(con: sqlite3.Connection) -> None:
     for name, kind in COLUMNS:
         if name not in have:
             con.execute(f"ALTER TABLE messages ADD COLUMN {name} {kind}")
+    if "web" not in {row["name"] for row in con.execute("PRAGMA table_info(conversations)")}:
+        con.execute("ALTER TABLE conversations ADD COLUMN web INTEGER")
     con.execute("DELETE FROM messages WHERE summary>0 AND status='running'")
     # Answers that were being written when ORBIT ended.
     con.execute("UPDATE messages SET status='failed', error='ORBIT was closed while it was answering.', forgotten=CASE forgotten WHEN 2 THEN 2 ELSE 0 END WHERE status='running'")
@@ -91,11 +94,17 @@ class Run:
     read_from: set[int] = field(default_factory=set)
     # The summary at the front of the history, which stays when older messages have to go.
     pinned: int = 0
+    # The model turned out not to see pictures.
+    blind: bool = False
+    # What is switched off, as the model is told.
+    off: str = ""
     left_out: int = 0
     # What the chat itself may take of the context, in tokens.
     room: int = 0
     device: Optional[int] = None
     origin: str = "pc"
+    # Whether this chat may use the internet.
+    web: bool = True
     turn: Optional[tools.Turn] = None
     steps: list[dict] = field(default_factory=list)
     text: str = ""
@@ -142,18 +151,27 @@ def tokens(text: str) -> int:
     return len(text) // 3 + 8
 
 
+def weight(message: dict) -> int:
+    return tokens(message["content"]) + attach.PICTURE_TOKENS * len(message.get("pictures", ()))
+
+
 def fit(system: str, history: list[dict], room: int, pinned: int = 0) -> list[dict]:
     """The newest messages that fit. The question itself and the first `pinned` ones are always kept."""
     first, history = history[:pinned], history[pinned:]
-    kept, used = [history[-1]], tokens(system) + sum(tokens(m["content"]) for m in [*first, history[-1]])
+    kept, used = [history[-1]], tokens(system) + sum(weight(m) for m in [*first, history[-1]])
     for message in reversed(history[:-1]):
-        used += tokens(message["content"])
+        used += weight(message)
         if used > room:
             break
         kept.insert(0, message)
     while len(kept) > 1 and kept[0]["role"] != "user":
         kept.pop(0)
     return first + kept
+
+
+def web_on(con: sqlite3.Connection, chat: str) -> bool:
+    row = con.execute("SELECT web FROM conversations WHERE id=?", (chat,)).fetchone()
+    return bool(orbit.settings.get("web_search", True)) and (row is None or row["web"] != 0)
 
 
 def last_summary(con: sqlite3.Connection, chat: str, before: int) -> Optional[sqlite3.Row]:
@@ -176,6 +194,7 @@ async def prepare(run: Run, off: str) -> list[dict]:
                            "ORDER BY id DESC LIMIT 200", (run.conversation_id, summary["id"] if summary else 0, run.user_id, run.replaces)).fetchall()
         notes = [now_notes(con)]
         choice = brains.sees(con, run.conversation_id)
+        folder = project.of(con, run.conversation_id)
         run.turn.brains = brains.open_to(con, choice, run.origin)
         closed = brains.kept_back(con, run.origin)
     # What was read from a brain that is kept offline stays out of a question to a model on the internet, also when it is in this chat already.
@@ -215,6 +234,15 @@ async def prepare(run: Run, off: str) -> list[dict]:
     # What a command printed or a window showed stands in the chat as it came: text nobody here has written.
     seen = raw_of(summary, rows)
     run.turn.local |= seen == 1
+    # What is in a file or a photo was not necessarily written by the user.
+    with orbit.db() as con:
+        files = {r["id"]: found for r in rows if r["role"] == "user" and (found := attach.of(con, r["id"]))}
+    run.turn.local |= bool(files)
+    extra: dict[int, tuple[str, list[dict]]] = {}
+    left, can_see = attach.MOST_PICTURES, models.sees_pictures() and not run.blind
+    for number in sorted(files, reverse=True):
+        words, pictures, left = await attach.give(files[number], can_see, left)
+        extra[number] = (words, pictures)
     run.turn.foreign |= seen == 2
     history: list[dict] = []
     if summary:
@@ -223,11 +251,17 @@ async def prepare(run: Run, off: str) -> list[dict]:
     for r in reversed(rows):
         if r["id"] == run.user_id:
             continue
-        said = r["content"] if r["role"] == "user" else engine.without_calls(r["content"]) or "(I stopped before I was done.)"
+        words, pictures = extra.get(r["id"], ("", []))
+        said = r["content"] + (f"\n\n{words}" if words else "") if r["role"] == "user" else engine.without_calls(r["content"]) or "(I stopped before I was done.)"
         if len(history) > run.pinned and history[-1]["role"] == r["role"]:
             history[-1]["content"] += "\n\n" + said
         else:
             history.append({"role": r["role"], "content": said})
+        if pictures:
+            history[-1].setdefault("pictures", []).extend(pictures)
+    if folder and any(b["id"] == folder["id"] for b in run.turn.brains):
+        run.turn.project = folder
+        notes.append(await asyncio.to_thread(project.about, folder))
     if known:
         notes.append(known)
     if off:
@@ -235,7 +269,8 @@ async def prepare(run: Run, off: str) -> list[dict]:
     run.turn.known_urls.update(tools.clean_url(u) for m in [*history, {"content": run.question}] for u in orbit.URL_IN_TEXT.findall(m["content"]))
     # The notes change with every question. Next to the question they leave everything before it as it was, so the model
     # program does not have to read it again.
-    return [*history, {"role": "user", "content": "<notes>\n" + "\n\n".join(notes) + "\n</notes>\n\n" + run.question}]
+    words, pictures = extra.get(run.user_id, ("", []))
+    return [*history, {"role": "user", "content": "<notes>\n" + "\n\n".join(notes) + "\n</notes>\n\n" + run.question + (f"\n\n{words}" if words else ""), **({"pictures": pictures} if pictures else {})}]
 
 
 def now_notes(con: sqlite3.Connection) -> str:
@@ -269,7 +304,8 @@ async def answer(run: Run) -> None:
     await rest_learning()
     await run.say({"type": "searching"})
     run.turn = tools.Turn(run.origin, run.conversation_id, run.question)
-    usable, off = await tools.available(run.origin)
+    usable, off = await tools.available(run.origin, run.web)
+    run.off = off
     history = await prepare(run, off)
     if not run.turn.brains:
         usable = [t for t in usable if not t.name.startswith("brain_")]
@@ -310,7 +346,9 @@ def warming() -> bool:
 async def warm_up(chat: str, origin: str) -> None:
     """Loads the model and lets it read what stands before every question, while the user is still typing.
     llama.cpp keeps what it has read, so the question itself then only adds its own part."""
-    usable, _ = await tools.available(origin)
+    with orbit.db() as con:
+        web = web_on(con, chat)
+    usable, _ = await tools.available(origin, web or not orbit.settings.get("web_search", True))
     with orbit.db() as con:
         if not brains.open_to(con, brains.sees(con, chat), origin):
             usable = [t for t in usable if not t.name.startswith("brain_")]
@@ -371,6 +409,12 @@ async def one_round(run: Run, history: list[dict], work_done: list[dict], usable
             if usable and exc.code == "refused" and "tool" in str(exc).lower():
                 orbit.log(f"This model cannot use tools: {exc}")
                 usable = []
+                continue
+            if exc.code == "refused" and re.search(r"image|picture|vision|multimodal|mmproj", str(exc), re.I) and any("pictures" in m for m in history):
+                # It cannot see after all. The text in the pictures is better than no answer.
+                orbit.log(f"This model cannot see pictures: {exc}")
+                run.blind = True
+                history[:] = await prepare(run, run.off)
                 continue
             if exc.code != "too_long":
                 raise
@@ -615,6 +659,8 @@ def public(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
     out = {**dict(row), "stats": json.loads(row["stats"]) if row["stats"] else None}
     for name in ("used", "steps", "asks", "sources"):
         out[name] = json.loads(row[name]) if row[name] else []
+    if row["role"] == "user" and (files := attach.of(con, row["id"])):
+        out["files"] = [attach.shown(f) for f in files]
     out["asks"] = tools.ask_states(con, out["asks"])
     # Answers from before the sources had a place of their own end with them as text.
     if not out["sources"] and (old := web.SOURCES_TEXT.search(out["content"])):
@@ -631,6 +677,8 @@ def drop_summaries(con: sqlite3.Connection, message_ids: list[int]) -> None:
 def delete_messages(con: sqlite3.Connection, where: str, values: tuple) -> None:
     rows = con.execute(f"SELECT id,conversation_id,role,content FROM messages WHERE {where}", values).fetchall()
     con.executemany("DELETE FROM message_vectors WHERE message_id=?", [(r["id"],) for r in rows])
+    for r in rows:
+        attach.drop(con, "message_id=?", (r["id"],))
     con.executemany("DELETE FROM messages WHERE id=?", [(r["id"],) for r in rows])
     try:
         con.executemany("DELETE FROM messages_fts WHERE conversation_id=? AND role=? AND content=?", [(r["conversation_id"], r["role"], r["content"]) for r in rows])
@@ -697,6 +745,10 @@ class StreamRequest(BaseModel):
     compact: bool = False
     # For the first message of a chat: what was chosen before there was one.
     sees: Optional[Sees] = None
+    web: Optional[bool] = None
+    project: Optional[int] = None
+    # Photos and files that were uploaded before.
+    files: list[str] = Field(default_factory=list, max_length=attach.MOST_FILES)
 
 
 def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run:
@@ -723,26 +775,36 @@ def begin(body: StreamRequest, device: Optional[int], origin: str = "pc") -> Run
             if not old or not asked or receipt or newest != body.retry_of:
                 raise HTTPException(status_code=409, detail="Only the last answer can be written again.")
             user_id, question = asked["id"], asked["content"]
-        elif not question:
+        elif not question and not body.files:
             raise HTTPException(status_code=400, detail="The message is empty.")
         elif body.edit_of is not None:
             if not con.execute("SELECT 1 FROM messages WHERE id=? AND conversation_id=? AND role='user'", (body.edit_of, chat)).fetchone():
                 raise HTTPException(status_code=404, detail="This message does not exist any more.")
     if body.retry_of is None and not body.compact:
+        with orbit.db() as con:
+            files = attach.check(con, body.files, body.edit_of)
+        question = question or "Look at " + ", ".join(f["name"] for f in files)
         user_id = orbit.save_message(chat, "user", question, model)
         with orbit.db() as con:
+            con.executemany("UPDATE chat_files SET message_id=? WHERE id=?", [(user_id, f["id"]) for f in files])
             # Only now, so nothing is lost if the new message cannot be saved.
             if body.edit_of is not None:
                 delete_messages(con, "conversation_id=? AND id>=? AND id<?", (chat, body.edit_of, user_id))
             # Written down once, so a chat keeps what it started with when a brain is added later.
             brains.keep(con, chat, body.sees.model_dump() if body.sees else brains.sees(con, chat))
+            if body.web is not None:
+                con.execute("UPDATE conversations SET web=? WHERE id=?", (int(body.web), chat))
+            if body.project is not None:
+                project.choose(con, chat, body.project)
     with orbit.db() as con:
         # Hidden from memory and search until it is finished.
+        web = web_on(con, chat) or not orbit.settings.get("web_search", True)
+        sent = [attach.shown(f) for f in attach.of(con, user_id)]
         answer_id = con.execute("INSERT INTO messages(conversation_id,role,content,model,created_at,forgotten,status,summary) VALUES(?,'assistant','',?,?,1,'running',?)",
                                 (chat, model, orbit.now_iso(), int(body.compact))).lastrowid
     think = bool(orbit.settings.get("think")) if body.think is None else body.think
-    run = Run(chat, question, user_id, answer_id, model, think, replaces=None if body.compact else body.retry_of, compact=body.compact, device=device, origin=origin)
-    run.events.append({"type": "start", "conversation_id": chat, "user_id": user_id, "answer_id": answer_id, "question": question, "model": model,
+    run = Run(chat, question, user_id, answer_id, model, think, replaces=None if body.compact else body.retry_of, compact=body.compact, device=device, origin=origin, web=web)
+    run.events.append({"type": "start", "conversation_id": chat, "user_id": user_id, "answer_id": answer_id, "question": question, "files": sent, "model": model,
                        "replaces": run.replaces, "think": think, "compact": run.compact})
     RUNS[chat] = run
     run.task = asyncio.create_task(work(run))
@@ -786,6 +848,19 @@ async def chat_sees(body: ChatSees):
             raise HTTPException(status_code=404, detail="This chat does not exist any more.")
         brains.keep(con, body.conversation_id, {"own": body.own, "brains": body.brains})
         return brains.sees(con, body.conversation_id)
+
+
+class ChatWeb(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=100)
+    on: bool
+
+
+@router.post("/api/chat/web")
+async def chat_web(body: ChatWeb):
+    with orbit.db() as con:
+        if not con.execute("UPDATE conversations SET web=? WHERE id=?", (int(body.on), body.conversation_id)).rowcount:
+            raise HTTPException(status_code=404, detail="This chat does not exist any more.")
+        return {"web": web_on(con, body.conversation_id)}
 
 
 @router.get("/api/chat/stream/{conversation_id}")

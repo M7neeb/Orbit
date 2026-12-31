@@ -74,6 +74,11 @@ def context_choice() -> int | Literal["auto"]:
     return min(value, limit) if limit and isinstance(value, int) else value
 
 
+def sees_pictures() -> bool:
+    """llama.cpp needs a second file for pictures, next to the model. The others say no when they are asked and cannot."""
+    return kind() != "llama" or llama_server.eyes(orbit.settings.get("llama_model") or "") is not None
+
+
 def context_size() -> int:
     size, limit = wanted_context(), context_limit()
     return min(size, limit) if limit else size

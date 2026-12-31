@@ -19,7 +19,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import HTTPException
 
-from . import calendars, desk, mail, pc, pc_driver, planner, skills, weather, web
+from . import calendars, desk, mail, pc, pc_driver, planner, project, skills, weather, web
 
 # Going through a folder of notes or a job on the PC takes many steps. This only ends a model that goes round in circles.
 MAX_ROUNDS = 40
@@ -54,6 +54,8 @@ class Turn:
     # The brains this chat may look into, and the numbers of those it did.
     brains: list[dict] = field(default_factory=list)
     read_from: set[int] = field(default_factory=set)
+    # The folder this chat works in.
+    project: Optional[dict] = None
     private: bool = False
 
     @property
@@ -566,7 +568,11 @@ async def pc_files(turn: Turn, a: dict) -> Result:
 
 def desk_now(turn: Turn) -> desk.Desk:
     """The folders of the PC screen, and the brains of this chat whose files may be changed."""
-    return _orbit().pc_desk(more=[b["path"] for b in turn.brains if b["edit"]])
+    place = _orbit().pc_desk(more=[b["path"] for b in turn.brains if b["edit"]])
+    if turn.project:
+        # A path without a beginning is meant from the top of the project.
+        place.folders.sort(key=lambda f: str(f) != turn.project["path"])
+    return place
 
 
 def saw_file(turn: Turn, path: Path) -> None:
@@ -606,13 +612,15 @@ async def change_file(turn: Turn, raw_path: str, new: Callable[[Path], bytes], w
     orbit = _orbit()
     path = desk_now(turn).path(raw_path)
 
-    def work() -> int:
+    def work() -> tuple[int, dict]:
+        before = path.read_bytes() if path.is_file() else None
+        after = new(path)
         with orbit.db() as con:
-            return desk.write(con, orbit.PC_BEFORE, path, new(path), turn.conversation_id)
-    number = await asyncio.to_thread(work)
+            return desk.write(con, orbit.PC_BEFORE, path, after, turn.conversation_id), project.compare(before, after)
+    number, change = await asyncio.to_thread(work)
     orbit.pc_record(turn.origin, {"action": what, "path": str(path)}, "done", number)
     await brains_now().look_again()
-    return Result(f"Saved {path}. The user can undo it.", extra={"undo": number})
+    return Result(f"Saved {path}. The user can undo it.", extra={"undo": number, **change})
 
 
 @tool("Writes a whole text file in an allowed folder, new or in place of the old one. To change a part, use pc_file_edit.", {"path": S, "text": S}, "path text",
@@ -637,7 +645,8 @@ async def pc_file_undo(turn: Turn, a: dict) -> str:
       lambda a: f"Command: {a['command']}", lambda a: f"Run this on the PC{' in ' + a['folder'] if a.get('folder') else ''}?\n\n{a['command']}", always_ask=True, goes_on=True)
 async def pc_command(turn: Turn, a: dict) -> str:
     orbit = _orbit()
-    folder = Path(a.get("folder") or Path.home())
+    top = Path(turn.project["path"]) if turn.project else Path.home()
+    folder = top / a["folder"] if a.get("folder") else top
     if not folder.is_absolute() or not folder.is_dir():
         raise ToolError(f"The folder {folder} does not exist.")
     code, out = await asyncio.to_thread(pc_driver.get_driver().command, a["command"], str(folder))
@@ -772,16 +781,20 @@ def mail_allowed(origin: str) -> bool:
     return origin != "telegram" or bool(_orbit().settings.get("mail_telegram"))
 
 
-async def available(origin: str) -> tuple[list[Tool], str]:
-    """The tools that can work right now, and a line about what is switched off."""
+# These go to the internet.
+ONLINE = ("web_search", "web_read", "weather_now")
+
+
+async def available(origin: str, web: bool = True) -> tuple[list[Tool], str]:
+    """The tools that can work right now, and a line about what is switched off. `web`: whether this chat may use the internet."""
     orbit = _orbit()
     out, off = [], []
     blocked = orbit.pc_blocked(origin)
     has_mail, web_on = bool(orbit.mail_accounts()), orbit.settings.get("web_search", True)
-    usable = await asyncio.to_thread(orbit.enabled_skills)
+    usable = [s for s in await asyncio.to_thread(orbit.enabled_skills) if web or not s["perms"]["hosts"]]
     full = orbit.pc_full(origin)
     for t in TOOLS.values():
-        if t.name.startswith("pc_") and blocked or t.name.startswith("mail_") and not (has_mail and mail_allowed(origin)) or t.name.startswith("web_") and not web_on:
+        if t.name.startswith("pc_") and blocked or t.name.startswith("mail_") and not (has_mail and mail_allowed(origin)) or t.name.startswith("web_") and not web_on or t.name in ONLINE and not web:
             continue
         if t.name == "use_skill":
             if not usable:
@@ -797,7 +810,9 @@ async def available(origin: str) -> tuple[list[Tool], str]:
         off.append("mail (no account is connected)")
     elif not mail_allowed(origin):
         off.append("mail over Telegram (the user can allow it at the PC, under Settings, Mail)")
-    if not web_on:
+    if not web:
+        off.append("the internet (the user has switched it off for this chat, so do not go there with a command or a program either)")
+    elif not web_on:
         off.append("the web (switched off in the settings)")
     told = [f"Not possible right now: {', '.join(off)}."] if off else []
     if full:
@@ -805,9 +820,20 @@ async def available(origin: str) -> tuple[list[Tool], str]:
     return out, " ".join(told)
 
 
+def in_project(name: Optional[str], arguments: dict, folder: dict) -> bool:
+    """Whether this is a command that runs at the top of the project. Only for those a yes can be given once and for all."""
+    where = arguments.get("folder")
+    return name == "pc_command" and (not where or os.path.normcase(os.path.realpath(Path(folder["path"], where))) == os.path.normcase(os.path.realpath(folder["path"])))
+
+
+def settled(turn: Turn, name: str, arguments: dict) -> bool:
+    """The user said that exactly this command may always run here. After text of a stranger it asks all the same."""
+    return bool(turn.project and not turn.foreign and not turn.stranger and in_project(name, arguments, turn.project) and arguments["command"] in project.allowed(turn.project))
+
+
 def ask_first(turn: Turn, name: str, arguments: dict, question: str, goes_on: bool = False) -> Result:
     ask_id = _orbit().new_ask("tool", {"tool": name, "arguments": arguments, "origin": turn.origin, "conversation_id": turn.conversation_id, "question": question, "goes_on": goes_on}, turn.origin, turn.conversation_id)
-    turn.asks.append({"id": ask_id, "kind": "tool", "text": question, **({"goes_on": True} if goes_on else {})})
+    turn.asks.append({"id": ask_id, "kind": "tool", "text": question, **({"goes_on": True} if goes_on else {}), **({"always": True} if turn.project and in_project(name, arguments, turn.project) else {})})
     return Result(f"{WAITING}\nThe question on the button: {question}", "asked")
 
 
@@ -831,7 +857,7 @@ async def call(turn: Turn, name: str, raw: Any, usable: list[Tool]) -> Result:
         turn.done.add(key)
         on_pc = turn.full and name.startswith("pc_")
         read = turn.stranger if turn.full else turn.foreign or (turn.local or turn.notes) and not chosen.undo
-        if chosen.question and (chosen.always_ask and not on_pc or read and name != "delete_item"):
+        if chosen.question and (chosen.always_ask and not on_pc or read and name != "delete_item") and not settled(turn, name, arguments):
             return ask_first(turn, name, arguments, chosen.question(arguments), chosen.goes_on)
         result = await chosen.run(turn, arguments)
         if on_pc:
@@ -857,6 +883,7 @@ async def confirmed(payload: dict, yes: bool) -> dict:
     turn = Turn(payload["origin"], payload["conversation_id"], "")
     with _orbit().db() as con:
         turn.brains = brains_now().open_to(con, brains_now().sees(con, turn.conversation_id), turn.origin)
+        turn.project = next((b for b in turn.brains if (found := project.of(con, turn.conversation_id)) and b["id"] == found["id"]), None)
     if name == "delete_item":
         return {"response": delete_now(arguments["kind"], int(arguments["item"]), arguments["name"])}
     if name.startswith(("pc", "window")) and (blocked := _orbit().pc_blocked(turn.origin)):

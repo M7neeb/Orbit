@@ -10,6 +10,7 @@
   // What ORBIT did for this answer, one line each. A line opens to show what came back.
   import { api, ApiError } from '../lib/api';
   import type { Step } from '../lib/chat.svelte';
+  import Diff from './Diff.svelte';
   import Icon from './Icon.svelte';
   let { steps }: { steps: Step[] } = $props();
   const icon = { done: 'done', failed: 'close', asked: 'ask', running: null } as const;
@@ -35,8 +36,8 @@
   {#each steps as step (step.id)}
     <li class={step.state}>
       <details>
-        <summary>{#if icon[step.state]}<Icon name={icon[step.state]!} />{:else}<i></i>{/if}<span>{step.label}</span><span class="sr">, {said[step.state]}</span></summary>
-        {#if step.detail}<pre>{step.detail}</pre>{/if}
+        <summary>{#if icon[step.state]}<Icon name={icon[step.state]!} />{:else}<i></i>{/if}<span>{step.label}</span>{#if step.diff !== undefined && (step.added || step.removed)}<b class="plus">+{step.added}</b><b class="minus">−{step.removed}</b>{/if}<span class="sr">, {said[step.state]}</span></summary>
+        {#if step.diff}<div class="diff"><Diff diff={step.diff} /></div>{:else if step.detail}<pre>{step.detail}</pre>{/if}
       </details>
       {#if step.undo}<p role="status">{#if undone[step.undo]}{undone[step.undo]}{:else}<button class="link" onclick={() => undo(step.undo!)}>Undo</button>{#if refused[step.undo]} <span class="bad">{refused[step.undo]}</span>{/if}{/if}</p>{/if}
       {#if step.files?.length}
@@ -59,6 +60,10 @@
   .failed summary :global(svg) { color: var(--bad); }
   .asked summary :global(svg) { color: #ffd36b; }
   i { flex: none; width: 16px; height: 16px; border: 1.6px solid var(--line); border-top-color: #fff; border-radius: 50%; animation: turn .9s linear infinite; }
+  b { font-size: 13px; font-weight: 500; }
+  .plus { color: var(--good); }
+  .minus { color: #ff9c8f; }
+  .diff { margin: 2px 0 14px 27px; }
   @keyframes turn { to { transform: rotate(1turn); } }
   pre { margin: 0 0 12px 27px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; color: var(--mute); }
   .files { margin: 0 0 8px 27px; }

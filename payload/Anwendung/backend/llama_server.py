@@ -246,8 +246,20 @@ def setups(threads: Optional[int]) -> list[Setup]:
     ]
 
 
+def eyes(model: str) -> Optional[Path]:
+    """The file that lets a model see pictures. It lies next to the model and is called mmproj."""
+    place = Path(model).parent
+    if not model or not place.is_dir():
+        return None
+    # A folder with several models can hold one for each, named after it.
+    found, name = sorted(place.glob("*mmproj*.gguf")), SHARD.sub("", Path(model).stem + ".gguf").lower()
+    return next((p for p in found if name[:12] in p.name.lower()), found[0] if found else None)
+
+
 def arguments(model: str, port: int, context: int, setup: Setup, shelf: Path) -> list[str]:
     return ["--model", model, "--host", "127.0.0.1", "--port", str(port), "--ctx-size", str(context), "--parallel", "1",
+            # Looking at a picture is short work, and the graphics memory is full with the model.
+            *(("--mmproj", str(see), "--no-mmproj-offload") if (see := eyes(model)) else ()),
             "--no-webui", "--jinja", "--slot-save-path", str(shelf), *setup.options]
 
 
@@ -383,7 +395,7 @@ class Server:
     async def start(self, model: str, setup: Setup) -> None:
         """Returns once the model is loaded. Does nothing when exactly this is already running."""
         async with self.lock:
-            if self.alive() and (self.model, self.setup, self.asked_context) == (model, setup, self.context) and await self._listens():
+            if self.alive() and (self.model, self.setup, self.asked_context, self.eyes) == (model, setup, self.context, eyes(model)) and await self._listens():
                 return
             await self._stop()
             if not Path(model).is_file():
@@ -400,7 +412,7 @@ class Server:
                 except OSError as exc:
                     raise engine.EngineError(f"llama.cpp could not be started: {exc}", "refused") from exc
             self._job = _end_with_orbit(self.process)
-            self.model, self.setup, self.asked_context = model, setup, self.context
+            self.model, self.setup, self.asked_context, self.eyes = model, setup, self.context, eyes(model)
             try:
                 await self._wait_until_loaded()
                 self.fresh = True

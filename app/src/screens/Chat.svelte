@@ -7,7 +7,24 @@
   import Icon from '../parts/Icon.svelte';
   import Turn from '../parts/Turn.svelte';
 
-  let list = $state(false);
+  const roomy = matchMedia('(min-width: 1500px)');
+  /** With room for it the list stands beside the chat, until it is closed. */
+  let beside = $state(roomy.matches);
+  const kept = () => { try { return localStorage.getItem('orbit.chats') !== 'closed'; } catch { return true; } };
+  let list = $state(roomy.matches && kept());
+  $effect(() => {
+    const change = () => { beside = roomy.matches; list = beside && kept(); };
+    roomy.addEventListener('change', change);
+    return () => roomy.removeEventListener('change', change);
+  });
+  function toggle() {
+    list = !list;
+    deleting = renaming = acting = null;
+    search = '';
+    if (beside) try { localStorage.setItem('orbit.chats', list ? 'open' : 'closed'); } catch { /* then it opens again next time */ }
+  }
+  const shut = () => { if (!beside) list = false; };
+  const STARTS = ['What is on my mind lately? Look through my notes.', 'What do I have to do this week?', 'Explain the photo I am sending you.'];
   let renaming = $state<string | null>(null);
   let name = $state('');
   let deleting = $state<string | null>(null);
@@ -40,11 +57,11 @@
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
   async function open(c: Conversation) {
-    list = false;
+    shut();
     await chat.show(c.id);
   }
   function fresh() {
-    list = false;
+    shut();
     chat.fresh();
     view.go('chat', null);
   }
@@ -65,11 +82,11 @@
   const focus = (input: HTMLInputElement) => untrack(() => { input.focus(); input.select(); });
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (renaming) renaming = null; else list = false; } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (renaming) renaming = null; else shut(); } }} />
 
-<section class="chat" aria-label="Chat">
+<section class={["chat", { both: beside && list }]} aria-label="Chat">
   <header>
-    <button class="tool" aria-expanded={list} onclick={() => { list = !list; deleting = renaming = acting = null; search = ''; }}><Icon name={list ? 'close' : 'list'} />Chats</button>
+    <button class="tool" aria-expanded={list} onclick={toggle}><Icon name={list ? 'close' : 'list'} />Chats</button>
     <h1 title={chat.title}>{chat.title}</h1>
     <button class="tool" onclick={fresh}><Icon name="plus" />New</button>
   </header>
@@ -99,17 +116,19 @@
         {/each}
       {:else}<p class="quiet">No chats yet.</p>{/if}
     </div>
-  {:else}
+  {/if}
+  {#if !list || beside}
     <div class="thread" bind:this={thread} onscroll={bottom}>
       {#each chat.messages as m, i (m.id || 'new')}<Turn message={m} last={i === chat.messages.length - 1} />{/each}
       {#if chat.live && !chat.live.compact}<Turn live={chat.live} />{/if}
       {#if !chat.messages.length && !chat.live}
         <p class="quiet">{chat.loading || chat.model === undefined ? 'Loading' : chat.model ? `You are talking to ${chat.model}.` : 'No model is chosen yet.'}{#if !chat.loading && chat.model === null}{' '}<button class="link" onclick={() => view.go('settings', 'model')}>Pick one in the settings</button>{/if}</p>
+        {#if !chat.loading && chat.model && !chat.draft}<ul class="starts" aria-label="Ideas">{#each STARTS as s (s)}<li><button onclick={() => { chat.draft = s; document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(); }}>{s}</button></li>{/each}</ul>{/if}
       {/if}
     </div>
     {#if !stick}<button class="end" onclick={toEnd}><Icon name="down" />Newest</button>{/if}
   {/if}
-  <Composer onsend={() => { list = false; stick = true; }} />
+  <Composer onsend={() => { shut(); stick = true; }} />
 </section>
 
 <style>
@@ -122,7 +141,17 @@
   .thread, .list { grid-row: 2; overflow-y: auto; overscroll-behavior: contain; }
   .thread { display: flex; flex-direction: column; gap: 26px; padding: 8px 12px 8px 0; }
   .thread > :global(.answer + .mine) { margin-top: 14px; }
-  .thread > .quiet { margin: auto 0; }
+  .thread > .quiet { margin: auto 0 0; }
+  .thread > .quiet:last-child { margin: auto 0; }
+  .starts { margin-bottom: auto; }
+  .starts li, .starts li:last-child { min-height: 0; border: 0; }
+  .starts button { min-height: 40px; text-align: left; color: var(--soft); }
+  .starts button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; }
+  .both { background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .94) 34px); grid-template-columns: 270px minmax(0, 1fr); column-gap: 34px; width: min(1240px, calc(100vw - var(--side) - 40px)); }
+  .both header { grid-column: 1 / -1; }
+  .both .list { grid-column: 1; grid-row: 2 / 4; padding-right: 14px; border-right: 1px solid var(--line); }
+  .both .thread { grid-column: 2; }
+  .both > :global(.composer) { grid-column: 2; }
   .end { position: absolute; right: 44px; bottom: 112px; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 14px; background: #000; border: 1px solid var(--edge); font-size: 14px; }
   .list { padding-right: 12px; }
   h2 { font-size: 14px; font-weight: 500; color: var(--mute); margin: 24px 0 4px; }

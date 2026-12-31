@@ -19,7 +19,7 @@ def test_compact_from_the_box_and_after_a_reload(orbit, data, llama, size):  # n
         assert page.get_by_text("nothing new to sum up").count() == 0
         llama.steer(pieces=["- Cat: Miro ", "- Lives in Hagen"], pause=0.4)
         box.fill("/")
-        assert page.get_by_role("option").count() == 8
+        assert page.get_by_role("option").count() == 10
         page.get_by_role("option", name="/compact").click()
         page.get_by_text("Summing up").first.wait_for()
         line = page.get_by_text("ORBIT goes on from a summary")

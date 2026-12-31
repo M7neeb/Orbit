@@ -18,6 +18,10 @@
 - Every brain is a world of its own: a brain, a planet with a continent for each folder, a ringed planet, a star, a galaxy, a black hole, a strand of DNA or a tree. With several of them the smaller ones become moons and planets, and the largest becomes the sun.
 - Up close every note is an atom: a proton or neutron for each paragraph and an electron for each link.
 - The brain can be explored: zoom goes to where you point, dragging moves you along, and a tap on a note shows how it begins and what it is linked with. Searching in a brain lights up what was found.
+- Photos and files go along with a message: pick them, paste them or drop them into the window. A model with a part for pictures sees them; for any other one Windows reads the text in the photo.
+- The internet is a choice of each chat, with one button under the message box.
+- Work on code in the chat: choose a project, and ORBIT knows its code, its branch and what is not committed. Each change is shown line by line and can be undone, and a command you trust runs in that project without asking.
+- On a wide screen the list of chats stands beside the chat. Code has colours, an answer can be read out, and a message written during an answer is sent right after it.
 - Commands in the chat: type / to see them. /compact sums up a long chat, /brains and /model change what this chat uses.
 - Besides Ollama, ORBIT runs models with llama.cpp and finds the fastest setup for your PC. The model loads while you type your first question.
 - Telegram answers with the same chat as the app.

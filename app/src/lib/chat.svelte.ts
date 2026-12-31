@@ -1,22 +1,23 @@
 import { api, ApiError, lines } from './api';
 import type { Sees } from './brains.svelte';
+import { MOST, upload, type Sent } from './files';
 import { reader } from './reader.svelte';
 import { view } from './view.svelte';
 
 export type Stats = { prompt_tokens: number; output_tokens: number; read_per_s: number | null; write_per_s: number | null; seconds: number; context: number; estimated: boolean; model?: string; cut_off?: boolean };
 export type Used = { id: string; title: string };
-export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string; undo?: number; search?: string; files?: { name: string; folder: string }[] };
+export type Step = { id: number; tool: string; label: string; state: 'running' | 'done' | 'failed' | 'asked'; detail?: string; image?: string; undo?: number; diff?: string; added?: number; removed?: number; search?: string; files?: { name: string; folder: string }[] };
 export type Draft = { from: string; to: string; subject: string; text: string; account?: string | null; reply_to?: number | null };
-export type Ask = { id: string; kind: string; text?: string; draft?: Draft; goes_on?: boolean; state: 'open' | 'answered' | 'gone' };
+export type Ask = { id: string; kind: string; text?: string; draft?: Draft; goes_on?: boolean; always?: boolean; state: 'open' | 'answered' | 'gone' };
 export type Source = { title: string; url: string };
 type Work = { steps?: Step[]; asks?: Ask[]; sources?: Source[] };
-export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[]; summary?: number };
+export type Message = Work & { id: number; role: 'user' | 'assistant'; content: string; created_at?: string; status?: string; error?: string | null; stats?: Stats | null; thinking?: string | null; used?: Used[]; summary?: number; files?: Sent[] };
 export type Conversation = { id: string; title: string; updated_at: string; running: boolean };
 export type Phase = 'start' | 'searching' | 'waiting' | 'loading' | 'reading' | 'thinking' | 'writing' | 'working';
 export type Live = Required<Work> & { phase: Phase; done: number; total: number; text: string; thinking: string; stats: Stats | null; used: Used[]; since: number; lost: boolean; stopping: boolean; compact: boolean };
 
 type Event =
-  | { type: 'start'; user_id: number; answer_id: number; question: string; replaces: number | null; compact: boolean; elapsed: number }
+  | { type: 'start'; user_id: number; answer_id: number; question: string; files?: Sent[]; replaces: number | null; compact: boolean; elapsed: number }
   | { type: 'searching' | 'waiting' | 'loading' | 'ping' }
   | { type: 'reading'; done: number; total: number }
   | { type: 'thinking' | 'text'; text: string }
@@ -50,6 +51,16 @@ class Chat {
   /** The brains ORBIT may look into in this chat. Null in a new chat where nothing was chosen. */
   sees = $state.raw<Sees | null>(null);
   choosing = $state(false);
+  /** Whether this chat may use the internet. Null in a new chat where nothing was chosen. */
+  web = $state<boolean | null>(null);
+  webUsually = $state(true);
+  /** The repo this chat works in. */
+  project = $state<number | null>(null);
+  /** Photos and files that go with the next message. */
+  files = $state<Sent[]>([]);
+  adding = $state(0);
+  /** Written while ORBIT was still answering; it is sent right after. */
+  next = $state<{ text: string; files: Sent[] } | null>(null);
   /** Goes up whenever ORBIT may hold something new. */
   changed = $state(0);
   private watcher: AbortController | null = null;
@@ -66,10 +77,11 @@ class Chat {
 
   async refresh(): Promise<void> {
     try {
-      const found = await api<{ conversations: Conversation[]; model: string | null; think: boolean }>('/api/conversations');
+      const found = await api<{ conversations: Conversation[]; model: string | null; think: boolean; web: boolean }>('/api/conversations');
       this.conversations = found.conversations;
       this.model = found.model;
       this.thinkUsually = found.think;
+      this.webUsually = found.web;
       if (!this.thinkChosen) this.think = found.think;
     } catch (error) {
       this.problem = says(error);
@@ -96,6 +108,51 @@ class Chat {
       this.sees = before;
       this.problem = says(error);
     });
+  }
+
+  /** One choice of this chat. A new chat takes it along with its first message. */
+  private async choose(path: string, body: object, back: () => void): Promise<void> {
+    const id = this.id;
+    if (!this.messages.length && !this.live) return;
+    try {
+      const got = await api<{ sees?: Sees }>(path, { conversation_id: id, ...body });
+      if (this.id === id && got.sees) this.sees = got.sees;
+    } catch (error) {
+      if (this.id !== id) return;
+      back();
+      this.problem = says(error);
+    }
+  }
+  setWeb(on: boolean): void {
+    const before = this.web;
+    this.web = on;
+    void this.choose('/api/chat/web', { on }, () => { this.web = before; });
+  }
+  setProject(project: number | null): void {
+    const before = this.project;
+    this.project = project;
+    void this.choose('/api/chat/project', { project }, () => { this.project = before; });
+  }
+
+  async add(files: Iterable<File>): Promise<void> {
+    const id = this.id;
+    this.problem = '';
+    for (const file of files) {
+      if (this.files.length + this.adding >= MOST) { this.problem = `Not more than ${MOST} files fit in one message.`; return; }
+      this.adding++;
+      try {
+        const sent = await upload(file);
+        if (this.id === id) this.files = [...this.files, sent];
+      } catch (error) {
+        if (this.id === id) this.problem = says(error);
+      }
+      this.adding--;
+    }
+  }
+  takeOut(number: string): void {
+    this.files = this.files.filter((f) => f.id !== number);
+    // One that belongs to a message being changed stays with it until that is sent.
+    if (this.editing === null) api(`/api/chat/files/${encodeURIComponent(number)}`, undefined, 'DELETE').catch(() => {});
   }
 
   fresh(): void {
@@ -129,7 +186,8 @@ class Chat {
     this.live = null;
     this.goesOn = false;
     this.editing = null;
-    this.sees = null;
+    this.sees = this.web = this.project = this.next = null;
+    this.files = [];
     this.choosing = false;
     this.problem = this.note = '';
     // Chosen for one chat only.
@@ -139,11 +197,11 @@ class Chat {
 
   private async sync(id: string): Promise<void> {
     try {
-      const { messages, running, sees } = await api<{ messages: Message[]; running: boolean; sees: Sees }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
+      const { messages, running, sees, web, project } = await api<{ messages: Message[]; running: boolean; sees: Sees; web: boolean; project: number | null }>(`/api/history?limit=200&conversation_id=${encodeURIComponent(id)}`);
       if (this.id !== id) return;
       for (const ask of messages.flatMap((m) => m.asks ?? [])) if (ask.state === 'open') ask.state = this.decided.get(ask.id) ?? 'open';
       this.messages = messages.filter((m) => m.status !== 'running');
-      if (messages.length) this.sees = sees;
+      if (messages.length) [this.sees, this.web, this.project] = [sees, web, project];
       if (running && !this.watcher) void this.watch(id, null);
     } catch (error) {
       if (this.id === id) this.problem = says(error);
@@ -152,17 +210,34 @@ class Chat {
 
   /** Sends what is typed, or `ready` from another screen; then the typed text stays as it is. */
   async send(ready?: string): Promise<void> {
-    const text = (ready ?? this.draft).trim();
-    if (!text || this.live) return;
+    const text = (ready ?? this.draft).trim(), files = ready === undefined ? this.files : [];
+    if (!text && !files.length || this.live) return;
     const edit = ready === undefined ? this.editing : null, before = this.messages;
     if (edit !== null) this.messages = before.slice(0, before.findIndex((m) => m.id === edit));
-    this.messages = [...this.messages, { id: 0, role: 'user', content: text }];
-    if (ready === undefined) [this.draft, this.editing] = ['', null];
-    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }), ...(!before.length && this.sees && { sees: this.sees }) });
+    this.messages = [...this.messages, { id: 0, role: 'user', content: text, files }];
+    if (ready === undefined) [this.draft, this.editing, this.files] = ['', null, []];
+    const refused = await this.watch(this.id, { message: text, think: this.think, ...(edit !== null && { edit_of: edit }), ...(files.length && { files: files.map((f) => f.id) }), ...(!before.length && { ...(this.sees && { sees: this.sees }), ...(this.web !== null && { web: this.web }), ...(this.project !== null && { project: this.project }) }) });
     if (refused === null) return;
     // Nothing was sent: what was typed must not be lost.
     this.messages = before;
     if (!this.draft) [this.draft, this.editing] = [text, edit];
+    if (!this.files.length) this.files = files;
+  }
+
+  /** Keeps what is typed until the answer is there. */
+  later(): void {
+    const text = this.draft.trim();
+    if (!text && !this.files.length) return;
+    this.next = { text: [this.next?.text, text].filter(Boolean).join('\n\n'), files: [...(this.next?.files ?? []), ...this.files] };
+    this.draft = '';
+    this.files = [];
+  }
+  /** Back into the message box, to change it. */
+  recall(): void {
+    if (!this.next) return;
+    this.draft = [this.next.text, this.draft].filter(Boolean).join('\n\n');
+    this.files = [...this.next.files, ...this.files];
+    this.next = null;
   }
 
   /** Sums the chat up, so the model does not have to read all of it again. */
@@ -188,11 +263,13 @@ class Chat {
     if (this.live) return;
     this.editing = message.id;
     this.draft = message.content;
+    this.files = message.files ?? [];
   }
 
   cancelEdit(): void {
     this.editing = null;
     this.draft = '';
+    this.files = [];
   }
 
   async stop(): Promise<void> {
@@ -207,12 +284,12 @@ class Chat {
   }
 
   /** Yes or no to something ORBIT asked first. Returns what to offer next, such as stopping a planned shutdown. */
-  async decide(ask: Ask, yes: boolean): Promise<{ taken: boolean; cancelPower: boolean; image: string }> {
+  async decide(ask: Ask, yes: boolean, always = false): Promise<{ taken: boolean; cancelPower: boolean; image: string }> {
     const id = this.id;
     let next = { taken: false, cancelPower: false, image: '' };
     this.problem = '';
     try {
-      const done = await api<{ pc?: { cancel_power?: boolean; image?: string } }>(ask.kind === 'pc' ? '/api/pc/confirm' : '/api/ask', { id: ask.id, yes });
+      const done = await api<{ pc?: { cancel_power?: boolean; image?: string } }>(ask.kind === 'pc' ? '/api/pc/confirm' : '/api/ask', { id: ask.id, yes, ...(always && { always }) });
       next = { taken: true, cancelPower: done.pc?.cancel_power ?? false, image: done.pc?.image ?? '' };
       ask.state = 'answered';
     } catch (error) {
@@ -307,7 +384,7 @@ class Chat {
         Object.assign(live, { phase: 'start', text: '', thinking: '', used: [], steps: [], asks: [], sources: [], stats: null, done: 0, total: 0, compact: event.compact, since: performance.now() - event.elapsed * 1000 });
         if (event.compact) break;
         const rest = this.messages.filter((m) => m.id !== event.replaces && m.id !== 0 && m.id < event.user_id);
-        this.messages = [...rest, { id: event.user_id, role: 'user', content: event.question }];
+        this.messages = [...rest, { id: event.user_id, role: 'user', content: event.question, files: event.files ?? [] }];
         void this.refresh();
         break;
       }
@@ -336,9 +413,19 @@ class Chat {
     if (end?.kept_old && end.status === 'failed') this.problem = `${compact ? 'The chat was not summed up.' : 'The old answer stays.'} ${end.error ?? ''}`.trim();
     this.changed++;
     await this.refresh();
-    if (this.goesOn && !this.live && this.id === id) {
+    if (this.live || this.id !== id) return null;
+    if (this.goesOn) {
       this.goesOn = false;
       void this.send('Go on');
+    } else if (this.next) {
+      // After a stop or an error it goes back into the box, so nothing is sent that no longer fits.
+      const draft = this.draft, kept = this.files;
+      this.draft = '';
+      this.files = [];
+      this.recall();
+      if (end?.status === 'done') void this.send();
+      if (draft) this.draft = [this.draft, draft].filter(Boolean).join('\n\n');
+      if (kept.length) this.files = [...this.files, ...kept];
     }
     return null;
   }

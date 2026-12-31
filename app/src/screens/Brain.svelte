@@ -186,9 +186,9 @@
     .panel.brain-open { width: auto; }
     .shapes { right: 6px; top: calc(4px + var(--safe-top)); }
     .shapes button { height: 44px; }
-    .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 84px + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
-    .panel:has(~ .ask :global(.line)) { bottom: calc(var(--bar) + var(--safe-bottom) + 132px + var(--keys)); }
-    .panel:has(~ .ask :global(.meter)) { bottom: calc(var(--bar) + var(--safe-bottom) + 140px + var(--keys)); }
+    .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 128px + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
+    .panel:has(~ .ask :global(.line)) { bottom: calc(var(--bar) + var(--safe-bottom) + 176px + var(--keys)); }
+    .panel:has(~ .ask :global(.meter)) { bottom: calc(var(--bar) + var(--safe-bottom) + 184px + var(--keys)); }
     .ask { left: 16px; right: 16px; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); }
     :global(.typing) .ask { bottom: calc(var(--keys) + 10px); }
     :global(.typing) .time { display: none; }

@@ -66,7 +66,7 @@ DEFAULT_SETTINGS = {
     "auto_update": True, "update_check": True, "memory_auto": True, "embed_model": mem.EMBED_MODEL, "backup_dir": None, "backup_cloud_dir": None,
     "reminders": True, "reminder_morning": "08:00", "event_lead_min": 15,
     "telegram_enabled": False, "telegram_chat_id": None, "telegram_user": None,
-    "pc_control": True, "pc_remote": True, "pc_full": False, "web_search": True, "weather_mode": "device",
+    "project_commands": {}, "pc_control": True, "pc_remote": True, "pc_full": False, "web_search": True, "weather_mode": "device",
     "mail_accounts": [], "mail_telegram": False,
 }
 
@@ -190,6 +190,8 @@ def init_db() -> None:
         if not BACKUP["before_update"]:
             mem.note_version(con, VERSION)
         brains.init(con)
+        attach.init(con)
+        project.init(con)
         plan.init(con)
         phone.init(con)
         push.init(con)
@@ -1101,14 +1103,14 @@ async def history(conversation_id: str = "main", limit: int = 100):
         if m["status"] == "running" and not running:
             m.update(status="failed", error=chat_stream.NOT_SAVED)
     with db() as con:
-        return {"messages": messages, "running": running, "sees": brains.sees(con, conversation_id)}
+        return {"messages": messages, "running": running, "sees": brains.sees(con, conversation_id), "web": chat_stream.web_on(con, conversation_id), "project": (project.of(con, conversation_id) or {}).get("id")}
 
 
 @app.get("/api/conversations")
 async def conversations():
     with db() as con:
         rows = con.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 2000").fetchall()
-    return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows], "model": models.name_of_choice(), "think": bool(settings.get("think"))}
+    return {"conversations": [{**dict(r), "running": r["id"] in chat_stream.RUNS} for r in rows], "model": models.name_of_choice(), "think": bool(settings.get("think")), "web": bool(settings.get("web_search", True))}
 
 
 def memory_public(row) -> dict:
@@ -1238,6 +1240,7 @@ async def conversation_delete(conversation_id: str):
             con.execute("DELETE FROM messages_fts WHERE conversation_id=?", (conversation_id,))
         except sqlite3.OperationalError:
             pass
+        attach.drop(con, "message_id IN (SELECT id FROM messages WHERE conversation_id=?)", (conversation_id,))
         con.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
         con.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
         # Facts learned in that chat stay: they are listed (and deletable) on their own.
@@ -3125,10 +3128,20 @@ async def ask_other(kind: str, payload: dict, yes: bool) -> dict:
 class AskAnswer(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     yes: bool
+    # From now on this command runs in this project without asking.
+    always: bool = False
 
 
 @app.post("/api/ask")
 async def ask_route(body: AskAnswer, request: Request):
+    if body.yes and body.always:
+        pc_only(request)
+        with db() as con:
+            row = con.execute("SELECT payload FROM asks WHERE id=?", (body.id,)).fetchone()
+            asked = json.loads(row["payload"]) if row else {}
+            folder = project.of(con, asked.get("conversation_id", ""))
+        if folder and tools.in_project(asked.get("tool"), asked.get("arguments", {}), folder):
+            project.allow(folder, asked["arguments"]["command"])
     return await ask_answer(body.id, body.yes, origin_of(request))
 
 
@@ -4449,9 +4462,11 @@ async def ollama_test():
     return result
 
 
-from . import brain, brains, chat_stream, models, tools  # noqa: E402  (they use the functions above)
+from . import attach, brain, brains, chat_stream, models, project, tools  # noqa: E402  (they use the functions above)
 
 app.include_router(models.router)
 app.include_router(chat_stream.router)
 app.include_router(brain.router)
 app.include_router(brains.router)
+app.include_router(attach.router)
+app.include_router(project.router)

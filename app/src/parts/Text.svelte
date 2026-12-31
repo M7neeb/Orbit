@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { paint } from '../lib/highlight';
   import { render } from '../lib/markdown';
   /** `ontick` makes the boxes of a checklist work; it gets the line of the text. */
   let { text, live = false, ontick }: { text: string; live?: boolean; ontick?: (line: number) => void } = $props();
@@ -46,6 +47,8 @@
     shown;
     if (!live) box.querySelectorAll('pre').forEach((pre) => {
       if (pre.querySelector('button')) return;
+      const inner = pre.querySelector('code');
+      if (inner && inner.textContent!.length < 40_000) inner.innerHTML = paint(inner.textContent!);
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = 'Copy';
@@ -65,6 +68,12 @@
 
 <style>
   .text { font-size: 16px; line-height: 1.62; overflow-wrap: anywhere; max-width: 70ch; }
+  .text :global(pre i) { font-style: normal; }
+  .text :global(pre .c) { color: #7d8892; }
+  .text :global(pre .s) { color: #a9e8c6; }
+  .text :global(pre .n) { color: #ffd08a; }
+  .text :global(pre .k) { color: #8fc1ff; }
+  .text :global(pre .f) { color: #f0d9ff; }
   .text :global(> *) { margin: 0 0 .85em; }
   .text :global(> *:last-child) { margin-bottom: 0; }
   .text :global(:is(h1, h2, h3, h4, h5, h6)) { font-size: 18px; font-weight: 600; line-height: 1.3; margin-top: 1.3em; }

@@ -4,6 +4,8 @@ export const COMMANDS: Command[] = [
   { name: 'new', what: 'Start a new chat', always: true },
   { name: 'context', what: 'Show how full this chat is', always: true },
   { name: 'brains', what: 'Choose the brains and repos for this chat', always: true },
+  { name: 'project', what: 'Choose the repo to work on in this chat', always: true },
+  { name: 'internet', what: 'Turn the internet on or off for this chat', always: true },
   { name: 'think', what: 'Turn thinking first on or off', always: true },
   { name: 'model', what: 'Choose the model and its context', always: true },
   { name: 'retry', what: 'Write the last answer again' },
