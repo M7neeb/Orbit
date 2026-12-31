@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import json
 import subprocess
 import urllib.request
@@ -205,3 +206,32 @@ def test_on_the_screens(orbit, data, llama, calls, repo, size, tmp_path):  # noq
         page.get_by_role("button", name="New").first.click()
         assert page.get_by_role("button", name="Internet").get_attribute("aria-pressed") == "true" and page.get_by_role("button", name="Project", exact=True).count() == 1
         assert not errors, errors
+
+
+def test_nothing_lies_under_the_message_box(orbit, data, llama, size, tmp_path):  # noqa: F811
+    note = tmp_path / "plan.md"
+    note.write_text("We meet at the harbour.", encoding="utf-8")
+    over = """at => { const a = document.querySelector(at).getBoundingClientRect(), b = document.querySelector('.composer').getBoundingClientRect();
+        return a.bottom > b.top && a.right > b.left && a.left < b.right; }"""
+    with server(orbit, data) as api, playwright.sync_playwright() as pw:
+        llama.use(api)
+        for n in range(9):
+            api("/api/plan/tasks", {"title": f"Task {n}", "due_date": dt.date.today().isoformat()})
+        page, errors = open_page(pw, api.url, size, "/#/brain")
+        page.get_by_role("region", name="Your day").get_by_role("checkbox").first.wait_for()
+        assert not page.evaluate(over, ".today")
+        page.locator("input[type=file]").set_input_files(str(note))
+        page.get_by_role("button", name="Take out plan.md").wait_for()
+        page.wait_for_timeout(200)
+        assert not page.evaluate(over, ".today"), "with a file in it the box is taller"
+        llama.steer(pieces=["A long line of text.\n\n"] * 60)
+        page.goto(api.url + "/#/chat")
+        page.get_by_label("Your message").fill("Tell me a lot")
+        page.get_by_role("button", name="Ask", exact=True).click()
+        ready(page)
+        page.locator(".thread").evaluate("e => { e.scrollTop = 0; }")
+        page.get_by_role("button", name="Newest").wait_for()
+        assert not page.evaluate(over, ".end")
+        page.get_by_role("button", name="Newest").click()
+        page.get_by_role("button", name="Newest").wait_for(state="detached")
+        assert errors == []

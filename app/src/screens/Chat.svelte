@@ -150,9 +150,9 @@
   .both { background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .94) 34px); grid-template-columns: 270px minmax(0, 1fr); column-gap: 34px; width: min(1240px, calc(100vw - var(--side) - 40px)); }
   .both header { grid-column: 1 / -1; }
   .both .list { grid-column: 1; grid-row: 2 / 4; padding-right: 14px; border-right: 1px solid var(--line); }
-  .both .thread { grid-column: 2; }
+  .both .thread, .both .end { grid-column: 2; }
   .both > :global(.composer) { grid-column: 2; }
-  .end { position: absolute; right: 44px; bottom: 112px; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 14px; background: #000; border: 1px solid var(--edge); font-size: 14px; }
+  .end { position: relative; grid-row: 2; justify-self: end; align-self: end; margin: 0 14px 8px 0; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 14px; background: #000; border: 1px solid var(--edge); font-size: 14px; }
   .list { padding-right: 12px; }
   h2 { font-size: 14px; font-weight: 500; color: var(--mute); margin: 24px 0 4px; }
   .none { margin-top: 20px; }
@@ -175,6 +175,6 @@
     .chat { left: 0; width: auto; padding: calc(4px + var(--safe-top)) 16px 0; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); background: rgba(0, 0, 0, .84); gap: 8px; }
     :global(.typing) .chat { bottom: calc(var(--keys) + 10px); }
     .thread, .list { padding-right: 0; }
-    .end { right: 16px; bottom: 74px; }
+    .end { margin-right: 0; }
   }
 </style>

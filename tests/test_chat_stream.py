@@ -277,7 +277,7 @@ def test_rename_think_and_delete_while_answering(orbit, data, llama):
         assert api("/api/conversations/main", {"title": "  Tea   time "}, "PUT")[1]["title"] == "Tea time"
         assert api("/api/conversations/nope", {"title": "x"}, "PUT")[0] == 404
         assert api("/api/conversations/main", method="DELETE")[0] == 200
-        assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False, "sees": {"own": True, "brains": []}}
+        assert api("/api/conversations")[1]["conversations"] == [] and history(api) == {"messages": [], "running": False, "sees": {"own": True, "brains": []}, "web": True, "project": None}
 
 
 def database(data):

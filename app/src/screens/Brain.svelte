@@ -14,6 +14,9 @@
   import Today from '../parts/Today.svelte';
   import Turn from '../parts/Turn.svelte';
   let { answer = $bindable(false) }: { answer: boolean } = $props();
+  /** How tall the message box is right now. With photos in it, it grows, and everything above has to make room. */
+  let tall = $state(0);
+  $effect(() => { if (tall) document.documentElement.style.setProperty('--ask', `${tall}px`); });
 
   let choosing = $state(false);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -120,7 +123,7 @@
   </div>
 {/if}
 
-<div class="ask"><Composer onsend={() => { brain.picked = null; brain.scene?.pick(null); answer = true; }} /></div>
+<div class="ask" bind:offsetHeight={tall}><Composer onsend={() => { brain.picked = null; brain.scene?.pick(null); answer = true; }} /></div>
 
 <style>
   .shapes, .brains, .whole, .panel, .time, .ask, .empty, .trouble { position: fixed; z-index: 2; }
@@ -144,7 +147,7 @@
   .veil.bottom { display: none; }
   .veil.right { right: 0; width: 420px; background: linear-gradient(270deg, rgba(0, 0, 0, .86) 45%, transparent); }
   .shapes [aria-pressed='true'], .brains [aria-pressed='true'] { text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 1.5px; }
-  .panel { right: 36px; top: 84px; width: 420px; max-height: calc(100vh - 250px); overflow: auto; display: grid; gap: 18px; padding: 4px 8px 12px 0; background: rgba(0, 0, 0, .72); box-shadow: 0 2px 34px 26px rgba(0, 0, 0, .72); animation: in .45s var(--ease); }
+  .panel { right: 36px; top: 84px; width: 420px; max-height: calc(100vh - 250px); overflow: auto; display: grid; grid-auto-rows: max-content; gap: 18px; padding: 4px 8px 12px 0; background: rgba(0, 0, 0, .72); box-shadow: 0 2px 34px 26px rgba(0, 0, 0, .72); animation: in .45s var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(10px); } }
   .panel.brain-open { width: 340px; }
   .panel :global(.mine) { padding-right: 40px; }
@@ -167,7 +170,7 @@
   input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; margin-top: -7px; }
   input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
   @media (max-width: 1180px) {
-    .panel { width: 340px; right: 20px; max-height: calc(100vh - 250px); }
+    .panel { width: 340px; right: 20px; max-height: calc(100vh - 132px - var(--ask)); }
     .ask { left: 252px; right: 20px; width: auto; min-width: 0; transform: none; }
     .time { bottom: auto; top: 66px; right: 20px; }
     .time.covered { display: none; }
@@ -186,9 +189,7 @@
     .panel.brain-open { width: auto; }
     .shapes { right: 6px; top: calc(4px + var(--safe-top)); }
     .shapes button { height: 44px; }
-    .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 128px + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
-    .panel:has(~ .ask :global(.line)) { bottom: calc(var(--bar) + var(--safe-bottom) + 176px + var(--keys)); }
-    .panel:has(~ .ask :global(.meter)) { bottom: calc(var(--bar) + var(--safe-bottom) + 184px + var(--keys)); }
+    .panel { left: 16px; right: 16px; width: auto; top: calc(44vh + 8px); bottom: calc(var(--bar) + var(--safe-bottom) + 22px + var(--ask) + var(--keys)); max-height: none; padding: 0; background: none; box-shadow: none; align-content: start; }
     .ask { left: 16px; right: 16px; bottom: calc(var(--bar) + var(--safe-bottom) + 12px); }
     :global(.typing) .ask { bottom: calc(var(--keys) + 10px); }
     :global(.typing) .time { display: none; }

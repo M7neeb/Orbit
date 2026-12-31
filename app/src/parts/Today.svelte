@@ -93,9 +93,9 @@
     .tick:hover :global(svg) { opacity: 1; }
   }
   .link { text-decoration: underline; text-underline-offset: 4px; margin-left: 8px; }
-  @media (max-width: 1180px) { .today { top: calc(190px + var(--safe-top)); right: 20px; max-height: calc(100dvh - 314px); background: rgba(0, 0, 0, .6); } }
+  @media (max-width: 1180px) { .today { top: calc(190px + var(--safe-top)); right: 20px; max-height: calc(100dvh - 238px - var(--ask)); background: rgba(0, 0, 0, .6); } }
   @media (max-width: 760px) {
-    .today { left: 16px; right: 16px; width: auto; top: calc(46vh + 122px); bottom: calc(var(--bar) + var(--safe-bottom) + 78px); max-height: none; background: none; }
+    .today { left: 16px; right: 16px; width: auto; top: calc(46vh + 122px); bottom: calc(var(--bar) + var(--safe-bottom) + 22px + var(--ask)); max-height: none; background: none; }
     h2 { font-size: 15px; }
     ul { margin-top: 0; }
     :global(.typing) .today { display: none; }

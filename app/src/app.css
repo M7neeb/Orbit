@@ -3,7 +3,7 @@
 :root {
   color-scheme: dark;
   --ink: #f4f6f8; --soft: #c3cad1; --mute: #9aa3ad; --line: #2b3138; --edge: #59626c; --bad: #ff9c8f; --good: #54e3a6;
-  --side: 232px; --work: clamp(520px, 68vw, 1240px); --nav: 58px; --bar: var(--nav); --keys: 0px;
+  --side: 232px; --work: clamp(520px, 68vw, 1240px); --nav: 58px; --bar: var(--nav); --keys: 0px; --ask: 120px;
   --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(.16, 1, .3, 1);
 }
